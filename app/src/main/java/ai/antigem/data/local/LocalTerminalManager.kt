@@ -5,7 +5,6 @@ import android.system.Os
 import android.util.Log
 import ai.antigem.data.preferences.AuthPreferences
 import com.jcraft.jsch.ChannelExec
-import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
@@ -17,7 +16,7 @@ import kotlinx.coroutines.flow.firstOrNull
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
-import java.util.Properties
+import ai.antigem.i18n.L
 
 /** PATH for SSH sessions; also finds the tools of AntiGem or Termux when the host is an Android phone. */
 const val UNIVERSAL_SSH_PATH =
@@ -30,6 +29,23 @@ data class TmuxWindowInfo(
     val paneId: String? = null,
     val windowId: String? = null
 )
+
+/**
+ * Whether the program in the terminal asked for bracketed paste (DECSET 2004, as bash, zsh and nvim do), so a paste
+ * arrives as one block instead of being typed (and run line by line). The emulator keeps that bit private.
+ */
+private val emulatorDecsetBitMethod: java.lang.reflect.Method by lazy {
+    com.termux.terminal.TerminalEmulator::class.java
+        .getDeclaredMethod("isDecsetInternalBitSet", Int::class.javaPrimitiveType)
+        .apply { isAccessible = true }
+}
+
+private fun com.termux.terminal.TerminalEmulator.isBracketedPasteMode(): Boolean =
+    try {
+        emulatorDecsetBitMethod.invoke(this, 1024) as Boolean // TerminalEmulator.DECSET_BIT_BRACKETED_PASTE_MODE
+    } catch (_: Exception) {
+        false
+    }
 
 fun formatTmuxTitle(winIndex: Int, winName: String): String {
     val displayIndex = winIndex + 1
@@ -97,6 +113,11 @@ class LocalPtySession(
 
     private val sessionScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
+    // Keystrokes to the SSH/tmux side, one at a time in the order typed: on the shared IO pool, separate writes could
+    // run out of order (the write lock isn't first-come first-served), scrambling fast typing.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val sshInputDispatcher = Dispatchers.IO.limitedParallelism(1)
+
     private var jschSession: Session? = null
     private var sshChannel: ChannelExec? = null
     private var sshIn: InputStream? = null
@@ -120,6 +141,8 @@ class LocalPtySession(
             TAG,
             "[$id] Initializing session: name=$name, isSsh=$isSsh, winIdx=$tmuxWindowIndex, paneId=$initialPaneId, dir=$workingDirectory"
         )
+        // the local environment's zsh: Bangla/Hindi marks drawn joined, not as <09cd> (both the direct shell and tmux)
+        LocalEnvironmentManager.ensureZshDefaults(context)
         if (isSsh) {
             val safeCwd = context.filesDir.absolutePath
             val dummyBinary = when {
@@ -488,7 +511,7 @@ class LocalPtySession(
             val closedWinId = windowId.trim().substringBefore(" ")
             Log.d(TAG, "[$id] Tmux window closed event: $closedWinId (assignedWin=$assignedWindowId, assignedPane=$assignedPaneId)")
             if (!assignedWindowId.isNullOrBlank() && (closedWinId == assignedWindowId || closedWinId.removePrefix("@") == assignedWindowId?.removePrefix("@"))) {
-                notifySessionClosed("Process exited")
+                notifySessionClosed(L.local.terminalManager.processExited)
             } else {
                 scheduleDebouncedInfoUpdate(50)
             }
@@ -502,14 +525,14 @@ class LocalPtySession(
             val myPane = assignedPaneId?.trim()
             Log.d(TAG, "[$id] Tmux pane exited event: $cleanPane (assigned: $myPane)")
             if (!myPane.isNullOrBlank() && (cleanPane == myPane || cleanPane.removePrefix("%") == myPane.removePrefix("%"))) {
-                notifySessionClosed("Process exited")
+                notifySessionClosed(L.local.terminalManager.processExited)
             } else {
                 scheduleDebouncedInfoUpdate(50)
             }
         },
         onExit = { reason ->
             Log.d(TAG, "[$id] Tmux exited: $reason")
-            notifySessionClosed(reason ?: "Process exited")
+            notifySessionClosed(reason ?: L.local.terminalManager.processExited)
         },
         onCommandResponse = { cmdNum, data, isError ->
             val preview =
@@ -520,7 +543,7 @@ class LocalPtySession(
                 val target = assignedPaneId ?: assignedWindowId
                 if (target != null && (str.contains("can't find") || str.contains("no such")) && str.contains(target)) {
                     Log.d(TAG, "[$id] Target $target no longer exists on remote ($str), notifying session closed")
-                    notifySessionClosed("Process exited")
+                    notifySessionClosed(L.local.terminalManager.processExited)
                 }
             } else if (data.isNotEmpty()) {
                 val str = String(data, Charsets.UTF_8)
@@ -599,7 +622,7 @@ class LocalPtySession(
             assignedPaneId = pId
         } else if (!assignedPaneId.isNullOrBlank() && !pId.isNullOrBlank() && pId != assignedPaneId) {
             Log.d(TAG, "[$id] Current pane $assignedPaneId is dead (fallback to $pId), notifying session closed")
-            notifySessionClosed("Process exited")
+            notifySessionClosed(L.local.terminalManager.processExited)
             return
         }
 
@@ -661,6 +684,33 @@ class LocalPtySession(
         }
     }
 
+    /**
+     * Renames the session (the terminal drawer's long-press). A tmux window is renamed in tmux, so the name survives a
+     * reconnect and tmux stops naming it after the running command; any other session only changes its title here.
+     */
+    fun rename(newName: String) {
+        // ' would end the quoted tmux argument, | splits the ANTIGEM_INFO line the title is read from
+        val clean = newName.replace(Regex("[\\r\\n'|]"), " ").trim()
+        if (clean.isEmpty() || _isExited.value) return
+        if (isSsh && tmuxParser.isControlModeActive) {
+            tmuxWindowIndex?.let { _title.value = formatTmuxTitle(it, clean) }
+            sessionScope.launch(Dispatchers.IO) {
+                synchronized(sshWriteLock) {
+                    try {
+                        val target = assignedPaneId ?: (tmuxWindowIndex?.let { "$tmuxSessionName:$it" } ?: "")
+                        val targetArg = if (target.isNotEmpty()) "-t $target " else ""
+                        sshOut?.write("rename-window $targetArg'$clean'\n".toByteArray(Charsets.UTF_8))
+                        sshOut?.flush()
+                    } catch (_: Exception) {
+                    }
+                }
+                scheduleDebouncedInfoUpdate(150)
+            }
+        } else {
+            _title.value = clean
+        }
+    }
+
     fun requestInfoUpdate() {
         if (!isSsh || !tmuxParser.isControlModeActive || _isExited.value) return
         val now = System.currentTimeMillis()
@@ -697,7 +747,7 @@ class LocalPtySession(
         val repr = String(copy, Charsets.UTF_8).replace("\n", "\\n").replace("\r", "\\r")
         val hex = TmuxControlParser.encodeToHex(copy)
         Log.d(TAG, "[$id] APP -> SSH: \"$repr\" (hex=$hex)")
-        sessionScope.launch(Dispatchers.IO) {
+        sessionScope.launch(sshInputDispatcher) {
             synchronized(sshWriteLock) {
                 try {
                     if (tmuxParser.isControlModeActive) {
@@ -798,8 +848,8 @@ class LocalPtySession(
             Log.d(TAG, "[$id] Starting SSH connection to $sshUser@$sshHost:$sshPort (winIdx=$winIdx)...")
             if (sshHost.isBlank() || sshUser.isBlank()) {
                 notifySessionClosed(
-                    if (AuthPreferences.currentRemoteMode) "SSH is not set up. Open Settings > Servers and enter the SSH host, user and password or key."
-                    else "SSH is not set up. Open Settings > Terminal and enter the SSH host and user."
+                    if (AuthPreferences.currentRemoteMode) L.local.terminalManager.sshIsNotSetUpOpen
+                    else L.local.terminalManager.sshIsNotSetUpOpen2
                 )
                 return@withContext
             }
@@ -877,12 +927,11 @@ class LocalPtySession(
         } catch (e: Exception) {
             Log.e(TAG, "[$id] SSH session error", e)
             notifySessionClosed(
-                "SSH not connected to $sshUser@$sshHost:$sshPort. " +
-                    ai.antigem.data.remote.RemoteServerManager.friendly(e)
+                L.local.terminalManager.sshNotConnectedToSshuserSshhost(sshUser, sshHost, sshPort, ai.antigem.data.remote.RemoteServerManager.friendly(e))
             )
         } finally {
             Log.d(TAG, "[$id] SSH loop terminated")
-            notifySessionClosed(if (tmuxParser.isControlModeActive) null else "The SSH connection to $sshHost:$sshPort closed before the terminal started.")
+            notifySessionClosed(if (tmuxParser.isControlModeActive) null else L.local.terminalManager.theSshConnectionToSshhostSshport(sshHost, sshPort))
         }
     }
 
@@ -947,11 +996,10 @@ class LocalPtySession(
     override fun onCopyTextToClipboard(session: TerminalSession, text: String) {
         if (text.isEmpty()) return
         try {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-            val clip = android.content.ClipData.newPlainText("Terminal Text", text)
-            clipboard?.setPrimaryClip(clip)
+            // too big for the clipboard: SafeClipboard shows the error and nothing is copied
+            if (!ai.antigem.data.clipboard.SafeClipboard.copy(context, "Terminal Text", text)) return
             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                android.widget.Toast.makeText(context, "Copied text", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, L.local.terminalManager.copiedText, android.widget.Toast.LENGTH_SHORT).show()
             }
             Log.d(TAG, "Copied ${text.length} chars to clipboard")
         } catch (e: Exception) {
@@ -966,9 +1014,9 @@ class LocalPtySession(
             if (clip != null && clip.itemCount > 0) {
                 val text = clip.getItemAt(0).coerceToText(context)?.toString()
                 if (!text.isNullOrEmpty()) {
-                    write(text)
+                    paste(text)
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        android.widget.Toast.makeText(context, "Pasted text", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(context, L.local.terminalManager.pastedText, android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -1018,6 +1066,20 @@ class LocalPtySession(
         } else {
             terminalSession.write(text)
         }
+    }
+
+    /**
+     * Pastes [text] (long-press Paste, or text the keyboard pastes or commits in one go) like Termux's own paste: Esc
+     * and C1 control characters removed, line ends as Enter (\r), wrapped in bracketed-paste markers when the program
+     * asked for them (so bash, zsh, nvim take it as one pasted block and run nothing). Sent as ONE write: typed in
+     * character by character, the shell redraws its line after every character and the app has to draw all of it.
+     */
+    fun paste(text: String) {
+        if (_isExited.value || text.isEmpty()) return
+        val clean = text.replace(Regex("[\\u001B\\u0080-\\u009F]"), "").replace(Regex("\r?\n"), "\r")
+        if (clean.isEmpty()) return
+        val bracketed = terminalSession.emulator?.isBracketedPasteMode() == true
+        write(if (bracketed) "\u001B[200~$clean\u001B[201~" else clean)
     }
 
     fun writeCodePoint(prependEscape: Boolean, codePoint: Int) {
@@ -1389,17 +1451,16 @@ object LocalTerminalManager {
         workingDir: String?
     ): TmuxWindowInfo? = withContext(Dispatchers.IO) {
         try {
-            val jsch = JSch()
-            val session = jsch.getSession(user, host, port)
-            session.setPassword(pass)
-            session.setConfig(Properties().apply {
-                put("StrictHostKeyChecking", "no")
-                put("PreferredAuthentications", "password,keyboard-interactive,publickey")
-                put("ConnectTimeout", "4000")
-            })
-            session.connect(4000)
+            val session = ai.antigem.data.ssh.SshSessionFactory.open(user = user, host = host, port = port, pass = pass, connectTimeoutMs = 4000)
             try {
-                val dirArg = if (!workingDir.isNullOrBlank()) "-c \"$workingDir\" " else ""
+                // single-quoted: a folder name (from a cloned repo or an archive) like $(…) must never run on the server
+                val q = ai.antigem.data.remote.RemoteServerManager::q
+                val dirArg = when {
+                    workingDir.isNullOrBlank() -> ""
+                    workingDir == "~" -> "-c \"\$HOME\" "
+                    workingDir.startsWith("~/") -> "-c \"\$HOME\"${q(workingDir.substring(1))} "
+                    else -> "-c ${q(workingDir)} "
+                }
                 val cmd = UNIVERSAL_SSH_PATH +
                         "tmux set-option -g base-index 1 2>/dev/null; " +
                         "tmux set-option -g renumber-windows off 2>/dev/null; " +
@@ -1579,6 +1640,10 @@ object LocalTerminalManager {
         selectSession(current[nextIndex].id, context)
     }
 
+    fun renameSession(id: String, newName: String) {
+        _sessions.value.find { it.id == id }?.rename(newName)
+    }
+
     fun closeSession(id: String) {
         Log.d(TAG, "[Manager] closeSession requested for $id")
         val current = _sessions.value
@@ -1611,15 +1676,7 @@ object LocalTerminalManager {
             managerScope.launch(Dispatchers.IO) {
                 try {
                     Log.d(TAG, "[Manager] Connecting SSH to kill remote target (pane=$paneId, winIdx=$winIdx)...")
-                    val jsch = JSch()
-                    val session = jsch.getSession(user, host, port)
-                    session.setPassword(pass)
-                    session.setConfig(Properties().apply {
-                        put("StrictHostKeyChecking", "no")
-                        put("PreferredAuthentications", "password,keyboard-interactive,publickey")
-                        put("ConnectTimeout", "4000")
-                    })
-                    session.connect(4000)
+                    val session = ai.antigem.data.ssh.SshSessionFactory.open(user = user, host = host, port = port, pass = pass, connectTimeoutMs = 4000)
                     try {
                         val channel = session.openChannel("exec") as ChannelExec
                         val targetCmd = if (!paneId.isNullOrBlank()) "tmux kill-pane -t $paneId 2>/dev/null; " else ""
@@ -1645,24 +1702,19 @@ object LocalTerminalManager {
     fun closeAll() {
         Log.d(TAG, "[Manager] closeAll requested")
         val current = _sessions.value
-        val firstSsh = current.firstOrNull { it.isSsh }
-        if (firstSsh != null) {
-            val host = firstSsh.sshHost
-            val port = firstSsh.sshPort
-            val user = firstSsh.sshUser
-            val pass = firstSsh.sshPass
-            val windowIndices = current.mapNotNull { it.tmuxWindowIndex }
+        // one kill command per SSH server, with only that server's tmux windows
+        val sshServers = current.filter { it.isSsh && it.tmuxWindowIndex != null }
+            .groupBy { Triple(it.sshHost, it.sshPort, it.sshUser) }
+        for (serverSessions in sshServers.values) {
+            val first = serverSessions.first()
+            val host = first.sshHost
+            val port = first.sshPort
+            val user = first.sshUser
+            val pass = first.sshPass
+            val windowIndices = serverSessions.mapNotNull { it.tmuxWindowIndex }
             managerScope.launch(Dispatchers.IO) {
                 try {
-                    val jsch = JSch()
-                    val session = jsch.getSession(user, host, port)
-                    session.setPassword(pass)
-                    session.setConfig(Properties().apply {
-                        put("StrictHostKeyChecking", "no")
-                        put("PreferredAuthentications", "password,keyboard-interactive,publickey")
-                        put("ConnectTimeout", "4000")
-                    })
-                    session.connect(4000)
+                    val session = ai.antigem.data.ssh.SshSessionFactory.open(user = user, host = host, port = port, pass = pass, connectTimeoutMs = 4000)
                     try {
                         val channel = session.openChannel("exec") as ChannelExec
                         val clientKills =

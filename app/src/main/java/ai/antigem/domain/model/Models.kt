@@ -2,6 +2,7 @@ package ai.antigem.domain.model
 
 import kotlinx.serialization.Serializable
 import java.util.UUID
+import ai.antigem.i18n.L
 
 enum class MessageRole {
     USER,
@@ -113,7 +114,8 @@ data class ChatAttachment(
     /**
      * A file the agent opens in place: [path] is its real path on the agent's machine and it goes to the agent only as a
      * line in the message's hidden `<attached-files>` list (see AttachedFiles). An image may also carry [base64], a
-     * shrunk copy the model sees directly. Never uploaded or inlined by the backends.
+     * shrunk copy the model sees directly. Never uploaded or inlined by the backends, except for an Antigravity cloud
+     * chat (the path means nothing in Google's cloud): there the hub copies the file and sends it with the message.
      */
     val reference: Boolean = false
 )
@@ -143,7 +145,7 @@ data class Conversation(
     val archived: Boolean = false,
     /** An Antigravity cloud chat (Remote Agents): the cloud project it runs in; null = runs on the hub's machine. */
     val cloudProjectId: String? = null,
-    /** Can only be read: no sending, sidebar actions, fork or rewind (a Claude Code subagent's transcript). */
+    /** Can only be read: no sending, fork or rewind (a Claude Code subagent's transcript; the sidebar can still rename, export, share and delete it). */
     val readOnly: Boolean = false
 ) {
     val isCloud: Boolean get() = cloudProjectId != null
@@ -196,9 +198,9 @@ data class AiModel(
             }
             val thinking = id.contains("thinking", ignoreCase = true) || id.contains("flash", ignoreCase = true) || id.contains("pro", ignoreCase = true) || id.contains("high", ignoreCase = true) || id.contains("medium", ignoreCase = true) || id.contains("low", ignoreCase = true)
             val desc = description ?: when (family) {
-                ModelFamily.CLAUDE -> "Anthropic Claude via Antigravity"
-                ModelFamily.GEMINI -> "Google Gemini via Antigravity"
-                ModelFamily.OTHER -> "Other Model via Antigravity"
+                ModelFamily.CLAUDE -> L.model.models.anthropicClaudeViaAntigravity
+                ModelFamily.GEMINI -> L.model.models.googleGeminiViaAntigravity
+                ModelFamily.OTHER -> L.model.models.otherModelViaAntigravity
             }
             var baseName = name
             var tier: String? = null
@@ -242,12 +244,14 @@ data class AiModel(
     }
 }
 
-enum class ThinkingLevel(val label: String, val tokens: Int, val description: String) {
-    OFF("Off", 0, "0 tokens • Direct response (no reasoning)"),
-    LOW("Low", 1024, "1,024 tokens (~4,000 chars) • Quick logic"),
-    MEDIUM("Med", 4096, "4,096 tokens (~16,000 chars) • Standard"),
-    HIGH("High", 8192, "8,192 tokens (~32,000 chars) • Deep thinking"),
-    CUSTOM("Custom", 0, "Custom token budget")
+enum class ThinkingLevel(private val labelText: () -> String, val tokens: Int, private val descriptionText: () -> String) {
+    OFF({ L.model.models.off }, 0, { L.model.models.n0TokensDirectResponseNoReasoning }),
+    LOW({ L.model.models.low }, 1024, { L.model.models.n1024Tokens4000Chars }),
+    MEDIUM({ L.model.models.med }, 4096, { L.model.models.n4096Tokens16000Chars }),
+    HIGH({ L.model.models.high }, 8192, { L.model.models.n8192Tokens32000Chars }),
+    CUSTOM({ L.model.models.custom }, 0, { L.model.models.customTokenBudget });
+    val label: String get() = labelText()
+    val description: String get() = descriptionText()
 }
 
 data class ThinkingPreference(
@@ -262,11 +266,11 @@ data class ThinkingPreference(
 
     val displaySummary: String
         get() = when (level) {
-            ThinkingLevel.OFF -> "Thinking: Off"
-            ThinkingLevel.LOW -> "Thinking: Low (1K)"
-            ThinkingLevel.MEDIUM -> "Thinking: Med (4K)"
-            ThinkingLevel.HIGH -> "Thinking: High (8K)"
-            ThinkingLevel.CUSTOM -> "Thinking: Custom (${activeTokens})"
+            ThinkingLevel.OFF -> L.model.models.thinkingOff
+            ThinkingLevel.LOW -> L.model.models.thinkingLow1k
+            ThinkingLevel.MEDIUM -> L.model.models.thinkingMed4k
+            ThinkingLevel.HIGH -> L.model.models.thinkingHigh8k
+            ThinkingLevel.CUSTOM -> L.model.models.thinkingCustomTokens(activeTokens)
         }
 }
 

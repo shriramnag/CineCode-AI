@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.util.Log
 import androidx.core.content.FileProvider
 import ai.antigem.BuildConfig
+import ai.antigem.data.local.StorageSpace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -15,27 +16,64 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
+import ai.antigem.i18n.L
 
 private const val TAG = "AppUpdateManager"
 private const val DEFAULT_VERSION_URL = "https://raw.githubusercontent.com/santoshkurmi/antigem/standalone/version.json"
 // the updater's prefs (UpdateCheckWorker keeps its "last notified" version there too)
 private const val UPDATE_PREFS = "app_update_prefs"
-private const val KEY_BETA_UPDATES = "beta_updates"
+// the version_code beta updates were turned on at (on a beta build: the beta's own, kept up to date by offNoticeDue)
+private const val KEY_BETA_ON_AT = "beta_updates_on_at"
+// the version_code whose "beta updates turned off" notice was shown
+private const val KEY_BETA_OFF_NOTICE = "beta_updates_off_notice"
+// before: a plain on/off kept for good; read once by offNoticeDue, then removed
+private const val KEY_BETA_UPDATES_OLD = "beta_updates"
 
 /**
- * "Get beta updates" (Settings > About). Saved in the app's data, so it stays through updates: someone who turns it on
- * keeps getting each beta, and the stable releases in between, for good. Never set, it follows the installed APK: a
- * beta build gets betas, a stable build doesn't (so a tester who installed a beta from a link goes back to stable-only
- * once the stable release has replaced it).
+ * "Get beta updates" (Settings > Updates). It lasts until the next stable release: a beta build always gets betas
+ * (the switch can't be turned off there), and a stable build only while it is still the version the switch was turned
+ * on at. So installing any newer stable version turns it off by itself, and the user turns it on again to get the
+ * betas after it: no one stays on betas only because the switch was once on.
  */
 object BetaUpdates {
-    fun isEnabled(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
-        return if (prefs.contains(KEY_BETA_UPDATES)) prefs.getBoolean(KEY_BETA_UPDATES, false) else BuildConfig.IS_BETA
+    private fun prefs(context: Context) = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
+
+    fun isEnabled(context: Context): Boolean =
+        BuildConfig.IS_BETA || prefs(context).getInt(KEY_BETA_ON_AT, -1) == BuildConfig.VERSION_CODE
+
+    /** Only on a stable build (on a beta the switch is locked on). */
+    fun setEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().apply {
+            if (enabled) putInt(KEY_BETA_ON_AT, BuildConfig.VERSION_CODE) else remove(KEY_BETA_ON_AT)
+        }.apply()
     }
 
-    fun setEnabled(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_BETA_UPDATES, enabled).apply()
+    /** Beta updates were on for an older version and turned off by themselves when this stable version was installed. */
+    fun turnedOffByStable(context: Context): Boolean {
+        if (BuildConfig.IS_BETA) return false
+        val prefs = prefs(context)
+        return prefs.contains(KEY_BETA_ON_AT) && prefs.getInt(KEY_BETA_ON_AT, -1) != BuildConfig.VERSION_CODE
+    }
+
+    /**
+     * At app start (MainActivity): true on the first start of the stable version that turned beta updates off, so
+     * the app tells the user once ([offNoticeShown] after). On a beta it notes the beta, so the next stable one tells.
+     */
+    fun offNoticeDue(context: Context): Boolean {
+        val prefs = prefs(context)
+        prefs.edit().apply {
+            if (prefs.contains(KEY_BETA_UPDATES_OLD)) {
+                // turned on before this version (old switch): it turned off with this update too
+                if (prefs.getBoolean(KEY_BETA_UPDATES_OLD, false) && !prefs.contains(KEY_BETA_ON_AT)) putInt(KEY_BETA_ON_AT, 0)
+                remove(KEY_BETA_UPDATES_OLD)
+            }
+            if (BuildConfig.IS_BETA) putInt(KEY_BETA_ON_AT, BuildConfig.VERSION_CODE)
+        }.apply()
+        return turnedOffByStable(context) && prefs.getInt(KEY_BETA_OFF_NOTICE, -1) != BuildConfig.VERSION_CODE
+    }
+
+    fun offNoticeShown(context: Context) {
+        prefs(context).edit().putInt(KEY_BETA_OFF_NOTICE, BuildConfig.VERSION_CODE).apply()
     }
 }
 
@@ -44,7 +82,6 @@ data class AppUpdateInfo(
     val versionName: String,
     val currentVersionCode: Int,
     val currentVersionName: String,
-    val packageName: String,
     val downloadUrl: String,
     val changelog: List<String>,
     val isCritical: Boolean = false
@@ -72,6 +109,8 @@ class AppUpdateManager(private val context: Context) {
         versionJsonUrl: String = DEFAULT_VERSION_URL,
         forceCheck: Boolean = false
     ): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
+        // a debug build is its own app (ai.antidev, debug key): a release APK can't install over it, so it never checks
+        if (BuildConfig.DEBUG) return@withContext Result.failure(Exception("Update checks are off in debug builds."))
         try {
             val request = Request.Builder()
                 .url(versionJsonUrl)
@@ -82,10 +121,11 @@ class AppUpdateManager(private val context: Context) {
             val response = httpClient.newCall(request).execute()
             if (!response.isSuccessful) {
                 val errorMsg = when (response.code) {
-                    404 -> "version.json not found on GitHub repository (HTTP 404). Please ensure version.json is pushed to the repository."
-                    403 -> "GitHub rate limit exceeded or access forbidden (HTTP 403)."
+                    404 -> L.updater.appUpdateManager.versionJsonNotFoundOnGithub
+                    403 -> L.updater.appUpdateManager.githubRateLimitExceededOrAccess
                     else -> "Failed to fetch version info: HTTP ${response.code} (${response.message})"
                 }
+                response.close()
                 return@withContext Result.failure(Exception(errorMsg))
             }
 
@@ -117,7 +157,6 @@ class AppUpdateManager(private val context: Context) {
                         versionName = remoteVersionName,
                         currentVersionCode = BuildConfig.VERSION_CODE,
                         currentVersionName = BuildConfig.VERSION_NAME,
-                        packageName = context.packageName,
                         downloadUrl = downloadUrl,
                         changelog = changelog,
                         isCritical = isCritical
@@ -139,7 +178,7 @@ class AppUpdateManager(private val context: Context) {
      * The release this install follows in version.json. Without beta updates ([BetaUpdates]) it reads only the top
      * level, as every installed app always has, so it never sees a beta. With them it takes the newer (higher
      * version_code) of the stable release and the "beta" block: each next beta and, once a stable release passes it,
-     * the stable one. Turned off on a beta, the app gets nothing until the next stable release, which is higher.
+     * the stable one. Once that stable one is installed beta updates are off again ([BetaUpdates]).
      */
     private fun releaseFor(json: JSONObject): RemoteRelease {
         val stable = RemoteRelease(json.optInt("version_code", 0), json.optString("version_name", "1.0.0"), changelogOf(json))
@@ -153,7 +192,7 @@ class AppUpdateManager(private val context: Context) {
     private fun changelogOf(json: JSONObject): List<String> = when (val raw = json.opt("changelog")) {
         is org.json.JSONArray -> (0 until raw.length()).map { raw.optString(it) }
         is String -> listOf(raw)
-        else -> listOf("General improvements and bug fixes.")
+        else -> listOf(L.updater.appUpdateManager.generalImprovementsAndBugFixes)
     }
 
     private fun apkUrl(versionName: String, suffix: String) =
@@ -208,6 +247,7 @@ class AppUpdateManager(private val context: Context) {
         downloadUrl: String,
         onProgress: (Float, Long, Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
+        var targetFile: File? = null
         try {
             val request = Request.Builder()
                 .url(downloadUrl)
@@ -216,17 +256,28 @@ class AppUpdateManager(private val context: Context) {
 
             val response = httpClient.newCall(request).execute()
             if (!response.isSuccessful) {
+                response.close()
                 return@withContext Result.failure(Exception("Download failed: HTTP ${response.code}"))
             }
 
             val body = response.body ?: return@withContext Result.failure(Exception("Empty download body"))
             val totalBytes = body.contentLength()
 
-            val targetDir = context.externalCacheDir ?: context.cacheDir
-            val targetFile = File(targetDir, "antiGem_update_${System.currentTimeMillis()}.apk")
+            // private cache, not externalCacheDir: on Android 10 and older other apps could swap the file there before
+            // the installer opens it (it reaches the installer through the FileProvider either way)
+            val targetDir = context.cacheDir
+            // the APK, and Android's installer copies it once more while it installs
+            if (totalBytes > 0) {
+                StorageSpace.shortage(targetDir, totalBytes * 2 + StorageSpace.MARGIN_BYTES, L.updater.appUpdateManager.theUpdate)?.let {
+                    response.close()
+                    return@withContext Result.failure(Exception(it))
+                }
+            }
+            val apkFile = File(targetDir, "antiGem_update_${System.currentTimeMillis()}.apk")
+            targetFile = apkFile
 
             body.byteStream().use { input ->
-                targetFile.outputStream().use { output ->
+                apkFile.outputStream().use { output ->
                     val buffer = ByteArray(32 * 1024)
                     var bytesRead: Int
                     var downloadedBytes = 0L
@@ -248,9 +299,13 @@ class AppUpdateManager(private val context: Context) {
                 }
             }
 
-            Result.success(targetFile)
+            Result.success(apkFile)
         } catch (e: Exception) {
             Log.e(TAG, "Download APK error: ${e.message}", e)
+            if (StorageSpace.isOutOfSpace(e)) {
+                targetFile?.delete()
+                return@withContext Result.failure(Exception(StorageSpace.outOfSpaceMessage(L.updater.appUpdateManager.theUpdate)))
+            }
             Result.failure(e)
         }
     }

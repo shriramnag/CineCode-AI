@@ -1,8 +1,7 @@
 package ai.antigem.ui.components
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
+import ai.antigem.data.clipboard.SafeClipboard
+import ai.antigem.i18n.L
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -92,7 +91,7 @@ fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> 
                         Text("Full prompt", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                         Text(stats, fontSize = 12.sp, color = muted)
                     }
-                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, contentDescription = "Close") }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, contentDescription = L.common.close) }
                 }
                 Text(
                     "Exactly what was sent to the agent, including the parts the chat hides." +
@@ -122,9 +121,7 @@ fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> 
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Full prompt", prompt))
-                        Toast.makeText(context, "Copied the full prompt", Toast.LENGTH_SHORT).show()
+                        if (SafeClipboard.copy(context, "Full prompt", prompt)) Toast.makeText(context, "Copied the full prompt", Toast.LENGTH_SHORT).show()
                     }) {
                         Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                         Text("Copy all", modifier = Modifier.padding(start = 6.dp))

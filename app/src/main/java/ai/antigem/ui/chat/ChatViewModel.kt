@@ -35,6 +35,7 @@ import kotlinx.serialization.encodeToString
 import android.util.Log
 import org.json.JSONObject
 import java.util.UUID
+import ai.antigem.i18n.L
 
 data class PendingToolApproval(
     val toolCall: ai.antigem.domain.model.ToolCall,
@@ -86,6 +87,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val activeAgent: StateFlow<AgentKind> = store.currentConversation
         .map { it?.agent ?: AgentKind.AGY }
         .stateIn(viewModelScope, SharingStarted.Eagerly, AgentKind.AGY)
+
+    init {
+        // the open chat's agent, for the crash report (only when it changes)
+        viewModelScope.launch {
+            store.currentConversation.map { it?.agent?.name ?: "none" }.distinctUntilChanged()
+                .collect { ai.antigem.crash.CrashBreadcrumbs.chatAgent = it }
+        }
+    }
 
     private val isClaudeActive get() = store.currentConversation.value?.agent == AgentKind.CLAUDE
     private val isOpenCodeActive get() = store.currentConversation.value?.agent == AgentKind.OPENCODE
@@ -175,15 +184,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             ?: AgentKind.AGY
 
     private fun claudeNotSupported(action: String) {
-        ai.antigem.ui.components.AppToastHelper.showToast("$action is not available in Claude chats yet", ai.antigem.ui.components.ChatToastType.INFO)
+        ai.antigem.ui.components.AppToastHelper.showToast(L.chat.viewModel.actionIsNotAvailableInClaude(action), ai.antigem.ui.components.ChatToastType.INFO)
     }
 
     private fun openCodeNotSupported(action: String) {
-        ai.antigem.ui.components.AppToastHelper.showToast("$action is not available in OpenCode chats yet", ai.antigem.ui.components.ChatToastType.INFO)
+        ai.antigem.ui.components.AppToastHelper.showToast(L.chat.viewModel.actionIsNotAvailableInOpencode(action), ai.antigem.ui.components.ChatToastType.INFO)
     }
 
     private fun codexNotSupported(action: String) {
-        ai.antigem.ui.components.AppToastHelper.showToast("$action is not available in Codex chats yet", ai.antigem.ui.components.ChatToastType.INFO)
+        ai.antigem.ui.components.AppToastHelper.showToast(L.chat.viewModel.actionIsNotAvailableInCodex(action), ai.antigem.ui.components.ChatToastType.INFO)
     }
 
     fun setNewChatAgent(agent: AgentKind) {
@@ -236,7 +245,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             when {
                 left <= 0 -> "now"
                 left >= 48 * 3_600_000L -> "${left / 86_400_000L}d"
-                left >= 3_600_000L -> "${left / 3_600_000L}h ${(left % 3_600_000L) / 60_000L}m"
+                left >= 3_600_000L -> L.chat.viewModel.valueHValue2M(left / 3_600_000L, (left % 3_600_000L) / 60_000L)
                 else -> "${left / 60_000L}m"
             }
         }
@@ -311,36 +320,36 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     ) { (agyChats, instances), (claudeTurn, current), claudeChats, jarvis, tasks ->
         fun names(titles: List<String>): String {
             val shown = titles.map { "“${it.ifBlank { "Untitled chat" }.take(40)}”" }.take(2).joinToString(", ")
-            return if (titles.size > 2) "$shown and ${titles.size - 2} more" else shown
+            return if (titles.size > 2) L.chat.viewModel.shownAndValueMore(shown, titles.size - 2) else shown
         }
         buildList {
             val agyWorking = agyChats.filter { it.isRunning }
             val agyBackground = agyChats.filter { !it.isRunning && (it.notFullyIdle || it.hasActivity) }
-            if (agyWorking.isNotEmpty()) add("Antigravity is working in ${names(agyWorking.map { it.title })}")
-            if (agyBackground.isNotEmpty()) add("Antigravity has background work in ${names(agyBackground.map { it.title })}")
+            if (agyWorking.isNotEmpty()) add(L.chat.viewModel.antigravityIsWorkingInNames(names(agyWorking.map { it.title })))
+            if (agyBackground.isNotEmpty()) add(L.chat.viewModel.antigravityHasBackgroundWorkInNames(names(agyBackground.map { it.title })))
             val listed = (agyWorking + agyBackground).map { it.id }.toSet()
             val otherInstances = instances.count { it.conversationId !in listed }
-            if (otherInstances > 0) add(if (otherInstances == 1) "An Antigravity instance is running" else "$otherInstances Antigravity instances are running")
+            if (otherInstances > 0) add(if (otherInstances == 1) L.chat.viewModel.anAntigravityInstanceIsRunning else L.chat.viewModel.otherinstancesAntigravityInstancesAre(otherInstances))
             val claudeOpen = current?.takeIf { claudeTurn && it.agent == AgentKind.CLAUDE }
-            if (claudeOpen != null) add("Claude is replying in ${names(listOf(claudeOpen.title))}")
+            if (claudeOpen != null) add(L.chat.viewModel.claudeIsReplyingInNames(names(listOf(claudeOpen.title))))
             val claudeOthers = claudeChats.filter { it.isRunning && it.id != claudeOpen?.id }
-            if (claudeOthers.isNotEmpty()) add("Claude is working in ${names(claudeOthers.map { it.title })}")
-            if (claudeTurn && claudeOpen == null && claudeOthers.isEmpty()) add("Claude is replying")
+            if (claudeOthers.isNotEmpty()) add(L.chat.viewModel.claudeIsWorkingInNames(names(claudeOthers.map { it.title })))
+            if (claudeTurn && claudeOpen == null && claudeOthers.isEmpty()) add(L.chat.viewModel.claudeIsReplying)
             val openCodeChats = openCodeBackend.conversations.value.filter { it.isRunning }
-            if (openCodeChats.isNotEmpty()) add("OpenCode is working in ${names(openCodeChats.map { it.title })}")
-            else if (openCodeBackend.isCurrentChatActivelyRunning.value) add("OpenCode is replying")
+            if (openCodeChats.isNotEmpty()) add(L.chat.viewModel.opencodeIsWorkingInNames(names(openCodeChats.map { it.title })))
+            else if (openCodeBackend.isCurrentChatActivelyRunning.value) add(L.chat.viewModel.opencodeIsReplying)
             val codexChats = codexBackend.conversations.value.filter { it.isRunning }
-            if (codexChats.isNotEmpty()) add("Codex is working in ${names(codexChats.map { it.title })}")
-            else if (codexBackend.isCurrentChatActivelyRunning.value) add("Codex is replying")
-            if (tasks) add("A Jarvis task is running")
+            if (codexChats.isNotEmpty()) add(L.chat.viewModel.codexIsWorkingInNames(names(codexChats.map { it.title })))
+            else if (codexBackend.isCurrentChatActivelyRunning.value) add(L.chat.viewModel.codexIsReplying)
+            if (tasks) add(L.chat.viewModel.aJarvisTaskIsRunning)
             if (jarvis) add(
                 when (ai.antigem.data.jarvis.JarvisPreferences.keepScreenOn.value) {
-                    "active" -> "Jarvis is active (Jarvis setting: keep the screen on while it's active)"
-                    else -> "Jarvis is on (Jarvis setting: keep the screen on while Jarvis is on)"
+                    "active" -> L.chat.viewModel.jarvisIsActiveJarvisSettingKeep
+                    else -> L.chat.viewModel.jarvisIsOnJarvisSettingKeep
                 }
             )
         }
-    }.combine(voiceCallActive) { reasons, call -> if (call) listOf("A voice call with Antigravity is on") + reasons else reasons }
+    }.combine(voiceCallActive) { reasons, call -> if (call) listOf(L.chat.viewModel.aVoiceCallWithAntigravityIs) + reasons else reasons }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val isCurrentChatActivelyRunning = byAgent(agyBackend.isCurrentChatActivelyRunning, claudeBackend.isCurrentChatActivelyRunning, openCodeBackend.isCurrentChatActivelyRunning, codexBackend.isCurrentChatActivelyRunning)
     val isCurrentChatBackgroundActive = byAgent(agyBackend.isCurrentChatBackgroundActive, alwaysFalse, alwaysFalse, alwaysFalse)
@@ -404,9 +413,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
-    fun selectConversation(id: String) {
+    /** [agent]: the chat's agent when the caller knows it (a home-screen link: the chat list may not be loaded yet). */
+    fun selectConversation(id: String, agent: AgentKind = agentOf(id)) {
         flushMemoryWait()
-        when (agentOf(id)) {
+        when (agent) {
             AgentKind.CLAUDE -> {
                 agyBackend.detach()
                 openCodeBackend.detach()
@@ -433,6 +443,52 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+    private var outsideOpenJob: Job? = null
+
+    /**
+     * A home-screen shortcut or widget asked for this chat. It opens once its agent's chats have loaded: right after a
+     * cold start they are still on their way, and opening earlier would race Antigravity's start-up chat. The link's
+     * agent is used, so a Claude chat never goes to Antigravity just because its list was not there yet.
+     */
+    fun openChatFromOutside(id: String, agent: AgentKind) {
+        if (agent !in enabledAgents.value) {
+            ai.antigem.ui.components.AppToastHelper.showToast(
+                L.chat.viewModel.agentlabelIsTurnedOffTurnIt(ai.antigem.data.homescreen.HomeIcons.agentLabel(agent)),
+                ai.antigem.ui.components.ChatToastType.INFO
+            )
+            return
+        }
+        outsideOpenJob?.cancel()
+        outsideOpenJob = viewModelScope.launch {
+            if (currentConversation.value?.id == id) return@launch
+            val list = when (agent) {
+                AgentKind.AGY -> _conversations
+                AgentKind.CLAUDE -> claudeBackend.conversations
+                AgentKind.OPENCODE -> openCodeBackend.conversations
+                AgentKind.CODEX -> codexBackend.conversations
+            }
+            withTimeoutOrNull(if (agent == AgentKind.AGY) 20_000L else 8_000L) { list.first { it.isNotEmpty() } }
+            if (currentConversation.value?.id != id) selectConversation(id, agent)
+        }
+    }
+
+    /** A home-screen "New chat": with [agent] (null or turned off: the new-chat default), after the start-up chat. */
+    fun startNewChatFromOutside(agent: AgentKind?) {
+        outsideOpenJob?.cancel()
+        outsideOpenJob = viewModelScope.launch {
+            // right after a cold start Antigravity opens its start-up chat first; a new chat made before could be replaced
+            withTimeoutOrNull(4_000L) { currentConversation.first { it != null } }
+            val usable = agent?.takeIf { it in enabledAgents.value }
+            if (agent != null && usable == null) {
+                ai.antigem.ui.components.AppToastHelper.showToast(
+                    L.chat.viewModel.agentlabelIsTurnedOffStartingA(ai.antigem.data.homescreen.HomeIcons.agentLabel(agent)),
+                    ai.antigem.ui.components.ChatToastType.INFO
+                )
+            }
+            if (usable == null) startNewChat() else startNewChat(usable)
+        }
+    }
+
     /**
      * Voice call tile / shortcut: opens the AGY chat that last had a voice call (a new AGY chat when none did) and waits
      * until it is the chat on screen. Returns its id (null if it did not open in time).
@@ -498,6 +554,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         ai.antigem.data.jarvis.JarvisController.onChatDeleted(id)
         // Agent memory: its history file goes too (memories it saved stay)
         ai.antigem.data.memory.MemorySync.onChatDeleted(id)
+        // its home-screen shortcut is greyed out, and it leaves the app icon's menu
+        ai.antigem.data.homescreen.HomeShortcuts.onChatDeleted(getApplication(), id)
     }
     fun forkConversation(id: String) {
         flushMemoryWait()
@@ -542,12 +600,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun sendNow(content: String) {
         val refs = ai.antigem.data.files.AttachedFiles.refsOf(_attachments.value)
+        // an Antigravity cloud chat runs in Google's cloud, where these paths mean nothing: its files go with the
+        // message itself (AgyChatBackend.sendMessage), so its text gets no file list
+        val listed = if (currentConversation.value?.isCloud == true) emptyList() else refs
         val jarvis = ai.antigem.data.jarvis.JarvisController
         val chatId = currentConversation.value?.id
         // (EGM's commands tell a Jarvis chat to run the reviewers as task chats)
         val typed = PromptExpansion.expand(content, jarvis = jarvis.isAttached && jarvis.isJarvisTarget(chatId))
-        val expanded = if (refs.isEmpty()) typed
-            else listOf(typed, ai.antigem.data.files.AttachedFiles.block(refs)).filter { it.isNotBlank() }.joinToString("\n\n")
+        val expanded = if (listed.isEmpty()) typed
+            else listOf(typed, ai.antigem.data.files.AttachedFiles.block(listed)).filter { it.isNotBlank() }.joinToString("\n\n")
         // a Jarvis chat on screen: its message carries Jarvis' hidden note (or goes to the voice Jarvis chat as a typed turn)
         val intercepted = (if (jarvis.isAttached) jarvis.interceptScreenMessage(chatId, expanded) else expanded) ?: return
         rememberCopies(chatId, refs)
@@ -658,26 +719,44 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun prepareEditMessage(messageId: String): String? {
         if (isCodexActive) {
-            codexNotSupported("Editing a sent message")
+            codexNotSupported(L.chat.viewModel.editingASentMessage)
             return null
         }
         if (isOpenCodeActive) {
-            openCodeNotSupported("Editing a sent message")
+            openCodeNotSupported(L.chat.viewModel.editingASentMessage)
             return null
         }
         if (isClaudeActive) {
-            claudeNotSupported("Editing a sent message")
+            claudeNotSupported(L.chat.viewModel.editingASentMessage)
             return null
         }
         return agyBackend.prepareEditMessage(messageId)?.let { restoreAttachedFiles(it); editableText(it) }
     }
     fun revertAndEditLastUserMessage(targetMsg: ChatMessage, onRestored: (String) -> Unit) {
         val restart = restartIfFirst(targetMsg.id)
-        val restored: (String) -> Unit = { restart?.invoke(); restoreAttachedFiles(it); onRestored(editableText(it)) }
+        var restoredText: String? = null
+        val restored: (String) -> Unit = {
+            restart?.invoke()
+            restoreAttachedFiles(it)
+            val text = editableText(it)
+            restoredText = text
+            onRestored(text)
+        }
         if (isCodexActive) codexBackend.editMessage(targetMsg.id, restored)
         else if (isOpenCodeActive) openCodeBackend.editMessage(targetMsg.id, restoreFiles = false, restored)
         else if (isClaudeActive) claudeBackend.editMessage(targetMsg.id, restoreCode = false, restored)
-        else agyBackend.revertAndEditLastUserMessage(targetMsg, restored)
+        else {
+            val before = currentConversation.value?.id
+            agyBackend.revertAndEditLastUserMessage(targetMsg, restored)
+            // Taking back the first prompt makes Antigravity start a new chat (the old one has nothing left). The input
+            // box keeps one draft per chat and loads the new chat's (empty) one when the chat changes, so the text put
+            // back above vanished: it becomes the new chat's draft, and the box shows it there.
+            val after = currentConversation.value?.id
+            val text = restoredText
+            if (after != null && after != before && !text.isNullOrEmpty()) {
+                setDraft(after, androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length)))
+            }
+        }
     }
 
     /** Claude: edit a sent prompt in a copy of the chat that ends before it; optionally restore the files changed since. */
@@ -827,6 +906,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         ((if (AgentKind.AGY in enabled) agy else emptyList()) + (if (AgentKind.CLAUDE in enabled) claude else emptyList()) +
             (if (AgentKind.OPENCODE in enabled) openCode else emptyList()) + (if (AgentKind.CODEX in enabled) codex else emptyList()))
             .sortedByDescending { it.updatedAt }
+            // one row per id: the sidebar keys its rows by id and Compose crashes on a repeated key (the newest copy stays)
+            .distinctBy { it.id }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /**
@@ -871,6 +952,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun consumeRequestedViewMode() {
         requestedViewMode.value = null
+    }
+
+    /** A settings page another screen wants shown (a SettingsSection name, e.g. the terminal drawer's gear); ChatScreen opens it. */
+    val requestedSettingsSection = MutableStateFlow<String?>(null)
+
+    fun requestSettingsSection(section: String) {
+        requestedSettingsSection.value = section
+    }
+
+    fun consumeRequestedSettingsSection() {
+        requestedSettingsSection.value = null
     }
 
     /** Antigravity's chat state (shared store); Claude Code keeps its own, see [messages]. */
@@ -1006,6 +1098,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun newAttachmentId() = "att_${System.currentTimeMillis()}_${(0..999).random()}"
 
+    /**
+     * True (with a toast) for a file an Antigravity cloud chat can't take: the hub sends it files up to
+     * [ai.antigem.data.agent.agy.AgyCloud.MAX_FILE_BYTES]. Always false in other chats, and when the size is unknown.
+     */
+    private fun tooLargeForCloud(fileName: String, size: Long): Boolean {
+        if (size <= ai.antigem.data.agent.agy.AgyCloud.MAX_FILE_BYTES || currentConversation.value?.isCloud != true) return false
+        ai.antigem.ui.components.AppToastHelper.showToast(
+            L.chat.viewModel.filenameIsTooLargeCloudAgents(fileName), ai.antigem.ui.components.ChatToastType.ERROR
+        )
+        return true
+    }
+
     private suspend fun addFromUri(uri: android.net.Uri, context: android.content.Context) {
         var fileName = "attachment_${System.currentTimeMillis()}"
         try {
@@ -1044,12 +1148,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 // an image Android cannot decode (e.g. TIFF) goes to the agent as a file
             }
+            if (tooLargeForCloud(fileName, fileSize)) return
             startCopy(uri, context, fileName, fileSize, mimeType)
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
             Log.e("ChatViewModel", "Failed to add attachment from uri $uri: ${t.message}")
             ai.antigem.ui.components.AppToastHelper.showToast(
-                "Could not attach $fileName: ${t.message ?: t.javaClass.simpleName}",
+                L.chat.viewModel.couldNotAttachFilenameValue(fileName, t.message ?: t.javaClass.simpleName),
                 ai.antigem.ui.components.ChatToastType.ERROR
             )
         }
@@ -1096,7 +1201,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 _attachments.update { list -> list.filter { it.id != id } }
                 uploadFolders.remove(id)?.let { ai.antigem.data.files.FileExplorerApi.delete(listOf(it)) }
                 ai.antigem.ui.components.AppToastHelper.showToast(
-                    "Could not copy $fileName to the agent's machine: ${result.error ?: "unknown error"}",
+                    L.chat.viewModel.couldNotCopyFilenameToThe(fileName, result.error ?: L.chat.viewModel.unknownError),
                     ai.antigem.ui.components.ChatToastType.ERROR
                 )
             }
@@ -1142,6 +1247,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             att = att.copy(isImage = true, mimeType = shrunk.mimeType, base64 = android.util.Base64.encodeToString(shrunk.bytes, android.util.Base64.NO_WRAP))
                         }
                     }
+                    // (an image goes to a cloud chat as its shrunk copy, any size)
+                    if (att.base64.isNullOrBlank() && tooLargeForCloud(e.name, e.size)) continue
                     _attachments.value = _attachments.value + att
                 }
             } finally {
@@ -1294,6 +1401,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val floatingSwitcherOrientation: StateFlow<String> = authPrefs.floatingSwitcherOrientation
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), authPrefs.getFloatingSwitcherOrientationSync())
 
+    val floatingSwitcherHandleIcon: StateFlow<String> = authPrefs.floatingSwitcherHandleIcon
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), authPrefs.getFloatingSwitcherHandleIconSync())
+
     val floatingSwitcherItems: StateFlow<List<String>> = authPrefs.floatingSwitcherItems
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), authPrefs.getFloatingSwitcherItemsSync())
 
@@ -1318,6 +1428,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun setFloatingSwitcherOrientation(orientation: String) {
         viewModelScope.launch {
             authPrefs.saveFloatingSwitcherOrientation(orientation)
+        }
+    }
+
+    fun setFloatingSwitcherHandleIcon(icon: String) {
+        viewModelScope.launch {
+            authPrefs.saveFloatingSwitcherHandleIcon(icon)
         }
     }
 
@@ -1641,7 +1757,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             ai.antigem.data.skills.AgentSkillsClient.changes.collect { agent ->
                 when (agent) {
-                    AgentKind.CLAUDE -> claudeBackend.refreshInfo(force = true)
+                    AgentKind.CLAUDE -> {
+                        claudeBackend.refreshInfo(force = true)
+                        // turning a skill off or on writes Claude's settings.json: settings saved from the old copy would undo it
+                        claudeConfig.loadSettings()
+                    }
                     AgentKind.CODEX -> codexBackend.refreshSkills()
                     AgentKind.AGY -> ai.antigem.data.remote.SlashCommandsCache.refresh()
                     AgentKind.OPENCODE -> openCodeBackend.refreshSlashCommands()
@@ -1748,13 +1868,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private var sharedConversationLoadJob: Job? = null
 
-    fun loadSharedConversationFromUri(context: Context, uri: Uri) {
+    /**
+     * A chat file another app opened or shared with AntiGem. It is imported only after the user agrees (a planted chat
+     * is a prompt injection waiting for "continue"), and replaces a chat with the same id only after a second yes.
+     */
+    fun loadSharedConversationFromUri(context: Context, uri: Uri, name: String? = null) {
         sharedConversationLoadJob?.cancel()
         _isSharedConversationLoading.value = true
         sharedConversationLoadJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 if (bytes != null && bytes.isNotEmpty()) {
+                    val shownTitle = sharedArchiveTitle(bytes) ?: name ?: "chat"
+                    val notImported = suspend {
+                        withContext(Dispatchers.Main) {
+                            ai.antigem.ui.components.AppToastHelper.showToast(L.chat.viewModel.theChatWasNotImported, ai.antigem.ui.components.ChatToastType.INFO)
+                        }
+                    }
+                    if (!ai.antigem.data.security.UserConfirm.ask(context, L.chat.viewModel.importThisChat,
+                            L.chat.viewModel.titleWasOpenedInAntigemFrom(shownTitle), L.chat.viewModel.importChat)
+                    ) {
+                        notImported()
+                        return@launch
+                    }
                     // The restore is done by the local server (bridge) alone, but at app launch it may not be up yet:
                     // retry while it is unreachable. An HTTP answer (e.g. not an archive) is final.
                     var restoreRes = agyBridgeService.restoreConversationArchive(bytes)
@@ -1766,11 +1902,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         if (!told) {
                             told = true
                             withContext(Dispatchers.Main) {
-                                ai.antigem.ui.components.AppToastHelper.showToast("Waiting for the local server to restore the chat…", ai.antigem.ui.components.ChatToastType.INFO)
+                                ai.antigem.ui.components.AppToastHelper.showToast(L.chat.viewModel.waitingForTheLocalServerTo, ai.antigem.ui.components.ChatToastType.INFO)
                             }
                         }
                         delay(1_500)
                         restoreRes = agyBridgeService.restoreConversationArchive(bytes)
+                    }
+                    // the chat is here already: replace it only when the user says so
+                    if (restoreRes.exceptionOrNull()?.message?.startsWith("HTTP 409") == true) {
+                        if (!ai.antigem.data.security.UserConfirm.ask(context, L.chat.viewModel.replaceTheExistingChat,
+                                L.chat.viewModel.thisChatTitleIsAlreadyIn(shownTitle), L.common.replace)
+                        ) {
+                            notImported()
+                            return@launch
+                        }
+                        restoreRes = agyBridgeService.restoreConversationArchive(bytes, replace = true)
                     }
                     if (restoreRes.isSuccess) {
                         val restored = restoreRes.getOrThrow()
@@ -1786,8 +1932,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         val hubReady = systemConnectionState.value.isReady
                         withContext(Dispatchers.Main) {
                             ai.antigem.ui.components.AppToastHelper.showToast(
-                                if (hubReady) "Chat restored: ${restored.title}"
-                                else "Chat restored: ${restored.title}. It opens once Antigravity has started.",
+                                if (hubReady) L.chat.viewModel.chatRestoredTitle(restored.title)
+                                else L.chat.viewModel.chatRestoredTitleItOpensOnce(restored.title),
                                 ai.antigem.ui.components.ChatToastType.SUCCESS
                             )
                         }
@@ -1800,20 +1946,33 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     if (!isActive) return@launch
                     _sharedConversationPreview.value = parsed
                     withContext(Dispatchers.Main) {
-                        ai.antigem.ui.components.AppToastHelper.showToast("Loaded shared chat: ${parsed.title}", ai.antigem.ui.components.ChatToastType.SUCCESS)
+                        ai.antigem.ui.components.AppToastHelper.showToast(L.chat.viewModel.loadedSharedChatTitle(parsed.title), ai.antigem.ui.components.ChatToastType.SUCCESS)
                     }
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) return@launch
                 Log.e("ChatViewModel", "Failed to load shared conversation from uri $uri: ${e.message}", e)
                 withContext(Dispatchers.Main) {
-                    ai.antigem.ui.components.AppToastHelper.showToast("Failed to load shared chat file", ai.antigem.ui.components.ChatToastType.ERROR)
+                    ai.antigem.ui.components.AppToastHelper.showToast(L.chat.viewModel.failedToLoadSharedChatFile, ai.antigem.ui.components.ChatToastType.ERROR)
                 }
             } finally {
                 _isSharedConversationLoading.value = false
             }
         }
     }
+
+    /** The title in a `.antigem` archive's manifest.json, for the import question (null: none). */
+    private fun sharedArchiveTitle(bytes: ByteArray): String? = runCatching {
+        java.util.zip.ZipInputStream(bytes.inputStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (entry.name == "manifest.json") {
+                    return@runCatching org.json.JSONObject(zip.readBytes().toString(Charsets.UTF_8)).optString("title").trim().take(80).ifBlank { null }
+                }
+            }
+            null
+        }
+    }.getOrNull()
 
     /**
      * A restored Antigravity chat can only be shown once the hub is up (its steps come from the hub): open it then.
@@ -1824,7 +1983,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val ready = withTimeoutOrNull(180_000) { systemConnectionState.first { it.isReady } } != null
         if (!ready) {
             withContext(Dispatchers.Main) {
-                ai.antigem.ui.components.AppToastHelper.showToast("Antigravity has not started yet: the restored chat is in the chat list.", ai.antigem.ui.components.ChatToastType.INFO)
+                ai.antigem.ui.components.AppToastHelper.showToast(L.chat.viewModel.antigravityHasNotStartedYetThe, ai.antigem.ui.components.ChatToastType.INFO)
             }
             return
         }
@@ -1869,12 +2028,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val content = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
                 _incomingMarkdownPreview.value = resolvedName to content
                 withContext(Dispatchers.Main) {
-                    ai.antigem.ui.components.AppToastHelper.showToast("Opened $resolvedName", ai.antigem.ui.components.ChatToastType.SUCCESS)
+                    ai.antigem.ui.components.AppToastHelper.showToast(L.chat.viewModel.openedResolvedname(resolvedName), ai.antigem.ui.components.ChatToastType.SUCCESS)
                 }
             } catch (e: Exception) {
                 Log.e("ChatViewModel", "Failed to load markdown from URI $uri: ${e.message}", e)
                 withContext(Dispatchers.Main) {
-                    ai.antigem.ui.components.AppToastHelper.showToast("Failed to load markdown file", ai.antigem.ui.components.ChatToastType.ERROR)
+                    ai.antigem.ui.components.AppToastHelper.showToast(L.chat.viewModel.failedToLoadMarkdownFile, ai.antigem.ui.components.ChatToastType.ERROR)
                 }
             }
         }
@@ -1908,12 +2067,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 requestViewMode("IDE")
                 withContext(Dispatchers.Main) {
-                    ai.antigem.ui.components.AppToastHelper.showToast("Opened $resolvedName in IDE", ai.antigem.ui.components.ChatToastType.SUCCESS)
+                    ai.antigem.ui.components.AppToastHelper.showToast(L.chat.viewModel.openedResolvednameInIde(resolvedName), ai.antigem.ui.components.ChatToastType.SUCCESS)
                 }
             } catch (e: Exception) {
                 Log.e("ChatViewModel", "Failed to open file in IDE from URI $uri: ${e.message}", e)
                 withContext(Dispatchers.Main) {
-                    ai.antigem.ui.components.AppToastHelper.showToast("Failed to open file in IDE", ai.antigem.ui.components.ChatToastType.ERROR)
+                    ai.antigem.ui.components.AppToastHelper.showToast(L.chat.viewModel.failedToOpenFileInIde, ai.antigem.ui.components.ChatToastType.ERROR)
                 }
             }
         }

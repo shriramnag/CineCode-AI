@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import ai.antigem.ui.components.hiddenWhileOffscreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import ai.antigem.AppViewMode
@@ -49,6 +50,12 @@ class FloatingChatActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
         window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+
+        // Android 7-8 focus the first focusable view on their own, which inside Compose is the first text field (the
+        // Browser's address bar opens its search panel by itself). The content frame takes that focus instead (see MainActivity).
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) {
+            findViewById<android.view.View>(android.R.id.content).isFocusableInTouchMode = true
+        }
 
         setContent {
             val initialThemeMode = remember { chatViewModel.authPreferences.getThemeModeSync() }
@@ -172,6 +179,8 @@ fun FloatingChatWindow(
                                     alpha = if (isVisible) 1f else 0f
                                     translationX = if (isVisible) 0f else -20000f
                                 }
+                                // hidden: out of TalkBack's and the keyboard's reach (draws the same)
+                                .hiddenWhileOffscreen(currentViewMode == AppViewMode.CHAT)
                         ) {
                             ChatScreen(
                                 viewModel = viewModel,
@@ -193,6 +202,8 @@ fun FloatingChatWindow(
                                     alpha = if (isVisible) 1f else 0f
                                     translationX = if (isVisible) 0f else 20000f
                                 }
+                                // hidden: out of TalkBack's and the keyboard's reach (draws the same)
+                                .hiddenWhileOffscreen(currentViewMode == AppViewMode.IDE)
                         ) {
                             IdeScreen(
                                 viewModel = viewModel,
@@ -215,11 +226,19 @@ fun FloatingChatWindow(
                                     alpha = if (isVisible) 1f else 0f
                                     translationX = if (isVisible) 0f else 20000f
                                 }
+                                // hidden: out of TalkBack's and the keyboard's reach (draws the same)
+                                .hiddenWhileOffscreen(currentViewMode == AppViewMode.TERMINAL)
                         ) {
                             val terminalSessions by ai.antigem.data.local.LocalTerminalManager.sessions.collectAsState()
                             if (currentViewMode == AppViewMode.TERMINAL || (hasEverOpenedTerminal && terminalSessions.isNotEmpty())) {
                                 LocalTerminalContent(
-                                    onClose = { currentViewMode = AppViewMode.CHAT }
+                                    onClose = { currentViewMode = AppViewMode.CHAT },
+                                    isVisible = currentViewMode == AppViewMode.TERMINAL,
+                                    // the drawer's gear: Settings lives on the chat screen
+                                    onOpenSettings = {
+                                        currentViewMode = AppViewMode.CHAT
+                                        viewModel.requestSettingsSection("TERMINAL")
+                                    }
                                 )
                             }
                         }
@@ -233,6 +252,8 @@ fun FloatingChatWindow(
                                     alpha = if (isVisible) 1f else 0f
                                     translationX = if (isVisible) 0f else 20000f
                                 }
+                                // hidden: out of TalkBack's and the keyboard's reach (draws the same)
+                                .hiddenWhileOffscreen(currentViewMode == AppViewMode.BROWSER)
                         ) {
                             BrowserScreen(
                                 isVisible = currentViewMode == AppViewMode.BROWSER,

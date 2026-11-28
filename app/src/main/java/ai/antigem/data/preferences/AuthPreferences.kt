@@ -74,6 +74,11 @@ class AuthPreferences(private val context: Context) {
         val TERMINAL_CURSOR_STYLE = stringPreferencesKey("terminal_cursor_style")
         val TERMINAL_BUFFER_SIZE = androidx.datastore.preferences.core.intPreferencesKey("terminal_buffer_size")
         val TERMINAL_THEME = stringPreferencesKey("terminal_theme")
+        val TERMINAL_SESSION_PILL_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("terminal_session_pill_enabled")
+        val TERMINAL_DRAWER_SWIPE_AREA = stringPreferencesKey("terminal_drawer_swipe_area")
+        val TERMINAL_EXTRA_KEYS = stringPreferencesKey("terminal_extra_keys")
+        val TERMINAL_SESSION_SHORTCUTS = stringPreferencesKey("terminal_session_shortcuts")
+        val TERMINAL_CHAR_BASED_INPUT = androidx.datastore.preferences.core.booleanPreferencesKey("terminal_char_based_input")
         val COMMAND_AUTO_EXECUTION_POLICY = stringPreferencesKey("command_auto_execution_policy")
         val COMMAND_SANDBOX_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("command_sandbox_enabled")
         val REQUIRE_APPROVAL_FOR_FILE_EDITS = androidx.datastore.preferences.core.booleanPreferencesKey("require_approval_for_file_edits")
@@ -87,10 +92,18 @@ class AuthPreferences(private val context: Context) {
         val IS_FLOATING_SWITCHER_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_floating_switcher_enabled")
         val FLOATING_SWITCHER_ORIENTATION = stringPreferencesKey("floating_switcher_orientation")
         val FLOATING_SWITCHER_ITEMS = stringPreferencesKey("floating_switcher_items")
+        val FLOATING_SWITCHER_HANDLE_ICON = stringPreferencesKey("floating_switcher_handle_icon")
         val CHAT_HEADER_ITEMS = stringPreferencesKey("chat_header_items")
         val FLOATING_SWITCHER_AUTO_COLLAPSE_SEC = androidx.datastore.preferences.core.intPreferencesKey("floating_switcher_auto_collapse_sec")
         val FLOATING_SWITCHER_POS_X = androidx.datastore.preferences.core.floatPreferencesKey("floating_switcher_pos_x")
         val FLOATING_SWITCHER_POS_Y = androidx.datastore.preferences.core.floatPreferencesKey("floating_switcher_pos_y")
+        val PAGE_OVERVIEW_MODE = stringPreferencesKey("page_overview_mode")
+        val FLOATING_SWITCHER_SCALE = androidx.datastore.preferences.core.floatPreferencesKey("floating_switcher_scale")
+        val OVERVIEW_PILL_SCALE = androidx.datastore.preferences.core.floatPreferencesKey("overview_pill_scale")
+        val OVERVIEW_PILL_POS_X = androidx.datastore.preferences.core.floatPreferencesKey("overview_pill_pos_x")
+        val OVERVIEW_PILL_POS_Y = androidx.datastore.preferences.core.floatPreferencesKey("overview_pill_pos_y")
+        val PAGE_OVERVIEW_LAYOUT = stringPreferencesKey("page_overview_layout")
+        val PAGE_OVERVIEW_KEEP_SCROLL = androidx.datastore.preferences.core.booleanPreferencesKey("page_overview_keep_scroll")
         val IS_FLOATING_DIAGNOSTICS_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_floating_diagnostics_enabled")
         val IS_NETWORK_INSPECTOR_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_network_inspector_enabled")
         val IS_FLOATING_NETWORK_INSPECTOR_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_floating_network_inspector_enabled")
@@ -101,6 +114,7 @@ class AuthPreferences(private val context: Context) {
         val HAS_SEEN_TERMINAL_LAUNCHER_ONBOARDING = androidx.datastore.preferences.core.booleanPreferencesKey("has_seen_terminal_launcher_onboarding")
         val IS_GEMMY_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_gemmy_enabled")
         val HAS_SEEN_GEMMY_INTRO = androidx.datastore.preferences.core.booleanPreferencesKey("has_seen_gemmy_intro")
+        val PET_SETTINGS_JSON = stringPreferencesKey("pet_settings_json")
         val TERMINAL_LAUNCHER_STYLE = stringPreferencesKey("terminal_launcher_style") // "ANTITERM" or "TERMUX"
         val IS_TERMINAL_LAUNCHER_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_terminal_launcher_enabled")
         val ENVIRONMENT_TYPE = stringPreferencesKey("environment_type") // "TERMUX" or "UBUNTU_CHROOT"
@@ -481,6 +495,71 @@ class AuthPreferences(private val context: Context) {
             syncPrefs.edit().putString("terminal_theme", th).apply()
         }
         th
+    }
+
+    /** The terminal's floating session pill (top right). Off (the default): sessions are switched from the drawer, like Termux. */
+    val terminalSessionPillEnabled: Flow<Boolean> = context.dataStore.data
+        .map { it[TERMINAL_SESSION_PILL_ENABLED] ?: false }
+
+    fun getTerminalSessionPillEnabledSync(): Boolean = syncPrefs.getBoolean("terminal_session_pill_enabled", false)
+
+    suspend fun saveTerminalSessionPillEnabled(enabled: Boolean) {
+        syncPrefs.edit().putBoolean("terminal_session_pill_enabled", enabled).apply()
+        context.dataStore.edit { it[TERMINAL_SESSION_PILL_ENABLED] = enabled }
+    }
+
+    /**
+     * Where on the terminal's left edge the 200dp band kept from gesture navigation's Back swipe sits, so a swipe
+     * there always opens the sessions drawer: "TOP", "MIDDLE" or "BOTTOM".
+     */
+    val terminalDrawerSwipeArea: Flow<String> = context.dataStore.data
+        .map { it[TERMINAL_DRAWER_SWIPE_AREA] ?: "TOP" }
+
+    fun getTerminalDrawerSwipeAreaSync(): String = syncPrefs.getString("terminal_drawer_swipe_area", "TOP") ?: "TOP"
+
+    suspend fun saveTerminalDrawerSwipeArea(area: String) {
+        syncPrefs.edit().putString("terminal_drawer_swipe_area", area).apply()
+        context.dataStore.edit { it[TERMINAL_DRAWER_SWIPE_AREA] = area }
+    }
+
+    /**
+     * The terminal's extra-keys bar in Termux's format (rows of keys, see TerminalExtraKeys); empty = the default two
+     * rows. Changed in Settings → Terminal → Extra keys.
+     */
+    val terminalExtraKeys: Flow<String> = context.dataStore.data
+        .map { it[TERMINAL_EXTRA_KEYS] ?: "" }
+
+    fun getTerminalExtraKeysSync(): String = syncPrefs.getString("terminal_extra_keys", "") ?: ""
+
+    suspend fun saveTerminalExtraKeys(json: String) {
+        syncPrefs.edit().putString("terminal_extra_keys", json).apply()
+        context.dataStore.edit { it[TERMINAL_EXTRA_KEYS] = json }
+    }
+
+    /** The terminal's CTRL shortcuts (action → key, see TerminalExtraKeys.parseShortcuts); empty = the defaults. */
+    val terminalSessionShortcuts: Flow<String> = context.dataStore.data
+        .map { it[TERMINAL_SESSION_SHORTCUTS] ?: "" }
+
+    fun getTerminalSessionShortcutsSync(): String = syncPrefs.getString("terminal_session_shortcuts", "") ?: ""
+
+    suspend fun saveTerminalSessionShortcuts(json: String) {
+        syncPrefs.edit().putString("terminal_session_shortcuts", json).apply()
+        context.dataStore.edit { it[TERMINAL_SESSION_SHORTCUTS] = json }
+    }
+
+    /**
+     * Terminal keyboard input mode. Off (the default): text mode, so the keyboard shows its toolbar and clipboard
+     * (suggestions and autocorrect off). On: key presses only (Android's TYPE_NULL), for keyboards that misbehave in
+     * text mode; no keyboard clipboard then.
+     */
+    val terminalCharBasedInput: Flow<Boolean> = context.dataStore.data
+        .map { it[TERMINAL_CHAR_BASED_INPUT] ?: false }
+
+    fun getTerminalCharBasedInputSync(): Boolean = syncPrefs.getBoolean("terminal_char_based_input", false)
+
+    suspend fun saveTerminalCharBasedInput(enabled: Boolean) {
+        syncPrefs.edit().putBoolean("terminal_char_based_input", enabled).apply()
+        context.dataStore.edit { it[TERMINAL_CHAR_BASED_INPUT] = enabled }
     }
 
     // a PC in use (Connect to PC) is the SSH server; its login is this phone's key, never a password
@@ -1021,27 +1100,40 @@ class AuthPreferences(private val context: Context) {
         context.dataStore.edit { it[FLOATING_SWITCHER_ORIENTATION] = orientation }
     }
 
+    /** Icon of the collapsed floating switcher pill (an id from FloatingSwitcherHandleIcons). */
+    val floatingSwitcherHandleIcon: Flow<String> = context.dataStore.data
+        .map { it[FLOATING_SWITCHER_HANDLE_ICON] ?: "grid" }
+
+    fun getFloatingSwitcherHandleIconSync(): String = syncPrefs.getString("floating_switcher_handle_icon", "grid") ?: "grid"
+
+    suspend fun saveFloatingSwitcherHandleIcon(icon: String) {
+        syncPrefs.edit().putString("floating_switcher_handle_icon", icon).apply()
+        context.dataStore.edit { it[FLOATING_SWITCHER_HANDLE_ICON] = icon }
+    }
+
     val floatingSwitcherItems: Flow<List<String>> = context.dataStore.data
         .map {
-            val raw = it[FLOATING_SWITCHER_ITEMS] ?: "chat,ide,terminal,browser,notes,files"
+            val raw = it[FLOATING_SWITCHER_ITEMS] ?: "chat,ide,terminal,browser,notes,files,private"
             withNotesSwitcherItem(raw.split(",").map { s -> s.trim() }.filter { s -> s.isNotEmpty() })
         }
 
     fun getFloatingSwitcherItemsSync(): List<String> {
-        val raw = syncPrefs.getString("floating_switcher_items", "chat,ide,terminal,browser,notes,files") ?: "chat,ide,terminal,browser,notes,files"
+        val raw = syncPrefs.getString("floating_switcher_items", "chat,ide,terminal,browser,notes,files,private") ?: "chat,ide,terminal,browser,notes,files,private"
         return withNotesSwitcherItem(raw.split(",").map { it.trim() }.filter { it.isNotEmpty() })
     }
 
-    /** Lists saved before Notes / Files existed get them at the end, until the user customizes the switcher items themselves. */
+    /** Lists saved before Notes / Files / Private Space existed get them at the end, until the user customizes the switcher items themselves. */
     private fun withNotesSwitcherItem(items: List<String>): List<String> {
         val withNotes = if ("notes" in items || syncPrefs.getBoolean("floating_switcher_items_has_notes", false)) items else items + "notes"
-        return if ("files" in withNotes || syncPrefs.getBoolean("floating_switcher_items_has_files", false)) withNotes else withNotes + "files"
+        val withFiles = if ("files" in withNotes || syncPrefs.getBoolean("floating_switcher_items_has_files", false)) withNotes else withNotes + "files"
+        return if ("private" in withFiles || syncPrefs.getBoolean("floating_switcher_items_has_private", false)) withFiles else withFiles + "private"
     }
 
     suspend fun saveFloatingSwitcherItems(items: List<String>) {
         val raw = items.joinToString(",")
         syncPrefs.edit().putString("floating_switcher_items", raw)
-            .putBoolean("floating_switcher_items_has_notes", true).putBoolean("floating_switcher_items_has_files", true).apply()
+            .putBoolean("floating_switcher_items_has_notes", true).putBoolean("floating_switcher_items_has_files", true)
+            .putBoolean("floating_switcher_items_has_private", true).apply()
         context.dataStore.edit { it[FLOATING_SWITCHER_ITEMS] = raw }
     }
 
@@ -1096,6 +1188,85 @@ class AuthPreferences(private val context: Context) {
             it[FLOATING_SWITCHER_POS_X] = x
             it[FLOATING_SWITCHER_POS_Y] = y
         }
+    }
+
+    /**
+     * The page overview (a card per page) and how it opens: "SWITCHER" a tap on the switcher's pill (default; the pill
+     * has no icon panel then), "OWN_PILL" a second pill of its own (the switcher pill keeps its icon panel), "OFF".
+     */
+    val pageOverviewMode: Flow<String> = context.dataStore.data
+        .map { it[PAGE_OVERVIEW_MODE] ?: "SWITCHER" }
+
+    fun getPageOverviewModeSync(): String = syncPrefs.getString("page_overview_mode", "SWITCHER") ?: "SWITCHER"
+
+    suspend fun savePageOverviewMode(mode: String) {
+        syncPrefs.edit().putString("page_overview_mode", mode).apply()
+        context.dataStore.edit { it[PAGE_OVERVIEW_MODE] = mode }
+    }
+
+    /** Size of the switcher (pill and panel together); 1 = normal. */
+    val floatingSwitcherScale: Flow<Float> = context.dataStore.data
+        .map { it[FLOATING_SWITCHER_SCALE] ?: 1f }
+
+    fun getFloatingSwitcherScaleSync(): Float = syncPrefs.getFloat("floating_switcher_scale", 1f)
+
+    suspend fun saveFloatingSwitcherScale(scale: Float) {
+        syncPrefs.edit().putFloat("floating_switcher_scale", scale).apply()
+        context.dataStore.edit { it[FLOATING_SWITCHER_SCALE] = scale }
+    }
+
+    /** The page overview can be opened, so page pictures are worth taking. */
+    fun isPageOverviewInUseSync(): Boolean = getPageOverviewModeSync() != "OFF"
+
+    /** Size of the overview's own pill ("OWN_PILL" mode); 1 = normal. */
+    val overviewPillScale: Flow<Float> = context.dataStore.data
+        .map { it[OVERVIEW_PILL_SCALE] ?: 1f }
+
+    fun getOverviewPillScaleSync(): Float = syncPrefs.getFloat("overview_pill_scale", 1f)
+
+    suspend fun saveOverviewPillScale(scale: Float) {
+        syncPrefs.edit().putFloat("overview_pill_scale", scale).apply()
+        context.dataStore.edit { it[OVERVIEW_PILL_SCALE] = scale }
+    }
+
+    // Default: right edge, above the switcher's default spot (right-center)
+    val overviewPillPosX: Flow<Float> = context.dataStore.data
+        .map { it[OVERVIEW_PILL_POS_X] ?: 0.95f }
+
+    val overviewPillPosY: Flow<Float> = context.dataStore.data
+        .map { it[OVERVIEW_PILL_POS_Y] ?: 0.35f }
+
+    fun getOverviewPillPositionSync(): Pair<Float, Float> =
+        syncPrefs.getFloat("overview_pill_pos_x", 0.95f) to syncPrefs.getFloat("overview_pill_pos_y", 0.35f)
+
+    suspend fun saveOverviewPillPosition(x: Float, y: Float) {
+        syncPrefs.edit().putFloat("overview_pill_pos_x", x).putFloat("overview_pill_pos_y", y).apply()
+        context.dataStore.edit {
+            it[OVERVIEW_PILL_POS_X] = x
+            it[OVERVIEW_PILL_POS_Y] = y
+        }
+    }
+
+    /** How the page overview shows the pages: "LARGE" (2 big cards a row, scrolls; default), "FIT" (all at once) or "LIST". */
+    val pageOverviewLayout: Flow<String> = context.dataStore.data
+        .map { it[PAGE_OVERVIEW_LAYOUT] ?: "LARGE" }
+
+    fun getPageOverviewLayoutSync(): String = syncPrefs.getString("page_overview_layout", "LARGE") ?: "LARGE"
+
+    suspend fun savePageOverviewLayout(layout: String) {
+        syncPrefs.edit().putString("page_overview_layout", layout).apply()
+        context.dataStore.edit { it[PAGE_OVERVIEW_LAYOUT] = layout }
+    }
+
+    /** The page overview opens where it was last scrolled (default); off: always at the top. */
+    val pageOverviewKeepScroll: Flow<Boolean> = context.dataStore.data
+        .map { it[PAGE_OVERVIEW_KEEP_SCROLL] ?: true }
+
+    fun getPageOverviewKeepScrollSync(): Boolean = syncPrefs.getBoolean("page_overview_keep_scroll", true)
+
+    suspend fun savePageOverviewKeepScroll(keep: Boolean) {
+        syncPrefs.edit().putBoolean("page_overview_keep_scroll", keep).apply()
+        context.dataStore.edit { it[PAGE_OVERVIEW_KEEP_SCROLL] = keep }
     }
 
     val isFloatingDiagnosticsEnabled: Flow<Boolean> = context.dataStore.data
@@ -1248,7 +1419,7 @@ class AuthPreferences(private val context: Context) {
         context.dataStore.edit { it[HAS_SEEN_TERMINAL_LAUNCHER_ONBOARDING] = seen }
     }
 
-    /** Gemmy, the floating cartoon buddy: on by default (Settings → Appearance). */
+    /** The floating pet (Gemmy and friends): on by default (Settings → Pets). */
     val isGemmyEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_GEMMY_ENABLED] ?: true }
 
     suspend fun setGemmyEnabled(enabled: Boolean) {
@@ -1260,6 +1431,14 @@ class AuthPreferences(private val context: Context) {
 
     suspend fun setHasSeenGemmyIntro(seen: Boolean) {
         context.dataStore.edit { it[HAS_SEEN_GEMMY_INTRO] = seen }
+    }
+
+    /** Settings → Pets as JSON (ui.components.pet.PetSettings); "" = all defaults. */
+    val petSettingsJson: Flow<String> = context.dataStore.data.map { it[PET_SETTINGS_JSON] ?: "" }
+
+    /** Changes the pet settings in one atomic edit: [transform] gets the saved JSON ("" when none) and returns the new one. */
+    suspend fun updatePetSettingsJson(transform: (String) -> String) {
+        context.dataStore.edit { it[PET_SETTINGS_JSON] = transform(it[PET_SETTINGS_JSON] ?: "") }
     }
 
     val terminalLauncherStyle: Flow<String> = context.dataStore.data.map {

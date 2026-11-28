@@ -2,6 +2,8 @@ package ai.antigem.ui.settings
 
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.ClaudeAccent
+import ai.antigem.ui.components.mergedIntoRow
+import ai.antigem.ui.components.toggleRowSemantics
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
@@ -17,6 +19,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
@@ -28,6 +31,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -39,6 +43,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -83,69 +92,81 @@ import org.json.JSONArray
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.IdeApiClient
+import ai.antigem.i18n.L
 
-enum class SettingsSection(val title: String, val subtitle: String) {
-    MAIN("Settings & Preferences", "Configure your AntiGem experience"),
-    THEMES("Themes", "Light and dark mode, and the theme gallery"),
-    APPEARANCE("Appearance", "Chat text size, agent steps, message stats, header icons, the app switcher and Gemmy"),
-    STEM_RENDERING("STEM & diagrams", "Chemistry, graphs, geometry, simulations, circuits and offline Mermaid in chats"),
-    SERVERS("Where agents run", "This phone (AntiGem or Ubuntu chroot) or your server, and how the app reaches it"),
-    CONNECT_PC("Connect to PC", "Use the agents on your PC (AntiGem in VS Code) from this phone"),
-    WEBVIEW_EXTENSIONS("Custom AntiGem Plugins", "Install and manage plugins: MCP tools and skills"),
-    SLASH_COMMANDS("Slash Commands", "Your own / commands and what they expand to"),
-    MCP("MCP Servers", "Model Context Protocol tools & integrations"),
-    SKILLS_PLUGINS("Skills & Plugins", "Agent capabilities, Google plugins, and extensions"),
-    TERMINAL("Terminal", "Font, cursor and colors, and SSH for terminal tabs"),
-    UBUNTU_CHROOT("Ubuntu chroot", "Status, mounts, shared folders, storage, packages and settings of the rooted Ubuntu"),
+enum class SettingsSection(private val titleText: () -> String, private val subtitleText: () -> String) {
+    MAIN({ L.settings.dialog.settingsPreferences }, { L.settings.dialog.configureYourAntigemExperience }),
+    THEMES({ L.common.themes }, { L.settings.dialog.lightAndDarkModeAndThe }),
+    LANGUAGE({ L.common.language }, { L.settings.dialog.theAppsLanguageYourOwnTranslations }),
+    /** The texts of one language (which one: the dialog's languageTextsId). */
+    LANGUAGE_TEXTS({ L.settings.dialog.languageTexts }, { L.settings.dialog.everyTextOfTheAppWith }),
+    APPEARANCE({ L.settings.dialog.appearance }, { L.settings.dialog.appearanceSubtitle }),
+    PETS({ L.pets.settings.title }, { L.pets.settings.subtitle }),
+    /** One pet's page (which one: the dialog's petEditId). */
+    PET_EDIT({ L.pets.settings.editTitle }, { L.pets.settings.editSubtitle }),
+    HOME_SCREEN({ L.settings.dialog.homeScreen }, { L.settings.dialog.widgetsShortcutsToChatsAndPages }),
+    FILE_PICKER({ L.settings.dialog.filesInOtherApps }, { L.settings.dialog.antigemsAndUbuntusHomeFoldersIn }),
+    STEM_RENDERING({ L.settings.dialog.stemDiagrams }, { L.settings.dialog.chemistryGraphsGeometrySimulations }),
+    SERVERS({ L.settings.dialog.whereAgentsRun }, { L.settings.dialog.thisPhoneAntigemOrUbuntuChroot }),
+    CONNECT_PC({ L.settings.dialog.connectToPc }, { L.settings.dialog.useTheAgentsOnYourPc }),
+    WEBVIEW_EXTENSIONS({ L.settings.dialog.customAntigemPlugins }, { L.settings.dialog.installAndManagePluginsMcpTools }),
+    SLASH_COMMANDS({ L.settings.dialog.slashCommands }, { L.settings.dialog.yourOwnCommandsAndWhatThey }),
+    MCP({ L.settings.dialog.mcpServers }, { L.settings.dialog.modelContextProtocolToolsIntegrations }),
+    SKILLS_PLUGINS({ L.settings.dialog.skillsPlugins }, { L.settings.dialog.agentCapabilitiesGooglePluginsAnd }),
+    TERMINAL({ L.common.terminal }, { L.settings.dialog.fontCursorAndColorsAndSsh }),
+    UBUNTU_CHROOT({ L.common.ubuntuChroot }, { L.settings.dialog.statusMountsSharedFoldersStoragePackages }),
     /** Not a page: shown in place of a Termux-only page while the Ubuntu chroot is the phone's runtime. */
-    TERMUX_ONLY("Termux only", "Works with the Termux environment"),
-    BACKUPS("Backups & Restore", "Backup rootfs environment and AGY chat histories"),
-    DATA_PROTECTION("Data Loss Protection", "Uninstall shield & App Info clear data protection"),
-    PROJECT_CHECKPOINTS("Project checkpoints", "Go back to before any chat message: files restored with a preview"),
-    COMMANDS("Commands & Permissions", "Auto-run policy, sandbox mode, and tool approvals"),
-    ANTIGRAVITY("Antigravity", "Account & CLI, MCP servers, skills & plugins, commands & permissions"),
-    AGY_CLI("Account & CLI", "Google sign-in, agy version and install, on this device or the server"),
-    AGY_CLOUD("Cloud agents", "Antigravity chats on a Google cloud machine (Remote Agents)"),
-    AGY_VOICE("Voice calls", "The Voice call tile and shortcut, and the floating call window"),
-    CLAUDE("Claude Code", "Account, models, permissions, MCP, plugins & memory"),
+    TERMUX_ONLY({ L.settings.dialog.termuxOnly }, { L.settings.dialog.worksWithTheTermuxEnvironment }),
+    BACKUPS({ L.settings.dialog.backupsRestore }, { L.settings.dialog.backupRootfsEnvironmentAndAgyChat }),
+    DATA_PROTECTION({ L.settings.dialog.dataLossProtection }, { L.settings.dialog.uninstallShieldAppInfoClearData }),
+    PROJECT_CHECKPOINTS({ L.settings.dialog.projectCheckpoints }, { L.settings.dialog.goBackToBeforeAnyChat }),
+    COMMANDS({ L.settings.dialog.commandsPermissions }, { L.settings.dialog.autoRunPolicySandboxModeAnd }),
+    ANTIGRAVITY({ L.common.antigravity }, { L.settings.dialog.accountCliMcpServersSkillsPlugins }),
+    AGY_CLI({ L.common.accountCli }, { L.settings.dialog.googleSignInAgyVersionAnd }),
+    AGY_CLOUD({ L.settings.dialog.cloudAgents }, { L.settings.dialog.antigravityChatsOnAGoogleCloud }),
+    AGY_VOICE({ L.settings.dialog.voiceCalls }, { L.settings.dialog.theVoiceCallTileAndShortcut }),
+    CLAUDE({ L.common.claudeCode }, { L.settings.dialog.accountModelsPermissionsMcpPluginsMemory }),
     /** One Claude Code page (which one: the dialog's claudePage); not a page of its own for Jarvis. */
-    CLAUDE_PAGE("Claude Code", "Account, models, permissions, MCP, plugins & memory"),
-    OPENCODE("OpenCode", "CLI, providers, custom OpenAI-compatible endpoints & approvals"),
+    CLAUDE_PAGE({ L.common.claudeCode }, { L.settings.dialog.accountModelsPermissionsMcpPluginsMemory }),
+    OPENCODE({ "OpenCode" }, { L.settings.dialog.cliProvidersCustomOpenaiCompatible }),
     /** One OpenCode page (which one: the dialog's openCodePage). */
-    OPENCODE_PAGE("OpenCode", "CLI, providers, endpoints, MCP & approvals"),
-    CODEX("Codex", "Account & CLI, usage limits, permissions, MCP"),
+    OPENCODE_PAGE({ "OpenCode" }, { L.settings.dialog.cliProvidersEndpointsMcpApprovals }),
+    CODEX({ L.common.codex }, { L.settings.dialog.accountCliUsageLimitsPermissionsMcp }),
     /** One Codex page (which one: the dialog's codexPage). */
-    CODEX_PAGE("Codex", "Account & CLI, usage limits, permissions, MCP"),
-    AGENTS("Agents", "Run Antigravity, Claude Code, OpenCode, Codex or several"),
-    GLOBAL_CONTEXT("Global context", "What every chat is told about this app, and your own instructions"),
-    AGENT_MEMORY("Agent memory & history", "Memories every agent keeps across chats, and past chats they can look up"),
-    AGENT_HISTORY("Saved chats", "The chat history the agents can look up: read, edit or remove it"),
-    EGM("EGM · Elephant-Goldfish", "Plan a design and have fresh reviewers attack it before any code (/egm)"),
-    JARVIS("Jarvis", "Hands-free voice control of the whole app"),
-    JARVIS_AGENT("Jarvis · Agent", "Which agent and model Jarvis talks to"),
-    JARVIS_PERSONALITY("Jarvis · Personality & you", "How Jarvis speaks, and what it should know about you"),
-    JARVIS_SETUP("Jarvis · Setup", "The Jarvis MCP server, permissions and the microphone"),
-    JARVIS_WAKE("Jarvis · Waking Jarvis", "Button, wake phrase, hands-free mode and the headset button"),
-    JARVIS_LISTEN("Jarvis · Listening & sending", "When your words are sent, send and cancel phrases, speech recognition"),
-    JARVIS_VOICE("Jarvis · Voice output", "Jarvis' voice, speed, pitch and quiet mode"),
-    JARVIS_TASKS("Jarvis · Manager & tasks", "What Jarvis tells you about tasks and other chats"),
-    JARVIS_APPROVALS("Jarvis · Approvals", "Approvals by voice and app setting changes"),
-    JARVIS_SCREEN("Jarvis · Screen & look", "Screen on, the orb and what Jarvis shows"),
-    JARVIS_CHAT("Jarvis · Jarvis chat", "Live context, fresh chats and Jarvis' memory"),
-    DIAGNOSTICS("Diagnostics & Performance", "Live network connections, active streams & thread HUD"),
-    UTILITIES("Utilities", "Handy device tools"),
-    GITHUB("GitHub", "Sign in with the GitHub CLI, your repositories and git credentials"),
-    ADB_CONNECT("ADB Connect", "Shell access to this phone through adb (Wireless debugging), Shizuku or root"),
-    ANDROID_AUTOMATION("Android Automation", "Let AI agents see and control this phone"),
-    REA("REA · Reverse Engineering", "Let agents analyze APKs, Flutter, React Native and native code"),
-    REA_GROUPS("REA Tool Groups", "Which REA tools each REA MCP server shows"),
-    ANDROID_DEV("Android Development", "Build Kotlin / Compose, Flutter and React Native apps on this phone"),
-    TERMUX_SUPPORT("Termux Support", "Termux:API and the X11 desktop"),
-    TERMUX_API("Termux:API", "How termux-api commands are handled"),
-    X11_DESKTOP("X11 Desktop", "Linux desktop apps with Termux:X11"),
-    UPDATES("Updates", "Beta updates, and how often AntiGem checks for a new version"),
-    CHANGELOG("What's new", "Every AntiGem version and what changed"),
-    ABOUT("About & Info", "App version, package details, and bridge export");
+    CODEX_PAGE({ L.common.codex }, { L.settings.dialog.accountCliUsageLimitsPermissionsMcp }),
+    AGENTS({ L.settings.dialog.agents }, { L.settings.dialog.runAntigravityClaudeCodeOpencodeCodex }),
+    GLOBAL_CONTEXT({ L.settings.dialog.globalContext }, { L.settings.dialog.whatEveryChatIsToldAbout }),
+    AGENT_MEMORY({ L.settings.dialog.agentMemoryHistory }, { L.settings.dialog.memoriesEveryAgentKeepsAcrossChats }),
+    AGENT_HISTORY({ L.settings.dialog.savedChats }, { L.settings.dialog.theChatHistoryTheAgentsCan }),
+    EGM({ L.settings.dialog.egmElephantGoldfish }, { L.settings.dialog.planADesignAndHaveFresh }),
+    JARVIS({ L.common.jarvis }, { L.settings.dialog.handsFreeVoiceControlOfThe }),
+    JARVIS_AGENT({ L.settings.dialog.jarvisAgent }, { L.settings.dialog.whichAgentAndModelJarvisTalks }),
+    JARVIS_PERSONALITY({ L.settings.dialog.jarvisPersonalityYou }, { L.settings.dialog.howJarvisSpeaksAndWhatIt }),
+    JARVIS_SETUP({ L.settings.dialog.jarvisSetup }, { L.settings.dialog.theJarvisMcpServerPermissionsAnd }),
+    JARVIS_WAKE({ L.settings.dialog.jarvisWakingJarvis }, { L.settings.dialog.buttonWakePhraseHandsFreeMode }),
+    JARVIS_LISTEN({ L.settings.dialog.jarvisListeningSending }, { L.settings.dialog.whenYourWordsAreSentSend }),
+    JARVIS_VOICE({ L.settings.dialog.jarvisVoiceOutput }, { L.settings.dialog.jarvisVoiceSpeedPitchAndQuiet }),
+    JARVIS_TASKS({ L.settings.dialog.jarvisManagerTasks }, { L.settings.dialog.whatJarvisTellsYouAboutTasks }),
+    JARVIS_APPROVALS({ L.settings.dialog.jarvisApprovals }, { L.settings.dialog.approvalsByVoiceAndAppSetting }),
+    JARVIS_SCREEN({ L.settings.dialog.jarvisScreenLook }, { L.settings.dialog.screenOnTheOrbAndWhat }),
+    JARVIS_CHAT({ L.settings.dialog.jarvisJarvisChat }, { L.settings.dialog.liveContextFreshChatsAndJarvis }),
+    DIAGNOSTICS({ L.settings.dialog.diagnosticsPerformance }, { L.settings.dialog.liveNetworkConnectionsActiveStreams }),
+    UTILITIES({ L.settings.dialog.utilities }, { L.settings.dialog.handyDeviceTools }),
+    GITHUB({ "GitHub" }, { L.settings.dialog.signInWithTheGithubCli }),
+    ADB_CONNECT({ L.settings.dialog.adbConnect }, { L.settings.dialog.shellAccessToThisPhoneThrough }),
+    ANDROID_AUTOMATION({ L.settings.dialog.androidAutomation }, { L.settings.dialog.letAiAgentsSeeAndControl }),
+    REA({ L.settings.dialog.reaReverseEngineering }, { L.settings.dialog.letAgentsAnalyzeApksFlutterReact }),
+    REA_GROUPS({ L.settings.dialog.reaToolGroups }, { L.settings.dialog.whichReaToolsEachReaMcp }),
+    ANDROID_DEV({ L.settings.dialog.androidDevelopment }, { L.settings.dialog.buildKotlinComposeFlutterAndReact }),
+    TERMUX_SUPPORT({ L.settings.dialog.termuxSupport }, { L.settings.dialog.termuxApiAndTheX11Desktop }),
+    TERMUX_API({ "Termux:API" }, { L.settings.dialog.howTermuxApiCommandsAreHandled }),
+    X11_DESKTOP({ L.settings.dialog.x11Desktop }, { L.settings.dialog.linuxDesktopAppsWithTermuxX11 }),
+    UPDATES({ L.settings.dialog.updates }, { L.settings.dialog.betaUpdatesAndHowOftenAntigem }),
+    TROUBLESHOOT({ L.settings.dialog.troubleshoot }, { L.settings.dialog.troubleshootSubtitle }),
+    CHANGELOG({ L.settings.dialog.whatsNew }, { L.settings.dialog.everyAntigemVersionAndWhatChanged }),
+    ABOUT({ L.settings.dialog.aboutInfo }, { L.settings.dialog.appVersionPackageDetailsAndBridge });
+    val title: String get() = titleText()
+    val subtitle: String get() = subtitleText()
 
     /** The Jarvis section this page shows (Settings → Jarvis → …), or null. */
     val jarvisPage: ai.antigem.ui.jarvis.JarvisSettingsPage? get() = when (this) {
@@ -176,6 +197,8 @@ enum class SettingsSection(val title: String, val subtitle: String) {
         GLOBAL_CONTEXT, AGENT_MEMORY, EGM -> AGENTS
         AGENT_HISTORY -> AGENT_MEMORY
         CHANGELOG -> ABOUT
+        LANGUAGE_TEXTS -> LANGUAGE
+        PET_EDIT -> PETS
         else -> if (jarvisPage != null) JARVIS else MAIN
     }
 }
@@ -277,6 +300,8 @@ fun SettingsDialog(
     floatingSwitcherItems: List<String> = listOf("chat", "ide", "terminal", "browser", "notes", "files"),
     floatingSwitcherAutoCollapseSec: Int = 0,
     onSetFloatingSwitcherOrientation: (String) -> Unit = {},
+    floatingSwitcherHandleIcon: String = "grid",
+    onSetFloatingSwitcherHandleIcon: (String) -> Unit = {},
     onSetFloatingSwitcherItems: (List<String>) -> Unit = {},
     onSetFloatingSwitcherAutoCollapseSec: (Int) -> Unit = {},
     onResetFloatingSwitcherPosition: () -> Unit = {},
@@ -347,6 +372,9 @@ fun SettingsDialog(
     // the Ubuntu chroot shown on its page (null: the one in use)
     var chrootManagePath by remember { mutableStateOf<String?>(null) }
     var claudePage by remember { mutableStateOf(initialClaudePage ?: ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) }
+    // Settings → Language → the texts of this language
+    var languageTextsId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(ai.antigem.i18n.LanguageManager.currentId) }
+    var petEditId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(ai.antigem.ui.components.pet.PetKind.GEMMY.id) }
     var openCodePage by remember { mutableStateOf(initialOpenCodePage ?: ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER) }
     LaunchedEffect(initialOpenCodePage) {
         if (initialOpenCodePage != null && openCode != null) {
@@ -365,14 +393,57 @@ fun SettingsDialog(
     // Hoisted so the main list keeps its position while a sub-section is open
     val mainMenuScrollState = rememberScrollState()
 
+    // Where agents run has edits not saved yet: every way out of it (Back, the back arrow, Done, Manage) asks first
+    var serversUnsaved by remember { mutableStateOf(false) }
+    // the way out the user took, waiting for their answer to "Unsaved server settings"
+    var pendingLeave by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun leave(go: () -> Unit) {
+        if (serversUnsaved && currentSection == SettingsSection.SERVERS) pendingLeave = go else go()
+    }
+    pendingLeave?.let { go ->
+        AlertDialog(
+            onDismissRequest = { pendingLeave = null },
+            icon = { Icon(Icons.Outlined.Info, null, tint = ClaudeTerracotta, modifier = Modifier.size(28.dp)) },
+            title = { Text(L.settings.serversSettings.unsavedServerSettings, fontWeight = FontWeight.Bold, fontSize = 17.sp) },
+            text = {
+                Text(
+                    L.settings.serversSettings.youHaveUnsavedChangesInThe,
+                    fontSize = 13.5.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { pendingLeave = null },
+                    colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta),
+                    shape = RoundedCornerShape(8.dp)
+                ) { Text(L.settings.serversSettings.keepEditing, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                // leaving drops the page and its edits: the next visit shows the saved settings
+                TextButton(onClick = {
+                    pendingLeave = null
+                    serversUnsaved = false
+                    go()
+                }) { Text(L.settings.serversSettings.discardChanges, color = MaterialTheme.colorScheme.error) }
+            },
+            shape = RoundedCornerShape(16.dp),
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    }
+
     // Intercept system Back button
     BackHandler(enabled = true) {
-        if (currentSection != SettingsSection.MAIN) {
-            currentSection = currentSection.parent
-        } else {
-            onDismiss()
+        leave {
+            if (currentSection != SettingsSection.MAIN) {
+                currentSection = currentSection.parent
+            } else {
+                onDismiss()
+            }
         }
     }
+
+    // the Language page's lists are read ahead (once, off the main thread), so it opens complete instead of filling in
+    LaunchedEffect(Unit) { ai.antigem.i18n.LanguageRepo.prewarm() }
 
     val isDark = isAppInDarkTheme()
     val cardBg = ai.antigem.theme.AppColors.card
@@ -400,7 +471,7 @@ fun SettingsDialog(
                     val isCodexPage = currentSection == SettingsSection.CODEX_PAGE && codex != null
                     Column {
                         Text(
-                            text = if (isClaudePage) "Claude Code · ${claudePage.title}" else if (isOpenCodePage) "OpenCode · ${openCodePage.title}"
+                            text = if (isClaudePage) L.settings.dialog.claudeCodeTitle(claudePage.title) else if (isOpenCodePage) "OpenCode · ${openCodePage.title}"
                                 else if (isCodexPage) "Codex · ${codexPage.title}" else currentSection.title,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
@@ -422,23 +493,25 @@ fun SettingsDialog(
                 },
                 navigationIcon = {
                     IconButton(onClick = {
-                        if (currentSection != SettingsSection.MAIN) {
-                            currentSection = currentSection.parent
-                        } else {
-                            onDismiss()
+                        leave {
+                            if (currentSection != SettingsSection.MAIN) {
+                                currentSection = currentSection.parent
+                            } else {
+                                onDismiss()
+                            }
                         }
                     }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = L.common.back,
                             tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 },
                 actions = {
-                    TextButton(onClick = onDismiss) {
+                    TextButton(onClick = { leave(onDismiss) }) {
                         Text(
-                            text = "Done",
+                            text = L.common.done,
                             color = ClaudeTerracotta,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
@@ -477,7 +550,7 @@ fun SettingsDialog(
                     ai.antigem.data.local.chroot.ChrootManager.isActiveNow()
                 when (if (termuxOnly) SettingsSection.TERMUX_ONLY else section) {
                     SettingsSection.TERMUX_ONLY -> ai.antigem.ui.settings.chroot.TermuxOnlyNotice(section.title, cardBg, cardBorder,
-                        note = if (section == SettingsSection.BACKUPS) "The Ubuntu chroot has its own backups: Where agents run → Ubuntu chroot → Manage → Backup & restore." else null) {
+                        note = if (section == SettingsSection.BACKUPS) L.settings.dialog.theUbuntuChrootHasItsOwn else null) {
                         currentSection = SettingsSection.SERVERS
                     }
                     SettingsSection.UBUNTU_CHROOT -> ai.antigem.ui.settings.chroot.ChrootManageScreen(
@@ -510,6 +583,11 @@ fun SettingsDialog(
                         onNavigate = { currentSection = it }
                     )
 
+                    SettingsSection.LANGUAGE -> LanguageScreen(onOpenTexts = { languageTextsId = it; currentSection = SettingsSection.LANGUAGE_TEXTS })
+                    SettingsSection.LANGUAGE_TEXTS -> LanguageTextsScreen(languageTextsId, onOpen = { languageTextsId = it })
+                    SettingsSection.PETS -> PetsSettingsScreen(onEditPet = { petEditId = it.id; currentSection = SettingsSection.PET_EDIT })
+                    SettingsSection.PET_EDIT -> PetEditScreen(ai.antigem.ui.components.pet.PetKind.of(petEditId))
+
                     SettingsSection.THEMES -> ThemesSubScreen(
                         themeMode = themeMode,
                         cardBg = cardBg,
@@ -526,6 +604,8 @@ fun SettingsDialog(
                         cardBorder = cardBorder,
                         onSetChatFontScale = onSetChatFontScale,
                         onSetFloatingSwitcherOrientation = onSetFloatingSwitcherOrientation,
+                        floatingSwitcherHandleIcon = floatingSwitcherHandleIcon,
+                        onSetFloatingSwitcherHandleIcon = onSetFloatingSwitcherHandleIcon,
                         onSetFloatingSwitcherItems = onSetFloatingSwitcherItems,
                         onSetFloatingSwitcherAutoCollapseSec = onSetFloatingSwitcherAutoCollapseSec,
                         onResetFloatingSwitcherPosition = onResetFloatingSwitcherPosition,
@@ -552,9 +632,12 @@ fun SettingsDialog(
                         onSaveServerUrls = onSaveServerUrls,
                         onInstallTermux = onInstallLocalTools,
                         onManageChroot = { path ->
-                            chrootManagePath = path
-                            currentSection = SettingsSection.UBUNTU_CHROOT
-                        }
+                            leave {
+                                chrootManagePath = path
+                                currentSection = SettingsSection.UBUNTU_CHROOT
+                            }
+                        },
+                        onUnsavedChanged = { serversUnsaved = it }
                     )
 
                     SettingsSection.CONNECT_PC -> ai.antigem.ui.pc.ConnectPcScreen(cardBg = cardBg, cardBorder = cardBorder)
@@ -745,6 +828,16 @@ fun SettingsDialog(
                     ) {
                         ai.antigem.ui.voice.AgyVoiceCallSettingsCard()
                     }
+                    SettingsSection.HOME_SCREEN -> Column(
+                        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp)
+                    ) {
+                        ai.antigem.ui.homescreen.HomeScreenSettingsCard()
+                    }
+                    SettingsSection.FILE_PICKER -> Column(
+                        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp)
+                    ) {
+                        ai.antigem.ui.files.FilePickerSettingsCard()
+                    }
                     SettingsSection.CLAUDE -> if (claude != null) {
                         ai.antigem.ui.claude.ClaudeSettingsGroup(claude, cardBg) { page ->
                             claudePage = page
@@ -849,6 +942,11 @@ fun SettingsDialog(
                         cardBg = cardBg,
                         cardBorder = cardBorder
                     )
+                    SettingsSection.TROUBLESHOOT -> TroubleshootScreen(
+                        cardBg = cardBg,
+                        cardBorder = cardBorder,
+                        onNavigate = { currentSection = it }
+                    )
                 }
             }
         }
@@ -884,13 +982,16 @@ private fun MainSettingsMenu(
     val codexOn = ai.antigem.domain.model.AgentKind.CODEX in enabledAgents
     val codexState = codex?.state?.collectAsState()?.value
     val c = ai.antigem.theme.AppColors
+    val appContext = LocalContext.current
+    // read again whenever the main page comes back (it leaves the composition while a page is open)
+    val filePickerOn = remember { ai.antigem.data.files.AntiGemDocumentsProvider.isEnabled(appContext) }
     fun row(section: SettingsSection, icon: ImageVector, tint: Color, value: String? = null, valueColor: Color? = null) =
         SettingsRowItem(icon, tint, section.title, value, valueColor) { onNavigate(section) }
 
     val (serverValue, serverColor) = when {
-        isServerOnline && isBridgeOnline -> "Online" to QuotaGreen
-        isServerOnline || isBridgeOnline -> "Partial" to c.warning
-        else -> "Offline" to c.danger
+        isServerOnline && isBridgeOnline -> L.settings.dialog.online to QuotaGreen
+        isServerOnline || isBridgeOnline -> L.settings.dialog.partial to c.warning
+        else -> L.settings.dialog.offline to c.danger
     }
     val jarvisOn by ai.antigem.data.jarvis.JarvisPreferences.enabled.state.collectAsState()
     // Project checkpoints: off / chosen projects / all git projects
@@ -898,10 +999,10 @@ private fun MainSettingsMenu(
     LaunchedEffect(Unit) { ai.antigem.data.checkpoint.ProjectCheckpoints.refreshSettings() }
     val checkpointsRow = row(SettingsSection.PROJECT_CHECKPOINTS, Icons.Outlined.History, c.info,
         when (checkpointSettings?.mode) {
-            ai.antigem.data.checkpoint.CheckpointSettings.MODE_SELECTED -> "Chosen projects"
-            ai.antigem.data.checkpoint.CheckpointSettings.MODE_ALL -> "All projects"
+            ai.antigem.data.checkpoint.CheckpointSettings.MODE_SELECTED -> L.settings.dialog.chosenProjects
+            ai.antigem.data.checkpoint.CheckpointSettings.MODE_ALL -> L.common.allProjects
             null -> null
-            else -> "Off"
+            else -> L.common.off
         },
         if (checkpointSettings?.isOn == true) QuotaGreen else null)
     val activeMcp = mcpServers.count { it.isEnabled }
@@ -917,7 +1018,7 @@ private fun MainSettingsMenu(
     val pcActiveId by ai.antigem.data.pc.PcConnect.activeId.collectAsState()
     val pcInUse = pcList.firstOrNull { it.id == pcActiveId }?.takeIf { pcEnabled }
     val pcRow = row(SettingsSection.CONNECT_PC, Icons.Outlined.Computer, c.accentTeal,
-        when { !pcEnabled -> "Off"; pcInUse != null -> pcInUse.name; else -> "On" },
+        when { !pcEnabled -> L.common.off; pcInUse != null -> pcInUse.name; else -> L.common.on },
         if (pcInUse != null) QuotaGreen else null)
 
     // STEM & diagrams: whether the render bundle is installed
@@ -925,7 +1026,7 @@ private fun MainSettingsMenu(
     remember { ai.antigem.data.render.RenderBundle.init(stemContext) }
     val stemInstalled by ai.antigem.data.render.RenderBundle.installed.collectAsState()
     val stemRow = row(SettingsSection.STEM_RENDERING, Icons.Outlined.Science, c.accentTeal,
-        if (stemInstalled) "Installed" else null, if (stemInstalled) QuotaGreen else null)
+        if (stemInstalled) L.common.installed else null, if (stemInstalled) QuotaGreen else null)
 
     // Claude Code's row shows the account state (signed in / plan / signed out)
     var claudeValue: String? = null
@@ -936,12 +1037,19 @@ private fun MainSettingsMenu(
         LaunchedEffect(Unit) { if (status == null) claude.account.refreshStatus() }
         claudeValue = when (state) {
             ai.antigem.data.agent.claude.ClaudeStatus.READY ->
-                status?.auth?.subscriptionType?.let { ai.antigem.ui.agents.claudePlanLabel(it) } ?: "Signed in"
-            ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT -> "Signed out"
+                status?.auth?.subscriptionType?.let { ai.antigem.ui.agents.claudePlanLabel(it) } ?: L.common.signedIn
+            ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT -> L.settings.dialog.signedOut
             else -> state.label
         }
         claudeColor = state.dotColor
     }
+
+    // Pets row: the chosen pet's name, or Off
+    val petContext = LocalContext.current
+    val petPrefs = remember(petContext) { ai.antigem.data.preferences.AuthPreferences(petContext) }
+    val petOn by petPrefs.isGemmyEnabled.collectAsState(initial = true)
+    val petJson by petPrefs.petSettingsJson.collectAsState(initial = "")
+    val petValue = if (!petOn) L.common.off else ai.antigem.ui.components.pet.PetSettings.fromJson(petJson).let { it.look().name(it.kind) }
 
     SettingsRowList(
         scrollState = scrollState,
@@ -949,34 +1057,39 @@ private fun MainSettingsMenu(
         groups = listOf(
             listOf(
                 row(SettingsSection.THEMES, Icons.Outlined.Palette, c.accentPink, ai.antigem.theme.ThemeManager.current.name),
+                row(SettingsSection.LANGUAGE, Icons.Outlined.Translate, c.accentTeal,
+                    ai.antigem.i18n.LanguageManager.currentId.let { id -> ai.antigem.i18n.LanguageManager.languages.firstOrNull { it.id == id }?.name ?: if (id == ai.antigem.i18n.LanguageManager.ENGLISH) L.settings.dialog.english else id }),
                 row(SettingsSection.APPEARANCE, Icons.Outlined.Tune, c.accentAlt),
+                row(SettingsSection.PETS, Icons.Outlined.Pets, c.accentPink, petValue),
+                row(SettingsSection.HOME_SCREEN, Icons.Outlined.Widgets, c.accentTeal),
+                row(SettingsSection.FILE_PICKER, Icons.Outlined.FolderShared, c.warning, if (filePickerOn) L.common.on else L.common.off),
                 stemRow,
                 // where agents run (Termux, Ubuntu chroot or a server), and whether the app reaches it
                 row(SettingsSection.SERVERS, Icons.Outlined.Dns, c.info,
                     when {
-                        ai.antigem.data.preferences.AuthPreferences.currentRemoteMode -> "Server"
-                        ai.antigem.data.local.chroot.ChrootManager.isActiveNow() -> "Ubuntu chroot"
+                        ai.antigem.data.preferences.AuthPreferences.currentRemoteMode -> L.common.server
+                        ai.antigem.data.local.chroot.ChrootManager.isActiveNow() -> L.common.ubuntuChroot
                         else -> "AntiGem"
                     } + if (serverColor == QuotaGreen) "" else " · $serverValue", serverColor),
                 pcRow
             ),
             listOfNotNull(
                 row(SettingsSection.AGENTS, Icons.Outlined.SmartToy, MaterialTheme.colorScheme.primary, when {
-                    enabledAgents.size == ai.antigem.domain.model.AgentKind.entries.size -> "All agents"
+                    enabledAgents.size == ai.antigem.domain.model.AgentKind.entries.size -> L.settings.dialog.allAgents
                     enabledAgents.size >= 3 -> "${enabledAgents.size} agents"
                     enabledAgents.size == 2 -> ai.antigem.domain.model.AgentKind.entries.filter { it in enabledAgents }
                         .joinToString(" + ") {
                             when (it) {
                                 ai.antigem.domain.model.AgentKind.AGY -> "AGY"
-                                ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
+                                ai.antigem.domain.model.AgentKind.CLAUDE -> L.common.claude
                                 ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
-                                ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
+                                ai.antigem.domain.model.AgentKind.CODEX -> L.common.codex
                             }
                         }
-                    claudeOn -> "Claude Code"
+                    claudeOn -> L.common.claudeCode
                     openCodeOn -> "OpenCode"
-                    codexOn -> "Codex"
-                    else -> "Antigravity"
+                    codexOn -> L.common.codex
+                    else -> L.common.antigravity
                 }),
                 if (agyOn) row(SettingsSection.ANTIGRAVITY, Icons.Outlined.RocketLaunch, GeminiBlue,
                     if (activeMcp > 0) "$activeMcp MCP" else null) else null,
@@ -985,7 +1098,7 @@ private fun MainSettingsMenu(
                     if (openCodeState == ai.antigem.data.agent.opencode.OpenCodeState.READY) QuotaGreen else c.warning) else null,
                 if (codex != null && codexOn) row(SettingsSection.CODEX, Icons.Outlined.Terminal, ai.antigem.ui.components.CodexAccent, codexState?.label,
                     if (codexState == ai.antigem.data.agent.codex.CodexState.READY) QuotaGreen else c.warning) else null,
-                row(SettingsSection.JARVIS, Icons.Outlined.RecordVoiceOver, c.accentTeal, if (jarvisOn) "On" else "Off",
+                row(SettingsSection.JARVIS, Icons.Outlined.RecordVoiceOver, c.accentTeal, if (jarvisOn) L.common.on else L.common.off,
                     if (jarvisOn) QuotaGreen else null)
             ),
             listOf(
@@ -995,7 +1108,7 @@ private fun MainSettingsMenu(
             ),
             listOfNotNull(
                 row(SettingsSection.TERMINAL, Icons.Outlined.Terminal, c.accentIndigo,
-                    if (useSshTerminal || ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) "SSH" else "Local"),
+                    if (useSshTerminal || ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) "SSH" else L.settings.dialog.local),
                 githubRow,
                 deviceTools.adb,
                 deviceTools.automation,
@@ -1008,7 +1121,7 @@ private fun MainSettingsMenu(
                 // Utilities only shows once it has something in it (its old items are rows of their own now)
                 if (utilityRows(onNavigate).isNotEmpty()) row(SettingsSection.UTILITIES, Icons.Outlined.Handyman, c.accentTeal) else null,
                 row(SettingsSection.DIAGNOSTICS, Icons.Outlined.Speed, c.success,
-                    if (isFloatingDiagnosticsEnabled) "HUD on" else null, if (isFloatingDiagnosticsEnabled) QuotaGreen else null)
+                    if (isFloatingDiagnosticsEnabled) L.settings.dialog.hudOn else null, if (isFloatingDiagnosticsEnabled) QuotaGreen else null)
             ),
             listOfNotNull(
                 // backups are of the phone's own Linux environment, so only with it installed and not in server mode
@@ -1018,6 +1131,7 @@ private fun MainSettingsMenu(
             ),
             listOf(
                 row(SettingsSection.UPDATES, Icons.Outlined.SystemUpdateAlt, c.info),
+                row(SettingsSection.TROUBLESHOOT, Icons.Outlined.HealthAndSafety, c.warning),
                 row(SettingsSection.ABOUT, Icons.Outlined.Info, c.accentAlt, "v${BuildConfig.VERSION_NAME}")
             )
         )
@@ -1037,22 +1151,22 @@ private fun AntigravitySettingsMenu(
     val c = ai.antigem.theme.AppColors
     val activeMcp = mcpServers.count { it.isEnabled }
     val (mcpValue, mcpColor) = when {
-        mcpServers.isEmpty() -> "None" to null
-        activeMcp > 0 -> "$activeMcp active" to QuotaGreen
-        else -> "All off" to c.warning
+        mcpServers.isEmpty() -> L.settings.dialog.none to null
+        activeMcp > 0 -> L.settings.dialog.countActive(activeMcp) to QuotaGreen
+        else -> L.settings.dialog.allOff to c.warning
     }
     val (policyValue, policyColor) = when {
-        commandAutoExecutionPolicy.contains("EAGER", ignoreCase = true) -> "Auto-run" to QuotaGreen
-        commandAutoExecutionPolicy.contains("AUTO", ignoreCase = true) -> "Smart safety" to c.accentTeal
-        else -> "Ask first" to c.warning
+        commandAutoExecutionPolicy.contains("EAGER", ignoreCase = true) -> L.settings.dialog.autoRun to QuotaGreen
+        commandAutoExecutionPolicy.contains("AUTO", ignoreCase = true) -> L.settings.dialog.smartSafety to c.accentTeal
+        else -> L.common.askFirst to c.warning
     }
     // the CLI row shows the installed version (like Claude Code's Account & CLI row)
     val cli by ai.antigem.data.remote.BridgeInfo.agyCli.collectAsState()
     LaunchedEffect(Unit) { if (cli == null) ai.antigem.data.remote.BridgeInfo.refreshAgyCli() }
     val (cliValue, cliColor) = when {
         cli == null -> null to null
-        cli!!.installed -> cli!!.version.ifBlank { "Installed" } to QuotaGreen
-        else -> "Not installed" to c.warning
+        cli!!.installed -> cli!!.version.ifBlank { L.common.installed } to QuotaGreen
+        else -> L.common.notInstalled to c.warning
     }
     val cloudOn by ai.antigem.data.agent.agy.AgyCloud.enabled.collectAsState()
     val voiceBubbleOn by ai.antigem.data.voice.AgyVoicePreferences.bubble.collectAsState()
@@ -1062,14 +1176,14 @@ private fun AntigravitySettingsMenu(
             listOf(
                 SettingsRowItem(Icons.Outlined.Terminal, GeminiBlue, SettingsSection.AGY_CLI.title, cliValue, cliColor) { onNavigate(SettingsSection.AGY_CLI) },
                 SettingsRowItem(Icons.Outlined.Cloud, GeminiBlue, SettingsSection.AGY_CLOUD.title,
-                    if (cloudOn) "On" else "Off", if (cloudOn) QuotaGreen else null) { onNavigate(SettingsSection.AGY_CLOUD) },
+                    if (cloudOn) L.common.on else L.common.off, if (cloudOn) QuotaGreen else null) { onNavigate(SettingsSection.AGY_CLOUD) },
                 SettingsRowItem(Icons.Outlined.HeadsetMic, GeminiBlue, SettingsSection.AGY_VOICE.title,
-                    if (voiceBubbleOn) "Floating on" else null, if (voiceBubbleOn) QuotaGreen else null) { onNavigate(SettingsSection.AGY_VOICE) }
+                    if (voiceBubbleOn) L.settings.dialog.floatingOn else null, if (voiceBubbleOn) QuotaGreen else null) { onNavigate(SettingsSection.AGY_VOICE) }
             ),
             listOf(
                 SettingsRowItem(Icons.Outlined.Hub, GeminiBlue, SettingsSection.MCP.title, mcpValue, mcpColor) { onNavigate(SettingsSection.MCP) },
                 SettingsRowItem(Icons.Outlined.AutoAwesome, c.accentAlt, SettingsSection.SKILLS_PLUGINS.title,
-                    "${allSkills.size} skills · ${installedPlugins.size} plugins") { onNavigate(SettingsSection.SKILLS_PLUGINS) },
+                    L.settings.dialog.allskillscountSkills(allSkills.size, installedPlugins.size)) { onNavigate(SettingsSection.SKILLS_PLUGINS) },
                 SettingsRowItem(Icons.Outlined.Security, c.warning, SettingsSection.COMMANDS.title, policyValue, policyColor) { onNavigate(SettingsSection.COMMANDS) }
             )
         )
@@ -1090,9 +1204,9 @@ private fun TermuxSupportMenu(
     }
     val x11 by ai.antigem.data.x11.X11DesktopManager.state.collectAsState()
     val apiMode = if (ai.antigem.data.local.LocalEnvironmentManager.getTermuxApiProvider(context) ==
-        ai.antigem.data.local.LocalEnvironmentManager.TERMUX_API_PROVIDER_EXTERNAL) "Termux:API app" else "Built-in"
+        ai.antigem.data.local.LocalEnvironmentManager.TERMUX_API_PROVIDER_EXTERNAL) L.settings.dialog.termuxApiApp else L.common.builtIn
     val (x11Value, x11Color) = when {
-        x11.running -> "Running" to QuotaGreen
+        x11.running -> L.common.running to QuotaGreen
         else -> null to null
     }
     SettingsRowList(
@@ -1119,7 +1233,7 @@ private fun rememberX11Row(onNavigate: (SettingsSection) -> Unit): SettingsRowIt
     val x11 by ai.antigem.data.x11.X11DesktopManager.state.collectAsState()
     val c = ai.antigem.theme.AppColors
     return SettingsRowItem(Icons.Outlined.DesktopWindows, c.accentIndigo, SettingsSection.X11_DESKTOP.title,
-        if (x11.running) "Running" else null, if (x11.running) QuotaGreen else null) {
+        if (x11.running) L.common.running else null, if (x11.running) QuotaGreen else null) {
         onNavigate(SettingsSection.X11_DESKTOP)
     }
 }
@@ -1146,9 +1260,9 @@ private fun rememberGitHubRow(onNavigate: (SettingsSection) -> Unit): SettingsRo
     val gh by ai.antigem.data.github.GitHubManager.state.collectAsState()
     val c = ai.antigem.theme.AppColors
     val (value, color) = when {
-        gh.signedIn -> (gh.account?.login ?: "Signed in") to QuotaGreen
-        gh.ghInstalled == false -> "Not installed" to c.warning
-        gh.ghInstalled == true -> "Signed out" to null
+        gh.signedIn -> (gh.account?.login ?: L.common.signedIn) to QuotaGreen
+        gh.ghInstalled == false -> L.common.notInstalled to c.warning
+        gh.ghInstalled == true -> L.settings.dialog.signedOut to null
         else -> null to null
     }
     return SettingsRowItem(Icons.Outlined.AccountTree, c.accentAlt, SettingsSection.GITHUB.title, value, color) {
@@ -1167,9 +1281,9 @@ private fun rememberReaRow(onNavigate: (SettingsSection) -> Unit): SettingsRowIt
     val rea by ai.antigem.data.rea.ReaManager.state.collectAsState()
     val c = ai.antigem.theme.AppColors
     val (value, color) = when {
-        rea.busy -> "Installing…" to c.info
-        rea.usable && rea.requiredDone -> (rea.reaVersion?.let { "v$it" } ?: "Ready") to QuotaGreen
-        rea.installed.isNotEmpty() -> "Partly set up" to c.warning
+        rea.busy -> L.common.installing to c.info
+        rea.usable && rea.requiredDone -> (rea.reaVersion?.let { "v$it" } ?: L.common.ready) to QuotaGreen
+        rea.installed.isNotEmpty() -> L.common.partlySetUp to c.warning
         else -> null to null
     }
     return SettingsRowItem(Icons.Outlined.BugReport, c.accentPink, SettingsSection.REA.title, value, color) {
@@ -1190,14 +1304,14 @@ private fun rememberAndroidDevRow(onNavigate: (SettingsSection) -> Unit): Settin
     val dev by ai.antigem.data.androiddev.AndroidDevManager.state.collectAsState()
     val c = ai.antigem.theme.AppColors
     val (value, color) = when {
-        dev.busy -> "Working…" to c.info
+        dev.busy -> L.common.working to c.info
         dev.anyReady -> ai.antigem.data.androiddev.AndroidDevManager.Framework.entries.filter { dev.ready(it) }
             .joinToString(" · ") { when (it) {
-                ai.antigem.data.androiddev.AndroidDevManager.Framework.KOTLIN -> "Kotlin"
-                ai.antigem.data.androiddev.AndroidDevManager.Framework.FLUTTER -> "Flutter"
+                ai.antigem.data.androiddev.AndroidDevManager.Framework.KOTLIN -> L.settings.dialog.kotlin
+                ai.antigem.data.androiddev.AndroidDevManager.Framework.FLUTTER -> L.settings.dialog.flutter
                 ai.antigem.data.androiddev.AndroidDevManager.Framework.REACT_NATIVE -> "RN"
             } } to QuotaGreen
-        dev.installed.any { it == ai.antigem.data.androiddev.AndroidDevManager.Component.SDK || it == ai.antigem.data.androiddev.AndroidDevManager.Component.LAUNCHER } -> "Partly set up" to c.warning
+        dev.installed.any { it == ai.antigem.data.androiddev.AndroidDevManager.Component.SDK || it == ai.antigem.data.androiddev.AndroidDevManager.Component.LAUNCHER } -> L.common.partlySetUp to c.warning
         else -> null to null
     }
     return SettingsRowItem(Icons.Outlined.Android, c.success, SettingsSection.ANDROID_DEV.title, value, color) {
@@ -1235,13 +1349,13 @@ private fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devic
             Icons.Outlined.PhonelinkSetup, c.accentTeal, SettingsSection.ADB_CONNECT.title,
             when (accessMode) {
                 ai.antigem.data.adb.DeviceAccess.Mode.ADB -> when {
-                    connected != null -> "Connected"
-                    adb.adbInstalled == false -> "Not installed"
+                    connected != null -> L.settings.dialog.connected
+                    adb.adbInstalled == false -> L.common.notInstalled
                     else -> null
                 }
-                ai.antigem.data.adb.DeviceAccess.Mode.SHIZUKU -> if (shizuku.ready) "Shizuku" else "Shizuku · not ready"
+                ai.antigem.data.adb.DeviceAccess.Mode.SHIZUKU -> if (shizuku.ready) L.settings.dialog.shizuku else L.settings.dialog.shizukuNotReady
                 ai.antigem.data.adb.DeviceAccess.Mode.ROOT ->
-                    if (root.check == ai.antigem.data.adb.RootShell.Check.GRANTED) "Root" else "Root · not granted"
+                    if (root.check == ai.antigem.data.adb.RootShell.Check.GRANTED) L.common.root else L.settings.dialog.rootNotGranted
             },
             when (accessMode) {
                 ai.antigem.data.adb.DeviceAccess.Mode.ADB ->
@@ -1253,7 +1367,7 @@ private fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devic
         ) { onNavigate(SettingsSection.ADB_CONNECT) },
         automation = SettingsRowItem(
             Icons.Outlined.TouchApp, c.accentAlt, SettingsSection.ANDROID_AUTOMATION.title,
-            if (automationAllowed) "Allowed" else "Off", if (automationAllowed) QuotaGreen else null
+            if (automationAllowed) L.common.allowed else L.common.off, if (automationAllowed) QuotaGreen else null
         ) { onNavigate(SettingsSection.ANDROID_AUTOMATION) }
     )
 }
@@ -1272,8 +1386,11 @@ private fun TermuxApiSubScreen(cardBg: Color, cardBorder: BorderStroke) {
     // both can change outside this page (an install in the terminal, the app installed from its APK): re-checked
     var packageInstalled by remember { mutableStateOf(env.isTermuxApiPackageInstalled(context)) }
     var appInstalled by remember { mutableStateOf(env.isTermuxApiAppInstalled(context)) }
+    // pkg only runs inside the local environment: without it the package can't be installed from here
+    var envInstalled by remember { mutableStateOf(env.isTermuxInstalled(context)) }
     LaunchedEffect(activeCommandExecution) {
         while (true) {
+            envInstalled = withContext(Dispatchers.IO) { env.isTermuxInstalled(context) }
             packageInstalled = withContext(Dispatchers.IO) { env.isTermuxApiPackageInstalled(context) }
             val nowInstalled = withContext(Dispatchers.IO) { env.isTermuxApiAppInstalled(context) }
             if (nowInstalled != appInstalled) {
@@ -1307,21 +1424,21 @@ private fun TermuxApiSubScreen(cardBg: Color, cardBorder: BorderStroke) {
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Who handles the termux-* commands (termux-toast, termux-clipboard-get, termux-location, …). One of the two, never both.",
+                    text = L.settings.dialog.whoHandlesTheTermuxCommandsTermux,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 TermuxApiModeOption(
                     selected = mode == env.TERMUX_API_PROVIDER_BUILTIN,
-                    title = "Built-in",
+                    title = L.common.builtIn,
                     tag = "No app needed",
-                    description = "AntiGem handles clipboard, toast, torch, vibration, text to speech, battery, volume and notifications. Other commands (location, camera, sensors, SMS, …) say they need AntiGem's Termux:API app.",
+                    description = L.settings.dialog.antigemHandlesClipboardToastTorch,
                     enabled = true,
                     onClick = { choose(env.TERMUX_API_PROVIDER_BUILTIN) }
                 )
                 TermuxApiModeOption(
                     selected = mode == env.TERMUX_API_PROVIDER_EXTERNAL,
-                    title = "AntiGem's Termux:API app",
+                    title = L.settings.dialog.antigemsTermuxApiApp,
                     tag = if (appInstalled) null else "Install it first",
                     description = "Every termux-* command goes to the app ($apiApp), all of them supported.",
                     enabled = appInstalled || mode == env.TERMUX_API_PROVIDER_EXTERNAL,
@@ -1329,7 +1446,7 @@ private fun TermuxApiSubScreen(cardBg: Color, cardBorder: BorderStroke) {
                 )
                 if (mode == env.TERMUX_API_PROVIDER_EXTERNAL && !appInstalled) {
                     Text(
-                        text = "The app isn't installed: termux-* commands say so until you install it or choose Built-in.",
+                        text = L.settings.dialog.theAppIsntInstalledTermuxCommands,
                         fontSize = 11.5.sp,
                         color = ai.antigem.theme.AppColors.warning
                     )
@@ -1346,17 +1463,28 @@ private fun TermuxApiSubScreen(cardBg: Color, cardBorder: BorderStroke) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 TermuxApiStatusRow(
                     title = "termux-api package",
-                    detail = "The termux-* commands, in the terminal",
+                    detail = L.settings.dialog.theTermuxCommandsInTheTerminal,
                     installed = packageInstalled
                 ) {
-                    OutlinedButton(
-                        onClick = { activeCommandExecution = "Install termux-api" to "pkg install -y termux-api" },
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) { Text("Install", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                    if (envInstalled) {
+                        OutlinedButton(
+                            onClick = { activeCommandExecution = L.settings.dialog.installTermuxApi to "pkg install -y termux-api" },
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) { Text(L.common.install, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                    } else {
+                        Text(
+                            text = L.settings.dialog.installTheLocalEnvironmentFirst,
+                            modifier = Modifier.widthIn(max = 130.dp),
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                            textAlign = TextAlign.End,
+                            color = ai.antigem.theme.AppColors.warning
+                        )
+                    }
                 }
                 TermuxApiStatusRow(
-                    title = "AntiGem's Termux:API app",
+                    title = L.settings.dialog.antigemsTermuxApiApp,
                     detail = "Location, camera, sensors, SMS and the other commands ($apiApp)",
                     installed = appInstalled
                 ) {
@@ -1368,7 +1496,7 @@ private fun TermuxApiSubScreen(cardBg: Color, cardBorder: BorderStroke) {
                         },
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) { Text("Get the app", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                    ) { Text(L.settings.dialog.getTheApp, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
                 }
             }
         }
@@ -1432,7 +1560,7 @@ private fun TermuxApiStatusRow(title: String, detail: String, installed: Boolean
             Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             Text(detail, fontSize = 11.5.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
-                if (installed) "Installed" else "Not installed",
+                if (installed) L.common.installed else L.common.notInstalled,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (installed) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1464,7 +1592,7 @@ private fun ThemesSubScreen(
     ) {
         // Theme Selector Header
         Text(
-            text = "Color Theme",
+            text = L.settings.dialog.colorTheme,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
@@ -1476,9 +1604,9 @@ private fun ThemesSubScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val themes = listOf(
-                Triple("SYSTEM", "Auto (System)", Icons.Outlined.BrightnessAuto),
-                Triple("LIGHT", "Light", Icons.Outlined.LightMode),
-                Triple("DARK", "Dark", Icons.Outlined.DarkMode)
+                Triple("SYSTEM", L.settings.dialog.autoSystem, Icons.Outlined.BrightnessAuto),
+                Triple("LIGHT", L.settings.dialog.light, Icons.Outlined.LightMode),
+                Triple("DARK", L.settings.dialog.dark, Icons.Outlined.DarkMode)
             )
 
             themes.forEach { (mode, label, icon) ->
@@ -1536,6 +1664,8 @@ private fun AppearanceSubScreen(
     cardBorder: BorderStroke,
     onSetChatFontScale: (Float) -> Unit,
     onSetFloatingSwitcherOrientation: (String) -> Unit,
+    floatingSwitcherHandleIcon: String,
+    onSetFloatingSwitcherHandleIcon: (String) -> Unit,
     onSetFloatingSwitcherItems: (List<String>) -> Unit,
     onSetFloatingSwitcherAutoCollapseSec: (Int) -> Unit,
     onResetFloatingSwitcherPosition: () -> Unit,
@@ -1563,24 +1693,16 @@ private fun AppearanceSubScreen(
         ) {
             Column {
                 Text(
-                    text = "Chat Text Scaling (${(chatFontScale * 100).toInt()}%)",
+                    text = L.settings.dialog.chatTextScalingValue((chatFontScale * 100).toInt()),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Scales messages, markdown, and code blocks",
+                    text = L.settings.dialog.scalesMessagesMarkdownAndCodeBlocks,
                     fontSize = 11.5.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
-            }
-            if (chatFontScale != 1.0f) {
-                TextButton(
-                    onClick = { onSetChatFontScale(1.0f) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text("Reset (1.0x)", fontSize = 12.sp, color = ClaudeTerracotta)
-                }
             }
         }
 
@@ -1614,7 +1736,7 @@ private fun AppearanceSubScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                val presets = listOf(0.85f to "Small", 1.00f to "Normal", 1.15f to "Medium", 1.30f to "Large", 1.50f to "Huge")
+                val presets = listOf(0.85f to L.settings.dialog.small, 1.00f to L.settings.dialog.normal, 1.15f to L.settings.dialog.medium, 1.30f to L.settings.dialog.large, 1.50f to L.settings.dialog.huge)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1649,7 +1771,7 @@ private fun AppearanceSubScreen(
 
         // Live Chat Message Preview Box (Directly under Chat Text Scaling)
         Text(
-            text = "Live Preview",
+            text = L.settings.dialog.livePreview,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
@@ -1677,7 +1799,7 @@ private fun AppearanceSubScreen(
                         color = ClaudeTerracotta.copy(alpha = 0.15f)
                     ) {
                         Text(
-                            text = "How does AntiGem connect to AGY Hub?",
+                            text = L.settings.dialog.howDoesAntigemConnectToAgy,
                             fontSize = (13 * chatFontScale).sp,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -1697,7 +1819,7 @@ private fun AppearanceSubScreen(
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(
-                                text = "AntiGem connects via gRPC-Web to stream live agent steps and tool executions.",
+                                text = L.settings.dialog.antigemConnectsViaGrpcWebTo,
                                 fontSize = (13 * chatFontScale).sp,
                                 lineHeight = (18 * chatFontScale).sp,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -1717,26 +1839,27 @@ private fun AppearanceSubScreen(
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().toggleRowSemantics(groupAgentSteps, onToggleGroupAgentSteps),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
-                            text = "Group Agent Steps",
+                            text = L.settings.dialog.groupAgentSteps,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Runs of thinking and tool calls in a row fold into one pill that shows the progress; tap it to see the steps. Off: every step is its own tile.",
+                            text = L.settings.dialog.runsOfThinkingAndToolCalls,
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                         )
                     }
                     Switch(
                         checked = groupAgentSteps,
+                        modifier = Modifier.mergedIntoRow(),
                         onCheckedChange = onToggleGroupAgentSteps,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
@@ -1748,7 +1871,7 @@ private fun AppearanceSubScreen(
                 if (groupAgentSteps) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Fold after (steps in a row)",
+                        text = L.settings.dialog.foldAfterStepsInARow,
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
@@ -1796,26 +1919,28 @@ private fun AppearanceSubScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(16.dp)
+                    .toggleRowSemantics(showMessageStats, onToggleShowMessageStats),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
-                        text = "Show Message Stats",
+                        text = L.settings.dialog.showMessageStats,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Token counts, cache percentage and time under each reply (tap them for the details)",
+                        text = L.settings.dialog.tokenCountsCachePercentageAndTime,
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
                 }
                 Switch(
                     checked = showMessageStats,
+                    modifier = Modifier.mergedIntoRow(),
                     onCheckedChange = onToggleShowMessageStats,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
@@ -1843,14 +1968,14 @@ private fun AppearanceSubScreen(
             Column(modifier = Modifier.padding(16.dp)) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Floating App Switcher",
+                        text = L.settings.dialog.floatingAppSwitcher,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "The floating pill across the whole app for switching between Chat, IDE, Terminal, Browser and Notes. Choose its layout, items and their order.",
+                        text = L.settings.dialog.theFloatingPillAcrossTheWhole,
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
@@ -1860,102 +1985,122 @@ private fun AppearanceSubScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Layout Orientation Selector
-                Text(
-                    text = "Layout Orientation",
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val isVert = floatingSwitcherOrientation.equals("VERTICAL", ignoreCase = true)
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onSetFloatingSwitcherOrientation("VERTICAL") },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isVert) ClaudeTerracotta.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, if (isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(Icons.Outlined.ExpandLess, contentDescription = null, tint = if (isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Vertical", fontSize = 12.sp, fontWeight = if (isVert) FontWeight.Bold else FontWeight.Normal, color = if (isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onSetFloatingSwitcherOrientation("HORIZONTAL") },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (!isVert) ClaudeTerracotta.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, if (!isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = if (!isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Horizontal", fontSize = 12.sp, fontWeight = if (!isVert) FontWeight.Bold else FontWeight.Normal, color = if (!isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                }
+                // The page overview (on/off, which pill opens it, its layout) and the pills' size
+                SwitcherOverviewOptions(handleIcon = floatingSwitcherHandleIcon)
+                // The icon panel's own options only while the switcher pill has one (not when its tap opens the overview)
+                val iconPanelInUse = rememberPageOverviewMode() != "SWITCHER"
 
                 Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Auto-Collapse Timeout Selector
+                if (iconPanelInUse) {
+                    // Layout Orientation Selector
+                    Text(
+                        text = L.settings.dialog.layoutOrientation,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val isVert = floatingSwitcherOrientation.equals("VERTICAL", ignoreCase = true)
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .selectable(selected = isVert, role = Role.RadioButton) { onSetFloatingSwitcherOrientation("VERTICAL") },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isVert) ClaudeTerracotta.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(Icons.Outlined.ExpandLess, contentDescription = null, tint = if (isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(L.settings.dialog.vertical, fontSize = 12.sp, fontWeight = if (isVert) FontWeight.Bold else FontWeight.Normal, color = if (isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .selectable(selected = !isVert, role = Role.RadioButton) { onSetFloatingSwitcherOrientation("HORIZONTAL") },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (!isVert) ClaudeTerracotta.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (!isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = if (!isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(L.settings.dialog.horizontal, fontSize = 12.sp, fontWeight = if (!isVert) FontWeight.Bold else FontWeight.Normal, color = if (!isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+
+                // Collapsed Pill Icon Selector
                 Text(
-                    text = "Auto-Collapse Timeout",
+                    text = L.settings.dialog.collapsedIcon,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Automatically collapses into a small arrow handle after inactivity",
+                    text = L.settings.dialog.theIconOnTheSmallHandle,
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                val timeouts = listOf(0 to "Never", 3 to "3s", 5 to "5s", 10 to "10s", 15 to "15s")
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    timeouts.forEach { (sec, label) ->
-                        val isSelected = floatingSwitcherAutoCollapseSec == sec
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onSetFloatingSwitcherAutoCollapseSec(sec) },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f))
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(vertical = 6.dp),
-                                contentAlignment = Alignment.Center
+                val handleIcons = ai.antigem.ui.components.FloatingSwitcherHandleIcons
+                // an unknown saved id shows the default icon, so mark that one
+                val selectedHandleIcon = handleIcons.firstOrNull { it.first == floatingSwitcherHandleIcon }?.first
+                    ?: handleIcons.first().first
+                handleIcons.chunked(4).forEach { rowIcons ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowIcons.forEach { (iconId, icon) ->
+                            val isSelected = iconId == selectedHandleIcon
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onSetFloatingSwitcherHandleIcon(iconId) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) ClaudeTerracotta.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
                             ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = iconId.replaceFirstChar { it.uppercase() },
+                                        tint = if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1963,29 +2108,79 @@ private fun AppearanceSubScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
+                if (iconPanelInUse) {
+                    // Auto-Collapse Timeout Selector
+                    Text(
+                        text = L.settings.dialog.autoCollapseTimeout,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = L.settings.dialog.automaticallyCollapsesIntoASmallHandle,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val timeouts = listOf(0 to L.common.never, 3 to "3s", 5 to "5s", 10 to "10s", 15 to "15s")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        timeouts.forEach { (sec, label) ->
+                            val isSelected = floatingSwitcherAutoCollapseSec == sec
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onSetFloatingSwitcherAutoCollapseSec(sec) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f))
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
+
                 // Customize Items Order & Visibility
                 Text(
-                    text = "Customize Icons & Order",
+                    text = L.settings.dialog.customizeIconsOrder,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(6.dp))
 
-                val allAvailable = listOf("chat", "ide", "terminal", "browser", "notes", "files", "run")
+                val allAvailable = listOf("chat", "ide", "terminal", "browser", "notes", "files", "run", "private")
                 val currentItems = floatingSwitcherItems.toMutableList()
                 val displayedList = currentItems + allAvailable.filterNot { currentItems.contains(it) }
 
                 displayedList.forEach { itemId ->
                     val isEnabled = currentItems.contains(itemId)
                     val itemLabel = when (itemId) {
-                        "chat" -> "Chat"
-                        "ide" -> "IDE (Code Editor)"
-                        "terminal" -> "Terminal"
-                        "browser" -> "Web Browser"
-                        "notes" -> "Notes & To-dos"
-                        "files" -> "Files (file explorer)"
-                        "run" -> "Run (build & run commands)"
+                        "chat" -> L.common.chat
+                        "ide" -> L.settings.dialog.ideCodeEditor
+                        "terminal" -> L.common.terminal
+                        "browser" -> L.settings.dialog.webBrowser
+                        "notes" -> L.common.notesToDos
+                        "files" -> L.settings.dialog.filesFileExplorer
+                        "run" -> L.settings.dialog.runBuildRunCommands
+                        "private" -> L.privateSpace.settings.switcherLabel
                         else -> itemId
                     }
                     val itemIcon = when (itemId) {
@@ -1996,6 +2191,7 @@ private fun AppearanceSubScreen(
                         "notes" -> Icons.Outlined.EditNote
                         "files" -> Icons.Outlined.FolderOpen
                         "run" -> Icons.Outlined.PlayCircle
+                        "private" -> Icons.Outlined.Shield
                         else -> Icons.Outlined.ChatBubbleOutline
                     }
 
@@ -2014,19 +2210,20 @@ private fun AppearanceSubScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            val onToggleSwitcherItem: (Boolean) -> Unit = { checked ->
+                                val updated = if (checked) {
+                                    currentItems + itemId
+                                } else {
+                                    if (currentItems.size > 1) currentItems.filter { it != itemId } else currentItems
+                                }
+                                onSetFloatingSwitcherItems(updated)
+                            }
+                            Row(Modifier.toggleRowSemantics(isEnabled, onToggleSwitcherItem, role = Role.Checkbox), verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(
                                     checked = isEnabled,
-                                    onCheckedChange = { checked ->
-                                        val updated = if (checked) {
-                                            currentItems + itemId
-                                        } else {
-                                            if (currentItems.size > 1) currentItems.filter { it != itemId } else currentItems
-                                        }
-                                        onSetFloatingSwitcherItems(updated)
-                                    },
+                                    onCheckedChange = onToggleSwitcherItem,
                                     colors = CheckboxDefaults.colors(checkedColor = ClaudeTerracotta),
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(24.dp).mergedIntoRow()
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Icon(itemIcon, contentDescription = null, tint = if (isEnabled) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), modifier = Modifier.size(18.dp))
@@ -2054,7 +2251,7 @@ private fun AppearanceSubScreen(
                                         enabled = itemOrderIndex > 0,
                                         modifier = Modifier.size(26.dp)
                                     ) {
-                                        Icon(Icons.Outlined.ExpandLess, contentDescription = "Move Up", modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Outlined.ExpandLess, contentDescription = L.settings.dialog.moveUp, modifier = Modifier.size(16.dp))
                                     }
                                     IconButton(
                                         onClick = {
@@ -2069,7 +2266,7 @@ private fun AppearanceSubScreen(
                                         enabled = itemOrderIndex < currentItems.size - 1,
                                         modifier = Modifier.size(26.dp)
                                     ) {
-                                        Icon(Icons.Outlined.ExpandMore, contentDescription = "Move Down", modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Outlined.ExpandMore, contentDescription = L.settings.dialog.moveDown, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
@@ -2088,60 +2285,8 @@ private fun AppearanceSubScreen(
                 ) {
                     Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Reset Screen Position to Right-Center", fontSize = 12.sp)
+                    Text(L.settings.dialog.resetScreenPositionToRightCenter, fontSize = 12.sp)
                 }
-            }
-        }
-
-        // Gemmy: the floating cartoon buddy (on by default; first offered by the one-time "Meet Gemmy" dialog)
-        val gemmyContext = LocalContext.current
-        val gemmyPrefs = remember(gemmyContext) { ai.antigem.data.preferences.AuthPreferences(gemmyContext) }
-        val isGemmyEnabled by gemmyPrefs.isGemmyEnabled.collectAsState(initial = true)
-        val gemmyScope = rememberCoroutineScope()
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = cardBg,
-            border = cardBorder,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ai.antigem.ui.components.GemmyPreview(
-                    zoom = 0.85f,
-                    modifier = Modifier.alpha(if (isGemmyEnabled) 1f else 0.4f)
-                )
-                Column(modifier = Modifier.weight(1f).padding(start = 4.dp, end = 12.dp)) {
-                    Text(
-                        text = "Gemmy",
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "A floating cartoon buddy across the app: drag or fling it, tap, double-tap or long-press it. " +
-                            "It reacts while the agent works and rests (almost no battery) when left alone.",
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                    )
-                }
-                Switch(
-                    checked = isGemmyEnabled,
-                    onCheckedChange = { enable ->
-                        gemmyScope.launch {
-                            gemmyPrefs.setGemmyEnabled(enable)
-                            gemmyPrefs.setHasSeenGemmyIntro(true) // decided here: no need for the intro dialog anymore
-                        }
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = ClaudeTerracotta
-                    )
-                )
             }
         }
 
@@ -2167,38 +2312,40 @@ private fun AppearanceSubScreen(
                     .fillMaxWidth()
                     .padding(16.dp)
             ) {
+                val onToggleTerminalLauncher: (Boolean) -> Unit = { enable ->
+                    isTerminalLauncherEnabled = enable
+                    ai.antigem.data.preferences.TerminalLauncherManager.applyLauncherSetting(
+                        context = context,
+                        enabled = enable,
+                        style = terminalLauncherStyle
+                    )
+                    coroutineScope.launch {
+                        authPrefs.setTerminalLauncherEnabled(enable)
+                    }
+                }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().toggleRowSemantics(isTerminalLauncherEnabled, onToggleTerminalLauncher),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
-                            text = "Separate Terminal App Icon",
+                            text = L.settings.dialog.separateTerminalAppIcon,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Show a dedicated terminal icon on your Android home screen and app drawer",
+                            text = L.settings.dialog.showADedicatedTerminalIconOn,
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                         )
                     }
                     Switch(
                         checked = isTerminalLauncherEnabled,
-                        onCheckedChange = { enable ->
-                            isTerminalLauncherEnabled = enable
-                            ai.antigem.data.preferences.TerminalLauncherManager.applyLauncherSetting(
-                                context = context,
-                                enabled = enable,
-                                style = terminalLauncherStyle
-                            )
-                            coroutineScope.launch {
-                                authPrefs.setTerminalLauncherEnabled(enable)
-                            }
-                        },
+                        modifier = Modifier.mergedIntoRow(),
+                        onCheckedChange = onToggleTerminalLauncher,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
                             checkedTrackColor = ClaudeTerracotta
@@ -2222,7 +2369,7 @@ private fun AppearanceSubScreen(
                         )
 
                         Text(
-                            text = "Launcher Icon & Name Style",
+                            text = L.settings.dialog.launcherIconNameStyle,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
@@ -2280,7 +2427,7 @@ private fun AppearanceSubScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Modern AntiGem styled icon & name",
+                                        text = L.settings.dialog.modernAntigemStyledIconName,
                                         fontSize = 10.5.sp,
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                                     )
@@ -2345,7 +2492,7 @@ private fun AppearanceSubScreen(
                                 ) {
                                     androidx.compose.foundation.Image(
                                         painter = androidx.compose.ui.res.painterResource(id = ai.antigem.R.drawable.ic_termux_foreground),
-                                        contentDescription = "Termux",
+                                        contentDescription = L.common.termux,
                                         modifier = Modifier.size(24.dp)
                                     )
                                 }
@@ -2354,13 +2501,13 @@ private fun AppearanceSubScreen(
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Termux",
+                                        text = L.common.termux,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Classic >_ prompt icon & name",
+                                        text = L.settings.dialog.classicPromptIconName,
                                         fontSize = 10.5.sp,
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                                     )
@@ -2414,7 +2561,7 @@ internal fun McpPresetTile(
     added: Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    addedLabel: String = "Added · tap to edit",
+    addedLabel: String = L.settings.dialog.addedTapToEdit,
     onClick: () -> Unit
 ) {
     Surface(
@@ -2444,7 +2591,7 @@ internal fun McpPresetTile(
                     )
                     if (added) {
                         Spacer(Modifier.width(4.dp))
-                        Icon(Icons.Filled.CheckCircle, contentDescription = "Added", tint = QuotaGreen, modifier = Modifier.size(13.dp))
+                        Icon(Icons.Filled.CheckCircle, contentDescription = L.common.added, tint = QuotaGreen, modifier = Modifier.size(13.dp))
                     }
                 }
                 Text(
@@ -2476,14 +2623,14 @@ private fun ChatHeaderIconsCard(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "Chat Header Icons",
+                text = L.settings.dialog.chatHeaderIcons,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "Shortcut buttons in the chat's top bar, next to the project name. Turn any on or off (all off is fine) and set their order, left to right.",
+                text = L.settings.dialog.shortcutButtonsInTheChatsTop,
                 fontSize = 11.5.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             )
@@ -2499,13 +2646,13 @@ private fun ChatHeaderIconsCard(
             displayedList.forEach { itemId ->
                 val isEnabled = currentItems.contains(itemId)
                 val itemLabel = when (itemId) {
-                    "newchat" -> "New Chat"
-                    "ide" -> "IDE (Code Editor)"
-                    "terminal" -> "Terminal"
-                    "browser" -> "Web Browser"
-                    "notes" -> "Notes & To-dos"
-                    "files" -> "Files (file explorer)"
-                    "run" -> "Run (build & run commands)"
+                    "newchat" -> L.settings.dialog.newChat
+                    "ide" -> L.settings.dialog.ideCodeEditor
+                    "terminal" -> L.common.terminal
+                    "browser" -> L.settings.dialog.webBrowser
+                    "notes" -> L.common.notesToDos
+                    "files" -> L.settings.dialog.filesFileExplorer
+                    "run" -> L.settings.dialog.runBuildRunCommands
                     else -> itemId
                 }
                 val itemIcon = when (itemId) {
@@ -2534,14 +2681,15 @@ private fun ChatHeaderIconsCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        val onToggleShortcutItem: (Boolean) -> Unit = { checked ->
+                            onSetItems(if (checked) currentItems + itemId else currentItems.filter { it != itemId })
+                        }
+                        Row(Modifier.toggleRowSemantics(isEnabled, onToggleShortcutItem, role = Role.Checkbox), verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(
                                 checked = isEnabled,
-                                onCheckedChange = { checked ->
-                                    onSetItems(if (checked) currentItems + itemId else currentItems.filter { it != itemId })
-                                },
+                                onCheckedChange = onToggleShortcutItem,
                                 colors = CheckboxDefaults.colors(checkedColor = ClaudeTerracotta),
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(24.dp).mergedIntoRow()
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Icon(itemIcon, contentDescription = null, tint = if (isEnabled) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), modifier = Modifier.size(18.dp))
@@ -2567,7 +2715,7 @@ private fun ChatHeaderIconsCard(
                                     enabled = index > 0,
                                     modifier = Modifier.size(26.dp)
                                 ) {
-                                    Icon(Icons.Outlined.ExpandLess, contentDescription = "Move Up", modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Outlined.ExpandLess, contentDescription = L.settings.dialog.moveUp, modifier = Modifier.size(16.dp))
                                 }
                                 IconButton(
                                     onClick = {
@@ -2580,7 +2728,7 @@ private fun ChatHeaderIconsCard(
                                     enabled = index < currentItems.size - 1,
                                     modifier = Modifier.size(26.dp)
                                 ) {
-                                    Icon(Icons.Outlined.ExpandMore, contentDescription = "Move Down", modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Outlined.ExpandMore, contentDescription = L.settings.dialog.moveDown, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
@@ -2680,7 +2828,7 @@ private fun McpSubScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Dismiss",
+                                contentDescription = L.common.dismiss,
                                 tint = MaterialTheme.colorScheme.error.copy(alpha = 0.6f),
                                 modifier = Modifier.size(16.dp)
                             )
@@ -2722,13 +2870,13 @@ private fun McpSubScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Model Context Protocol (MCP)",
+                            text = L.settings.dialog.modelContextProtocolMcp,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Global config: ~/.gemini/config/mcp_config.json",
+                            text = L.settings.dialog.globalConfigGeminiConfigMcpConfig,
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
@@ -2739,7 +2887,7 @@ private fun McpSubScreen(
                 }
 
                 Text(
-                    text = "Configure local process (Stdio) or remote (SSE) MCP servers. Discovered tools are dynamically available to all models during chat turns.",
+                    text = L.settings.dialog.configureLocalProcessStdioOrRemote,
                     fontSize = 12.5.sp,
                     lineHeight = 17.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
@@ -2772,7 +2920,7 @@ private fun McpSubScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isRefreshingAll) "Testing All..." else "Test & Refresh", fontSize = 13.sp)
+                        Text(if (isRefreshingAll) L.settings.dialog.testingAll else L.settings.dialog.testRefresh, fontSize = 13.sp)
                     }
 
                     Button(
@@ -2791,7 +2939,7 @@ private fun McpSubScreen(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Add Server", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(L.settings.dialog.addServer, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -2811,14 +2959,14 @@ private fun McpSubScreen(
                         tint = ClaudeTerracotta
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Browse MCP Catalog / Marketplace (1-Click)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ClaudeTerracotta)
+                    Text(L.settings.dialog.browseMcpCatalogMarketplace1Click, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ClaudeTerracotta)
                 }
             }
         }
 
         // Quick presets: a two-column grid of tiles, all visible without scrolling sideways
         Text(
-            text = "Quick Presets & Templates",
+            text = L.settings.dialog.quickPresetsTemplates,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
@@ -2826,11 +2974,7 @@ private fun McpSubScreen(
 
         run {
             val context = LocalContext.current
-            val deviceId = remember(context) {
-                try {
-                    android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: ""
-                } catch (_: Exception) { "" }
-            }
+            val deviceId = remember(context) { ai.antigem.data.remote.LocalServerAuth.key(context) }
             val extensionManager = remember { ai.antigem.ui.browser.BrowserExtensionManager.instance }
             if (chooseWebViewExtension) WebViewExtensionMcpPicker(onDismiss = { chooseWebViewExtension = false }) { extension ->
                 serverToEdit = ai.antigem.domain.model.McpServerSpec(
@@ -2852,22 +2996,23 @@ private fun McpSubScreen(
             }
             val presets = listOf(
                 // No spec: opens the picker for an installed plugin's own MCP
-                McpPreset("Custom Plugin MCP", "Pick an installed plugin", Icons.Outlined.Extension, ClaudeTerracotta, null),
-                McpPreset("Plugin Developer", "Build & test AntiGem plugins", Icons.Outlined.DeveloperMode, GeminiPurple,
+                McpPreset(L.common.customPluginMcp, L.common.pickAnInstalledPlugin, Icons.Outlined.Extension, ClaudeTerracotta, null),
+                McpPreset(L.common.pluginDeveloper, L.settings.dialog.buildTestAntigemPlugins, Icons.Outlined.DeveloperMode, GeminiPurple,
                     localSpec(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
-                McpPreset("Mini App Developer", "Build, test & sign mini apps", androidx.compose.material.icons.Icons.Outlined.Apps, GeminiBlue,
+                McpPreset(L.common.miniAppDeveloper, L.settings.dialog.buildTestSignMiniApps, androidx.compose.material.icons.Icons.Outlined.Apps, GeminiBlue,
                     localSpec(bridge.MINI_APP_DEVELOPER_MCP_NAME, "/mini_app_developer")),
-                McpPreset("Browser", "Control the in-app browser", Icons.Outlined.Language, GeminiBlue, localSpec("browser_mcp", "/browser")),
-                McpPreset("Terminal", "Run commands in the terminal", Icons.Outlined.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
-                McpPreset("Android", "Tap, type & read this phone", Icons.Outlined.PhoneAndroid, ai.antigem.theme.AppColors.accentTeal,
+                McpPreset(L.common.browser, L.common.controlTheInAppBrowser, Icons.Outlined.Language, GeminiBlue, localSpec("browser_mcp", "/browser")),
+                McpPreset(L.common.terminal, L.settings.dialog.runCommandsInTheTerminal, Icons.Outlined.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
+                McpPreset(L.settings.dialog.android, L.settings.dialog.tapTypeReadThisPhone, Icons.Outlined.PhoneAndroid, ai.antigem.theme.AppColors.accentTeal,
                     localSpec(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
-                McpPreset("Notes & To-dos", "Read & edit your notes", Icons.Outlined.EditNote, ai.antigem.theme.AppColors.warning, localSpec(bridge.NOTES_MCP_NAME, "/notes")),
-                McpPreset("Jarvis", "Voice control of this app", Icons.Outlined.RecordVoiceOver, ai.antigem.theme.AppColors.accentTeal, localSpec(bridge.JARVIS_MCP_NAME, "/jarvis")),
-                McpPreset("Theme", "Create & switch app themes", Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),
-                McpPreset("Stitch", "Google Stitch UI design · API key", Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentPink,
+                McpPreset(L.common.notesToDos, L.settings.dialog.readEditYourNotes, Icons.Outlined.EditNote, ai.antigem.theme.AppColors.warning, localSpec(bridge.NOTES_MCP_NAME, "/notes")),
+                McpPreset(L.common.jarvis, L.settings.dialog.voiceControlOfThisApp, Icons.Outlined.RecordVoiceOver, ai.antigem.theme.AppColors.accentTeal, localSpec(bridge.JARVIS_MCP_NAME, "/jarvis")),
+                McpPreset(L.common.theme, L.settings.dialog.createSwitchAppThemes, Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),
+                McpPreset(L.common.language, L.settings.dialog.translateTheAppAddLanguages, Icons.Outlined.Translate, ai.antigem.theme.AppColors.accentTeal, localSpec(bridge.LANGUAGE_MCP_NAME, "/language")),
+                McpPreset(L.common.stitch, L.settings.dialog.googleStitchUiDesignApiKey, Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentPink,
                     ai.antigem.domain.model.McpServerSpec(serverName = "stitch", serverUrl = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to ""))),
                 // REA runs in the terminal's proot-distro Ubuntu; the tile picks its tool groups
-                McpPreset("REA", "Reverse engineering · APK & native", Icons.Outlined.BugReport, ai.antigem.theme.AppColors.accentPink, null,
+                McpPreset("REA", L.settings.dialog.reverseEngineeringApkNative, Icons.Outlined.BugReport, ai.antigem.theme.AppColors.accentPink, null,
                     onClick = { showReaDialog = true },
                     added = mcpServers.any { it.spec?.serverUrl.isNullOrBlank() && ai.antigem.data.rea.ReaManager.isReaCommand(it.spec?.command) })
             ).filterNotNull()
@@ -2903,12 +3048,13 @@ private fun McpSubScreen(
                 text = "Configured Servers (${mcpServers.size})",
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
             )
             if (mcpServers.isNotEmpty()) {
                 val totalTools = mcpServers.sumOf { it.tools.size }
                 Text(
-                    text = "$totalTools tools available",
+                    text = L.settings.dialog.totaltoolsToolsAvailable(totalTools),
                     fontSize = 11.5.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
@@ -2937,7 +3083,7 @@ private fun McpSubScreen(
                             color = ClaudeTerracotta
                         )
                         Text(
-                            text = "Loading MCP Servers...",
+                            text = L.settings.dialog.loadingMcpServers,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface
@@ -2965,7 +3111,7 @@ private fun McpSubScreen(
                             modifier = Modifier.size(42.dp)
                         )
                         Text(
-                            text = "Unable to Load MCP Servers",
+                            text = L.settings.dialog.unableToLoadMcpServers,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.error
@@ -2978,7 +3124,7 @@ private fun McpSubScreen(
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Could not retrieve MCP server states. Ensure the Antigravity daemon is running on this device or accessible at the configured Hub URL.",
+                            text = L.settings.dialog.couldNotRetrieveMcpServerStates,
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                             textAlign = TextAlign.Center
@@ -2996,7 +3142,7 @@ private fun McpSubScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Retry Connection", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                            Text(L.settings.dialog.retryConnection, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -3021,13 +3167,13 @@ private fun McpSubScreen(
                             modifier = Modifier.size(44.dp)
                         )
                         Text(
-                            text = "No MCP Servers Configured",
+                            text = L.settings.dialog.noMcpServersConfigured,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Add an MCP server to connect SQLite, filesystem, browser automation, or custom local tools to the assistant.",
+                            text = L.settings.dialog.addAnMcpServerToConnect,
                             fontSize = 12.sp,
                             lineHeight = 16.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
@@ -3050,10 +3196,11 @@ private fun McpSubScreen(
                 server.status.contains("ERROR", ignoreCase = true) || !server.error.isNullOrBlank() -> Color.Red
                 else -> ai.antigem.theme.AppColors.warning
             }
+            // off: no status badge, the switch shows it
             val statusLabel = when {
-                !server.isEnabled -> "Disabled"
-                server.status.contains("RUNNING", ignoreCase = true) || server.status.contains("OK", ignoreCase = true) || server.tools.isNotEmpty() -> "Ready"
-                server.status.contains("ERROR", ignoreCase = true) || !server.error.isNullOrBlank() -> "Error"
+                !server.isEnabled -> null
+                server.status.contains("RUNNING", ignoreCase = true) || server.status.contains("OK", ignoreCase = true) || server.tools.isNotEmpty() -> L.common.ready
+                server.status.contains("ERROR", ignoreCase = true) || !server.error.isNullOrBlank() -> L.settings.dialog.error
                 else -> server.status.removePrefix("MCP_SERVER_STATUS_").lowercase().replaceFirstChar { it.uppercase() }
             }
 
@@ -3071,7 +3218,7 @@ private fun McpSubScreen(
                 ) {
                     // Title and toggle row
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().toggleRowSemantics(server.isEnabled, { onToggleServer(server.name, it) }),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
@@ -3108,7 +3255,7 @@ private fun McpSubScreen(
                                     color = if (isSse) ai.antigem.theme.AppColors.info.copy(alpha = 0.15f) else ai.antigem.theme.AppColors.accentAlt.copy(alpha = 0.15f)
                                 ) {
                                     Text(
-                                        text = if (isSse) "SSE" else "Stdio",
+                                        text = if (isSse) L.settings.dialog.sse else L.settings.dialog.stdio,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (isSse) ai.antigem.theme.AppColors.info else ai.antigem.theme.AppColors.accentAlt,
@@ -3117,7 +3264,7 @@ private fun McpSubScreen(
                                 }
 
                                 // Status badge
-                                Surface(
+                                if (statusLabel != null) Surface(
                                     shape = RoundedCornerShape(4.dp),
                                     color = statusColor.copy(alpha = 0.15f)
                                 ) {
@@ -3134,6 +3281,7 @@ private fun McpSubScreen(
 
                         Switch(
                             checked = server.isEnabled,
+                            modifier = Modifier.mergedIntoRow(),
                             onCheckedChange = { onToggleServer(server.name, it) },
                             colors = SwitchDefaults.colors(checkedThumbColor = ClaudeTerracotta, checkedTrackColor = ClaudeTerracotta.copy(alpha = 0.4f))
                         )
@@ -3183,7 +3331,7 @@ private fun McpSubScreen(
                                     tint = ai.antigem.theme.AppColors.info
                                 )
                                 Text(
-                                    text = "Headers: ${server.spec!!.headers.keys.joinToString(", ")}",
+                                    text = L.settings.dialog.headersValue(server.spec!!.headers.keys.joinToString(", ")),
                                     fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = ai.antigem.theme.AppColors.info
@@ -3208,7 +3356,7 @@ private fun McpSubScreen(
                                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                                 )
                                 Text(
-                                    text = "cwd: ${server.spec!!.cwd}",
+                                    text = L.settings.dialog.cwdCwd(server.spec!!.cwd),
                                     fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
@@ -3238,7 +3386,7 @@ private fun McpSubScreen(
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Icon(imageVector = Icons.Default.Warning, contentDescription = null, tint = Color.Red, modifier = Modifier.size(14.dp))
-                                        Text("Connection Issue", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Red)
+                                        Text(L.settings.dialog.connectionIssue, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Red)
                                     }
                                     Icon(
                                         imageVector = if (isErrorExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -3282,7 +3430,7 @@ private fun McpSubScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Icon(imageVector = Icons.Default.Build, contentDescription = null, tint = ClaudeTerracotta, modifier = Modifier.size(14.dp))
                                         Text(
-                                            text = "${server.tools.size} Discovered Tool${if (server.tools.size > 1) "s" else ""}",
+                                            text = L.settings.dialog.toolscountDiscoveredToolValue(server.tools.size, if (server.tools.size > 1) "s" else ""),
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface
@@ -3345,7 +3493,7 @@ private fun McpSubScreen(
                                 Icon(imageVector = Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
                             }
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (isThisRefreshing) "Testing..." else "Refresh", fontSize = 12.sp)
+                            Text(if (isThisRefreshing) L.settings.dialog.testing else L.common.refresh, fontSize = 12.sp)
                         }
 
                         Spacer(modifier = Modifier.width(4.dp))
@@ -3359,7 +3507,7 @@ private fun McpSubScreen(
                         ) {
                             Icon(imageVector = Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Edit", fontSize = 12.sp)
+                            Text(L.common.edit, fontSize = 12.sp)
                         }
 
                         Spacer(modifier = Modifier.width(4.dp))
@@ -3371,7 +3519,7 @@ private fun McpSubScreen(
                         ) {
                             Icon(imageVector = Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Remove", fontSize = 12.sp)
+                            Text(L.common.remove, fontSize = 12.sp)
                         }
                     }
                 }
@@ -3421,7 +3569,7 @@ private fun McpSubScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Dismiss",
+                        contentDescription = L.common.dismiss,
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                         modifier = Modifier.size(14.dp)
                     )
@@ -3436,9 +3584,9 @@ private fun McpSubScreen(
         val targetName = serverToDelete ?: ""
         AlertDialog(
             onDismissRequest = { serverToDelete = null },
-            title = { Text("Remove MCP Server?") },
+            title = { Text(L.settings.dialog.removeMcpServer) },
             text = {
-                Text("Are you sure you want to remove \"$targetName\" from global mcp_config.json? The server and its tools will be disconnected.")
+                Text(L.settings.dialog.areYouSureYouWantTo(targetName))
             },
             confirmButton = {
                 Button(
@@ -3448,12 +3596,12 @@ private fun McpSubScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color.Red)
                 ) {
-                    Text("Remove", fontWeight = FontWeight.Bold)
+                    Text(L.common.remove, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { serverToDelete = null }) {
-                    Text("Cancel")
+                    Text(L.common.cancel)
                 }
             }
         )
@@ -3696,7 +3844,7 @@ private fun AddEditMcpServerDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (initialSpec != null && initialSpec.serverName.isNotBlank()) "Edit MCP Server" else "Add MCP Server",
+                text = if (initialSpec != null && initialSpec.serverName.isNotBlank()) L.settings.dialog.editMcpServer else L.settings.dialog.addMcpServer,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -3714,9 +3862,9 @@ private fun AddEditMcpServerDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        McpEditMode.STDIO to "Stdio",
+                        McpEditMode.STDIO to L.settings.dialog.stdio,
                         McpEditMode.SSE to "SSE",
-                        McpEditMode.RAW to "Raw"
+                        McpEditMode.RAW to L.settings.dialog.raw
                     ).forEach { (m, label) ->
                         val isSelected = mode == m
                         Surface(
@@ -3757,8 +3905,8 @@ private fun AddEditMcpServerDialog(
                         name = it
                         validationError = null
                     },
-                    label = { Text("Server Name *") },
-                    placeholder = { Text("e.g. stitch, filesystem, github") },
+                    label = { Text(L.settings.dialog.serverName) },
+                    placeholder = { Text(L.settings.dialog.eGStitchFilesystemGithub) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -3771,7 +3919,7 @@ private fun AddEditMcpServerDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Server Configuration JSON",
+                                text = L.settings.dialog.serverConfigurationJson,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
@@ -3783,12 +3931,12 @@ private fun AddEditMcpServerDialog(
                                         rawJsonText = parsed.toString(2)
                                         validationError = null
                                     } catch (e: Exception) {
-                                        validationError = "Invalid JSON: ${e.message}"
+                                        validationError = L.settings.dialog.invalidJsonMessage(e.message)
                                     }
                                 },
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                             ) {
-                                Text("Format", fontSize = 11.sp, color = ClaudeTerracotta)
+                                Text(L.settings.dialog.format, fontSize = 11.sp, color = ClaudeTerracotta)
                             }
                         }
 
@@ -3820,7 +3968,7 @@ private fun AddEditMcpServerDialog(
                             validationError = null
                         },
                         label = { Text("Command *") },
-                        placeholder = { Text("e.g. npx, python3, node, uvx") },
+                        placeholder = { Text(L.settings.dialog.eGNpxPython3NodeUvx) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -3829,8 +3977,8 @@ private fun AddEditMcpServerDialog(
                     OutlinedTextField(
                         value = argsText,
                         onValueChange = { argsText = it },
-                        label = { Text("Arguments (space separated)") },
-                        placeholder = { Text("e.g. -y @modelcontextprotocol/server-filesystem .") },
+                        label = { Text(L.settings.dialog.argumentsSpaceSeparated) },
+                        placeholder = { Text(L.settings.dialog.eGYModelcontextprotocolServerFilesystem) },
                         minLines = 2,
                         maxLines = 4,
                         modifier = Modifier.fillMaxWidth()
@@ -3840,8 +3988,8 @@ private fun AddEditMcpServerDialog(
                     OutlinedTextField(
                         value = cwdText,
                         onValueChange = { cwdText = it },
-                        label = { Text("Working Directory (optional)") },
-                        placeholder = { Text("e.g. ~/projects/my-app") },
+                        label = { Text(L.settings.dialog.workingDirectoryOptional) },
+                        placeholder = { Text(L.settings.dialog.eGProjectsMyApp) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -3874,13 +4022,13 @@ private fun AddEditMcpServerDialog(
                     OutlinedTextField(
                         value = headersText,
                         onValueChange = { headersText = it },
-                        label = { Text("HTTP Headers (Header: Value per line)") },
+                        label = { Text(L.settings.dialog.httpHeadersHeaderValuePerLine) },
                         placeholder = { Text("X-Goog-Api-Key: AQ.Ab8RN6...\nAuthorization: Bearer token") },
                         minLines = 3,
                         maxLines = 6,
                         supportingText = {
                             Text(
-                                text = "Set custom headers like API keys or tokens required by the remote endpoint.",
+                                text = L.settings.dialog.setCustomHeadersLikeApiKeys,
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                             )
@@ -3904,7 +4052,7 @@ private fun AddEditMcpServerDialog(
                 onClick = {
                     val cleanName = name.trim()
                     if (cleanName.isBlank()) {
-                        validationError = "Server name is required"
+                        validationError = L.settings.dialog.serverNameIsRequired
                         return@Button
                     }
 
@@ -3914,7 +4062,7 @@ private fun AddEditMcpServerDialog(
                             val sUrl = sObj.optString("serverUrl", "").trim()
                             val sCmd = sObj.optString("command", "").trim()
                             if (sUrl.isBlank() && sCmd.isBlank()) {
-                                validationError = "JSON must specify either 'command' or 'serverUrl'"
+                                validationError = L.settings.dialog.jsonMustSpecifyEitherCommandOr
                                 return@Button
                             }
                             val isDis = sObj.optBoolean("disabled", initialSpec?.disabled ?: false)
@@ -3926,13 +4074,13 @@ private fun AddEditMcpServerDialog(
                             )
                             onSave(spec, rawJsonText.trim())
                         } catch (e: Exception) {
-                            validationError = "Invalid JSON: ${e.message}"
+                            validationError = L.settings.dialog.invalidJsonMessage(e.message)
                             return@Button
                         }
                     } else if (mode == McpEditMode.STDIO) {
                         val cleanCmd = command.trim()
                         if (cleanCmd.isBlank()) {
-                            validationError = "Command is required"
+                            validationError = L.settings.dialog.commandIsRequired
                             return@Button
                         }
                         // Parse arguments, supporting quoted strings
@@ -3963,7 +4111,7 @@ private fun AddEditMcpServerDialog(
                     } else {
                         val cleanUrl = serverUrl.trim()
                         if (cleanUrl.isBlank()) {
-                            validationError = "Server URL is required"
+                            validationError = L.settings.dialog.serverUrlIsRequired
                             return@Button
                         }
 
@@ -3994,12 +4142,12 @@ private fun AddEditMcpServerDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta)
             ) {
-                Text("Save", fontWeight = FontWeight.Bold)
+                Text(L.common.save, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(L.common.cancel)
             }
         }
     )
@@ -4048,6 +4196,13 @@ private fun TerminalSubScreen(
     var cursorStyleState by remember { mutableStateOf(terminalCursorStyle) }
     var bufferSizeState by remember { mutableIntStateOf(terminalBufferSize) }
     var themeState by remember { mutableStateOf(terminalTheme) }
+    val terminalPrefs = remember(context) { ai.antigem.data.preferences.AuthPreferences(context) }
+    val sessionPillEnabled by terminalPrefs.terminalSessionPillEnabled
+        .collectAsState(initial = terminalPrefs.getTerminalSessionPillEnabledSync())
+    val drawerSwipeArea by terminalPrefs.terminalDrawerSwipeArea
+        .collectAsState(initial = terminalPrefs.getTerminalDrawerSwipeAreaSync())
+    val charBasedInput by terminalPrefs.terminalCharBasedInput
+        .collectAsState(initial = terminalPrefs.getTerminalCharBasedInputSync())
 
 
     Column(
@@ -4066,7 +4221,7 @@ private fun TerminalSubScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().then(if (!remoteMode) Modifier.toggleRowSemantics(useSshTerminal, { onToggleUseSshTerminal(it) }) else Modifier),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -4077,30 +4232,16 @@ private fun TerminalSubScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(text = if (remoteMode) "Terminal on the remote server" else "Use Terminal via SSH", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = if (useSshTerminal) QuotaGreen.copy(alpha = 0.15f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-                            ) {
-                                Text(
-                                    text = if (useSshTerminal || remoteMode) "SSH Mode" else "Local Mode",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (useSshTerminal) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                )
-                            }
-                        }
+                        Text(text = if (remoteMode) L.settings.dialog.terminalOnTheRemoteServer else L.settings.dialog.useTerminalViaSsh, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
                         Text(
-                            text = if (remoteMode) "Runs on your remote server over SSH" else if (useSshTerminal) "Direct SSH to Termux sshd without local rootfs" else "Built-in chroot rootfs environment",
+                            text = if (remoteMode) L.settings.dialog.runsOnYourRemoteServerOver else if (useSshTerminal) L.settings.dialog.directSshToTermuxSshdWithout else L.settings.dialog.builtInChrootRootfsEnvironment,
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                         )
                     }
                     if (!remoteMode) Switch(
                         checked = useSshTerminal,
+                        modifier = Modifier.mergedIntoRow(),
                         onCheckedChange = { onToggleUseSshTerminal(it) },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
@@ -4112,8 +4253,7 @@ private fun TerminalSubScreen(
                 if (remoteMode) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Remote server mode is on: the terminal and shell runs use the SSH login from Settings > Servers" +
-                            (if (sshHost.isNotBlank()) " ($sshUser@$sshHost:$sshPort)" else "") + ". Nothing to set here.",
+                        text = L.settings.dialog.remoteServerModeIsOnThe((if (sshHost.isNotBlank()) " ($sshUser@$sshHost:$sshPort)" else "")),
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
@@ -4132,7 +4272,7 @@ private fun TerminalSubScreen(
                                 sshTestStatus = null
                                 sshSaveFeedback = null
                             },
-                            label = { Text("SSH Host") },
+                            label = { Text(L.settings.dialog.sshHost) },
                             modifier = Modifier.weight(2f),
                             singleLine = true,
                             shape = RoundedCornerShape(8.dp)
@@ -4144,7 +4284,7 @@ private fun TerminalSubScreen(
                                 sshTestStatus = null
                                 sshSaveFeedback = null
                             },
-                            label = { Text("Port") },
+                            label = { Text(L.common.port) },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
                             shape = RoundedCornerShape(8.dp)
@@ -4161,7 +4301,7 @@ private fun TerminalSubScreen(
                                 sshTestStatus = null
                                 sshSaveFeedback = null
                             },
-                            label = { Text("User") },
+                            label = { Text(L.common.user) },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
                             shape = RoundedCornerShape(8.dp)
@@ -4173,7 +4313,7 @@ private fun TerminalSubScreen(
                                 sshTestStatus = null
                                 sshSaveFeedback = null
                             },
-                            label = { Text("Password") },
+                            label = { Text(L.settings.dialog.password) },
                             modifier = Modifier.weight(1f),
                             singleLine = true,
                             shape = RoundedCornerShape(8.dp)
@@ -4195,7 +4335,7 @@ private fun TerminalSubScreen(
                     OutlinedButton(
                         onClick = {
                             isTestingSsh = true
-                            sshTestStatus = "Testing SSH connection to $hostState..."
+                            sshTestStatus = L.settings.dialog.testingSshConnectionToHoststate(hostState)
                             coroutineScope.launch {
                                 val res = ai.antigem.data.ssh.SshSessionManager.testConnection(
                                     host = hostState.trim(),
@@ -4204,7 +4344,7 @@ private fun TerminalSubScreen(
                                     pass = passState
                                 )
                                 isTestingSsh = false
-                                sshTestStatus = if (res.isSuccess) "✓ SSH connection successful!" else "✗ Failed: ${res.exceptionOrNull()?.localizedMessage ?: "Connection refused"}"
+                                sshTestStatus = if (res.isSuccess) L.settings.dialog.sshConnectionSuccessful else "✗ Failed: ${res.exceptionOrNull()?.localizedMessage ?: "Connection refused"}"
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -4215,7 +4355,7 @@ private fun TerminalSubScreen(
                             CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(8.dp))
                         }
-                        Text("Test SSH Connection", fontSize = 12.sp)
+                        Text(L.settings.dialog.testSshConnection, fontSize = 12.sp)
                     }
 
                     if (sshSaveFeedback != null) {
@@ -4241,7 +4381,7 @@ private fun TerminalSubScreen(
                         onClick = {
                             val p = portState.toIntOrNull() ?: sshPort
                             onSaveSshSettings(hostState.trim(), p, userState.trim(), passState)
-                            sshSaveFeedback = "✓ SSH settings saved successfully!"
+                            sshSaveFeedback = L.settings.dialog.sshSettingsSavedSuccessfully
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(8.dp),
@@ -4249,23 +4389,23 @@ private fun TerminalSubScreen(
                     ) {
                         Icon(imageVector = Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Save SSH Settings", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(L.settings.dialog.saveSshSettings, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 } else if (!remoteMode) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Terminal tabs open a shell where the agents run on this phone: AntiGem's built-in environment or the Ubuntu chroot, chosen (and installed or deleted) in Where agents run.",
+                        text = L.settings.dialog.terminalTabsOpenAShellWhere,
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
-                    TextButton(onClick = onOpenRuntime) { Text("Where agents run", color = ClaudeTerracotta) }
+                    TextButton(onClick = onOpenRuntime) { Text(L.settings.dialog.whereAgentsRun, color = ClaudeTerracotta) }
                 }
             }
         }
 
         // Terminal Appearance Customization Card
         Text(
-            text = "Terminal Customization",
+            text = L.settings.dialog.terminalCustomization,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
@@ -4284,7 +4424,7 @@ private fun TerminalSubScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Font Size", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(L.settings.dialog.fontSize, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     Text("${fontSizeState}pt", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ClaudeTerracotta)
                 }
                 Slider(
@@ -4299,9 +4439,9 @@ private fun TerminalSubScreen(
                 )
 
                 // Cursor Style
-                Text("Cursor Style", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text(L.settings.dialog.cursorStyle, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val cursorOptions = listOf("BLOCK" to "Block █", "UNDERLINE" to "Underline  ", "BAR" to "Bar |")
+                    val cursorOptions = listOf("BLOCK" to "Block █", "UNDERLINE" to L.settings.dialog.underline, "BAR" to "Bar |")
                     cursorOptions.forEach { (style, label) ->
                         val isSel = cursorStyleState == style
                         Surface(
@@ -4324,7 +4464,7 @@ private fun TerminalSubScreen(
                 }
 
                 // Buffer Size
-                Text("Scrollback Buffer", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text(L.settings.dialog.scrollbackBuffer, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -4337,7 +4477,7 @@ private fun TerminalSubScreen(
                         10000 to "10k",
                         20000 to "20k",
                         50000 to "50k",
-                        100000 to "Unlimited"
+                        100000 to L.settings.dialog.unlimited
                     )
                     buffers.forEach { (buf, label) ->
                         val isSel = bufferSizeState == buf || (buf == 100000 && bufferSizeState >= 100000)
@@ -4358,6 +4498,114 @@ private fun TerminalSubScreen(
                         }
                     }
                 }
+
+                // Floating session pill on/off
+                Row(
+                    modifier = Modifier.fillMaxWidth().toggleRowSemantics(sessionPillEnabled, { enabled -> coroutineScope.launch { terminalPrefs.saveTerminalSessionPillEnabled(enabled) } }),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(L.settings.dialog.floatingSessionPill, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = L.settings.dialog.theSessionNameAtTheTop,
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                        )
+                    }
+                    Switch(
+                        checked = sessionPillEnabled,
+                        modifier = Modifier.mergedIntoRow(),
+                        onCheckedChange = { enabled -> coroutineScope.launch { terminalPrefs.saveTerminalSessionPillEnabled(enabled) } },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = ClaudeTerracotta
+                        )
+                    )
+                }
+
+                // Where on the left edge the drawer swipe beats gesture navigation's Back
+                Column {
+                    Text(L.settings.dialog.drawerSwipeArea, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = L.settings.dialog.withGestureNavigationASwipeFrom,
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("TOP" to L.settings.dialog.top, "MIDDLE" to L.settings.dialog.middle, "BOTTOM" to L.settings.dialog.bottom).forEach { (area, label) ->
+                            val isSel = drawerSwipeArea.equals(area, ignoreCase = true)
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { coroutineScope.launch { terminalPrefs.saveTerminalDrawerSwipeArea(area) } },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSel) ClaudeTerracotta else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, if (isSel) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                            ) {
+                                Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                    Text(text = label, fontSize = 11.5.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium, color = if (isSel) Color.White else MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // The keys above the keyboard and the CTRL session shortcuts, like Termux's extra-keys / shortcut.*
+                var showExtraKeysEditor by remember { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showExtraKeysEditor = true }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(L.settings.extraKeys.extraKeysAndShortcuts, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = L.settings.extraKeys.theKeysAboveTheKeyboardAnd,
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                        )
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                }
+                if (showExtraKeysEditor) ExtraKeysEditorDialog(onDismiss = { showExtraKeysEditor = false })
+
+                // Keyboard input mode: text mode (keyboard toolbar + clipboard) or key presses only (TYPE_NULL)
+                Row(
+                    modifier = Modifier.fillMaxWidth().toggleRowSemantics(charBasedInput, { enabled -> coroutineScope.launch { terminalPrefs.saveTerminalCharBasedInput(enabled) } }),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(L.settings.dialog.characterBasedInput, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = L.settings.dialog.forKeyboardsThatMisbehaveInThe,
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                        )
+                    }
+                    Switch(
+                        checked = charBasedInput,
+                        modifier = Modifier.mergedIntoRow(),
+                        onCheckedChange = { enabled -> coroutineScope.launch { terminalPrefs.saveTerminalCharBasedInput(enabled) } },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = ClaudeTerracotta
+                        )
+                    )
+                }
             }
         }
 
@@ -4370,7 +4618,7 @@ private fun TerminalSubScreen(
         ) {
             Icon(imageVector = Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Launch Terminal Now", fontWeight = FontWeight.Bold)
+            Text(L.settings.dialog.launchTerminalNow, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -4407,7 +4655,7 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
             },
             title = {
                 Text(
-                    text = "Delete All & Factory Reset?",
+                    text = L.settings.dialog.deleteAllFactoryReset,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -4415,7 +4663,7 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
             },
             text = {
                 Text(
-                    text = "Warning: This will perform an Android OS-level data wipe. All installed packages, rootfs, dotfiles, app settings, and history will be completely cleared.\n\nThe app will close and start completely fresh on next launch. Are you sure you want to proceed?",
+                    text = L.settings.dialog.warningThisWillPerformAnAndroid,
                     fontSize = 13.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -4430,7 +4678,7 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
                     colors = ButtonDefaults.buttonColors(containerColor = Color.Red),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text("Yes, Continue", fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(L.settings.dialog.yesContinue, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             },
             dismissButton = {
@@ -4438,7 +4686,7 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
                     onClick = { showResetWarningDialog = false },
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text("Cancel")
+                    Text(L.common.cancel)
                 }
             },
             shape = RoundedCornerShape(16.dp),
@@ -4447,7 +4695,7 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
     }
 
     if (showResetPasswordDialog) {
-        val isMatch = resetPasswordInput.trim() == "iknowwhatiamdoing"
+        val isMatch = resetPasswordInput.trim() == "iknowwhatiamdoing"  // i18n: keep (compared with what the user types)
         AlertDialog(
             onDismissRequest = { showResetPasswordDialog = false },
             icon = {
@@ -4460,7 +4708,7 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
             },
             title = {
                 Text(
-                    text = "Confirm Full App Wipe",
+                    text = L.settings.dialog.confirmFullAppWipe,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -4469,7 +4717,7 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "To confirm and permanently wipe all app data and local rootfs, type the confirmation phrase exactly as shown below:",
+                        text = L.settings.dialog.toConfirmAndPermanentlyWipeAll,
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -4478,7 +4726,7 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Text(
-                            text = "iknowwhatiamdoing",
+                            text = "iknowwhatiamdoing", // typed back and compared: never translated  // i18n: keep (compared with what the user types)
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
                             color = ClaudeTerracotta,
@@ -4512,7 +4760,7 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
                     ),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text("Delete All Data", fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(L.settings.dialog.deleteAllData, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             },
             dismissButton = {
@@ -4520,7 +4768,7 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
                     onClick = { showResetPasswordDialog = false },
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text("Cancel")
+                    Text(L.common.cancel)
                 }
             },
             shape = RoundedCornerShape(16.dp),
@@ -4572,14 +4820,14 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
                     }
 
                     Text(
-                        text = "Factory Reset in Progress",
+                        text = L.settings.dialog.factoryResetInProgress,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
 
                     Text(
-                        text = "AntiGem is wiping all local app data, rootfs, and settings.\n\nThe app will automatically close in $countdownSeconds seconds. Simply re-open AntiGem to start fresh.",
+                        text = L.settings.dialog.antigemIsWipingAllLocalApp(countdownSeconds),
                         fontSize = 13.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -4678,7 +4926,7 @@ private fun BackupsSubScreen(
         } else {
             val permission = ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE)
             if (permission != PackageManager.PERMISSION_GRANTED) {
-                Toast.makeText(context, "Storage permission needed to save to /sdcard/Download", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, L.settings.dialog.storagePermissionNeededToSaveTo, Toast.LENGTH_SHORT).show()
             }
             onGranted()
         }
@@ -4712,14 +4960,14 @@ private fun BackupsSubScreen(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Server is running",
+                            text = L.settings.dialog.serverIsRunning,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Stop it before backing up or restoring, so no database is written to while it's being archived.",
+                            text = L.settings.dialog.stopItBeforeBackingUpOr,
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                             lineHeight = 17.sp
@@ -4735,30 +4983,30 @@ private fun BackupsSubScreen(
                         ) {
                             Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Stop server", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(L.settings.dialog.stopServer, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
             }
         }
 
-        BackupSectionLabel("Backup")
+        BackupSectionLabel(L.settings.dialog.backup)
 
         BackupActionCard(
             icon = Icons.Outlined.Inventory2,
-            title = "Linux environment",
-            subtitle = "Installed packages, binaries and your home folder",
-            description = "A full, portable copy of the Linux system (/usr) and \$HOME. Sockets and caches are left out; SSH keys and sign-ins only if you choose. The file appears only once the backup is complete and checked.",
+            title = L.settings.dialog.linuxEnvironment,
+            subtitle = L.settings.dialog.installedPackagesBinariesAndYourHome,
+            description = L.settings.dialog.aFullPortableCopyOfThe,
             savesTo = "Download/Antigem/backups/bootrapz_<time>.zip",
             cardBg = cardBg,
             cardBorder = cardBorder
         ) {
             BackupPrimaryButton(
-                text = "Back up environment",
+                text = L.settings.dialog.backUpEnvironment,
                 icon = Icons.Outlined.Archive,
                 onClick = {
                     if (isAnyServerRunning) {
-                        showServerRunningAlert = "Backup Rootfs"
+                        showServerRunningAlert = L.settings.dialog.backupRootfs
                     } else {
                         envBackupIncludeSecrets = false
                         showEnvBackupDialog = true
@@ -4769,20 +5017,20 @@ private fun BackupsSubScreen(
 
         BackupActionCard(
             icon = Icons.Outlined.Chat,
-            title = "Chats & credentials",
-            subtitle = "Conversations, transcripts, skills and login",
-            description = "Archives your ~/.gemini folder: chat history databases, transcripts, summaries, custom skills and the auth token. Can be password-protected.",
+            title = L.settings.dialog.chatsCredentials,
+            subtitle = L.settings.dialog.conversationsTranscriptsSkillsAndLogin,
+            description = L.settings.dialog.archivesYourGeminiFolderChatHistory,
             savesTo = "Download/Antigem/backups/agy_chats_backup_<time>.zip",
-            note = "Includes your login token. Don't share this file: anyone who has it can sign in as you.",
+            note = L.settings.dialog.includesYourLoginTokenDontShare,
             cardBg = cardBg,
             cardBorder = cardBorder
         ) {
             BackupPrimaryButton(
-                text = "Back up chats",
+                text = L.settings.dialog.backUpChats,
                 icon = Icons.Outlined.CloudUpload,
                 onClick = {
                     if (isAnyServerRunning) {
-                        showServerRunningAlert = "Backup Chats"
+                        showServerRunningAlert = L.settings.dialog.backupChats
                     } else {
                         showBackupChatsPasswordDialog = true
                     }
@@ -4791,22 +5039,22 @@ private fun BackupsSubScreen(
         }
 
         Spacer(modifier = Modifier.height(4.dp))
-        BackupSectionLabel("Restore")
+        BackupSectionLabel(L.settings.dialog.restore)
 
         BackupActionCard(
             icon = Icons.Outlined.SettingsBackupRestore,
-            title = "Chats & credentials",
-            subtitle = "From a chats backup zip",
-            description = "Restores chats, the conversation index and your login. Your current ~/.gemini is kept as ~/.gemini.bak first, so nothing is lost.",
+            title = L.settings.dialog.chatsCredentials,
+            subtitle = L.settings.dialog.fromAChatsBackupZip,
+            description = L.settings.dialog.restoresChatsTheConversationIndexAnd,
             cardBg = cardBg,
             cardBorder = cardBorder
         ) {
             BackupSecondaryButton(
-                text = "Restore chats",
+                text = L.settings.dialog.restoreChats,
                 icon = Icons.Outlined.SettingsBackupRestore,
                 onClick = {
                     if (isAnyServerRunning) {
-                        showServerRunningAlert = "Restore Chats"
+                        showServerRunningAlert = L.settings.dialog.restoreChats2
                     } else {
                         showRestoreChatsDialog = true
                     }
@@ -4815,18 +5063,18 @@ private fun BackupsSubScreen(
         }
 
         Spacer(modifier = Modifier.height(4.dp))
-        BackupSectionLabel("Projects")
+        BackupSectionLabel(L.common.projects)
 
         BackupActionCard(
             icon = Icons.Outlined.Workspaces,
             title = "IDE & AGY projects",
-            subtitle = "Back up or restore selected projects",
-            description = "Pick projects from the IDE and chat workspaces. Choose a clean git-aware archive (skips node_modules and build output) or a full copy. Restores map back to the right folders, with a safety backup.",
+            subtitle = L.settings.dialog.backUpOrRestoreSelectedProjects,
+            description = L.settings.dialog.pickProjectsFromTheIdeAnd,
             cardBg = cardBg,
             cardBorder = cardBorder
         ) {
             BackupSecondaryButton(
-                text = "Manage projects",
+                text = L.settings.dialog.manageProjects,
                 icon = Icons.Outlined.FolderZip,
                 onClick = { showProjectsBackupRestoreDialog = true }
             )
@@ -4838,10 +5086,10 @@ private fun BackupsSubScreen(
         AlertDialog(
             onDismissRequest = { showServerRunningAlert = null },
             icon = { Icon(Icons.Outlined.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-            title = { Text("Stop the server first", fontWeight = FontWeight.SemiBold) },
+            title = { Text(L.settings.dialog.stopTheServerFirst, fontWeight = FontWeight.SemiBold) },
             text = {
                 Text(
-                    "The AGY IDE Bridge and Hub server must be offline before running '$actionName'. Would you like to stop the server now?",
+                    L.settings.dialog.theAgyIdeBridgeAndHub(actionName),
                     fontSize = 13.sp
                 )
             },
@@ -4850,17 +5098,17 @@ private fun BackupsSubScreen(
                     onClick = {
                         onStopServer()
                         showServerRunningAlert = null
-                        Toast.makeText(context, "Stopping server... Please re-run $actionName once stopped.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, L.settings.dialog.stoppingServerPleaseReRunActionname(actionName), Toast.LENGTH_SHORT).show()
                     },
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta, contentColor = Color.White)
                 ) {
-                    Text("Stop server", fontWeight = FontWeight.SemiBold)
+                    Text(L.settings.dialog.stopServer, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showServerRunningAlert = null }) {
-                    Text("Cancel")
+                    Text(L.common.cancel)
                 }
             }
         )
@@ -4871,26 +5119,26 @@ private fun BackupsSubScreen(
         AlertDialog(
             onDismissRequest = { showBackupChatsPasswordDialog = false },
             icon = { Icon(Icons.Outlined.CloudUpload, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-            title = { Text("Back up chats", fontWeight = FontWeight.SemiBold) },
+            title = { Text(L.settings.dialog.backUpChats, fontWeight = FontWeight.SemiBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Optionally enter a password to encrypt your backup zip archive. Leave empty for an unencrypted standard zip.",
+                        text = L.settings.dialog.optionallyEnterAPasswordToEncrypt,
                         fontSize = 12.5.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                     )
-                    BackupNote("Don't share this file: anyone who has it can sign in as you.")
+                    BackupNote(L.settings.dialog.dontShareThisFileAnyoneWho)
                     OutlinedTextField(
                         value = backupChatsPassword,
                         onValueChange = { backupChatsPassword = it },
-                        label = { Text("Encryption Password (Optional)") },
+                        label = { Text(L.settings.dialog.encryptionPasswordOptional) },
                         singleLine = true,
                         visualTransformation = if (showBackupPasswordText) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
                             IconButton(onClick = { showBackupPasswordText = !showBackupPasswordText }) {
                                 Icon(
                                     imageVector = if (showBackupPasswordText) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = null,
+                                    contentDescription = if (showBackupPasswordText) L.components.a11y.hidePassword else L.components.a11y.showPassword,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -4907,7 +5155,7 @@ private fun BackupsSubScreen(
                         backupChatsPassword = ""
                         requestStoragePermission {
                             activeScriptExecution = ScriptExecutionInfo(
-                                title = "AGY Chats & Credentials Backup",
+                                title = L.settings.dialog.agyChatsCredentialsBackup,
                                 scriptName = "backup_chats",
                                 args = if (pass.isNotEmpty()) listOf("", pass) else emptyList()
                             )
@@ -4916,7 +5164,7 @@ private fun BackupsSubScreen(
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta, contentColor = Color.White)
                 ) {
-                    Text("Start backup", fontWeight = FontWeight.SemiBold)
+                    Text(L.settings.dialog.startBackup, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -4924,7 +5172,7 @@ private fun BackupsSubScreen(
                     showBackupChatsPasswordDialog = false
                     backupChatsPassword = ""
                 }) {
-                    Text("Cancel")
+                    Text(L.common.cancel)
                 }
             }
         )
@@ -4934,11 +5182,11 @@ private fun BackupsSubScreen(
         AlertDialog(
             onDismissRequest = { showEnvBackupDialog = false },
             icon = { Icon(Icons.Outlined.Archive, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-            title = { Text("Back up environment", fontWeight = FontWeight.SemiBold) },
+            title = { Text(L.settings.dialog.backUpEnvironment, fontWeight = FontWeight.SemiBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Saves the Linux system and your home folder to Download/Antigem/backups. Restore it in the installer with \"From a ZIP file\".",
+                        text = L.settings.dialog.savesTheLinuxSystemAndYour,
                         fontSize = 12.5.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                     )
@@ -4947,14 +5195,15 @@ private fun BackupsSubScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .clickable { envBackupIncludeSecrets = !envBackupIncludeSecrets }
+                            .semantics { role = Role.Checkbox; toggleableState = ToggleableState(envBackupIncludeSecrets) }
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Checkbox(checked = envBackupIncludeSecrets, onCheckedChange = { envBackupIncludeSecrets = it })
+                        Checkbox(checked = envBackupIncludeSecrets, onCheckedChange = { envBackupIncludeSecrets = it }, modifier = Modifier.mergedIntoRow())
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Include SSH keys and sign-ins", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                            Text(L.settings.dialog.includeSshKeysAndSignIns, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                             Text(
-                                "SSH keys, agent and GitHub logins, shell history. Useful when moving to a new phone or app.",
+                                L.settings.dialog.sshKeysAgentAndGithubLogins,
                                 fontSize = 12.sp,
                                 lineHeight = 16.sp,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
@@ -4962,7 +5211,7 @@ private fun BackupsSubScreen(
                         }
                     }
                     if (envBackupIncludeSecrets) {
-                        BackupNote("Never share this backup with anyone: whoever has it can sign in to your accounts and servers. Delete it once you have restored it.")
+                        BackupNote(L.settings.dialog.neverShareThisBackupWithAnyone)
                     }
                 }
             },
@@ -4973,7 +5222,7 @@ private fun BackupsSubScreen(
                         showEnvBackupDialog = false
                         requestStoragePermission {
                             activeScriptExecution = ScriptExecutionInfo(
-                                title = "Rootfs System Packager",
+                                title = L.settings.dialog.rootfsSystemPackager,
                                 scriptName = "backup_bootstrap",
                                 args = if (includeSecrets) listOf("--include-secrets") else emptyList()
                             )
@@ -4982,11 +5231,11 @@ private fun BackupsSubScreen(
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta, contentColor = Color.White)
                 ) {
-                    Text("Start backup", fontWeight = FontWeight.SemiBold)
+                    Text(L.settings.dialog.startBackup, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showEnvBackupDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showEnvBackupDialog = false }) { Text(L.common.cancel) }
             }
         )
     }
@@ -4996,11 +5245,11 @@ private fun BackupsSubScreen(
         AlertDialog(
             onDismissRequest = { showRestoreChatsDialog = false },
             icon = { Icon(Icons.Outlined.SettingsBackupRestore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-            title = { Text("Restore chats", fontWeight = FontWeight.SemiBold) },
+            title = { Text(L.settings.dialog.restoreChats, fontWeight = FontWeight.SemiBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Select your backup zip archive to restore. Note: your existing ~/.gemini directory will be safely renamed to ~/.gemini.bak first.",
+                        text = L.settings.dialog.selectYourBackupZipArchiveTo,
                         fontSize = 12.5.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                     )
@@ -5008,12 +5257,12 @@ private fun BackupsSubScreen(
                     OutlinedTextField(
                         value = restoreFilePath,
                         onValueChange = { restoreFilePath = it },
-                        label = { Text("Backup Archive Path") },
+                        label = { Text(L.settings.dialog.backupArchivePath) },
                         placeholder = { Text("/sdcard/Download/agy_chats_backup_....zip") },
                         singleLine = true,
                         trailingIcon = {
                             IconButton(onClick = { filePickerLauncher.launch("*/*") }) {
-                                Icon(Icons.Outlined.FolderOpen, contentDescription = "Choose File", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Outlined.FolderOpen, contentDescription = L.settings.dialog.chooseFile, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -5022,14 +5271,14 @@ private fun BackupsSubScreen(
                     OutlinedTextField(
                         value = restorePassword,
                         onValueChange = { restorePassword = it },
-                        label = { Text("Archive Password (if encrypted)") },
+                        label = { Text(L.settings.dialog.archivePasswordIfEncrypted) },
                         singleLine = true,
                         visualTransformation = if (showRestorePasswordText) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
                             IconButton(onClick = { showRestorePasswordText = !showRestorePasswordText }) {
                                 Icon(
                                     imageVector = if (showRestorePasswordText) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = null,
+                                    contentDescription = if (showRestorePasswordText) L.components.a11y.hidePassword else L.components.a11y.showPassword,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -5047,7 +5296,7 @@ private fun BackupsSubScreen(
                         restoreFilePath = ""
                         restorePassword = ""
                         activeScriptExecution = ScriptExecutionInfo(
-                            title = "Restore AGY Chats & Credentials",
+                            title = L.settings.dialog.restoreAgyChatsCredentials,
                             scriptName = "restore_chats",
                             args = if (pass.isNotEmpty()) listOf(path, pass) else listOf(path)
                         )
@@ -5056,7 +5305,7 @@ private fun BackupsSubScreen(
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta, contentColor = Color.White)
                 ) {
-                    Text("Start restore", fontWeight = FontWeight.SemiBold)
+                    Text(L.settings.dialog.startRestore, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -5065,7 +5314,7 @@ private fun BackupsSubScreen(
                     restoreFilePath = ""
                     restorePassword = ""
                 }) {
-                    Text("Cancel")
+                    Text(L.common.cancel)
                 }
             }
         )
@@ -5259,7 +5508,7 @@ data class ProjectBackupManifestItem(
     val backupSubpath: String
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ProjectsBackupRestoreDialog(
     onDismiss: () -> Unit,
@@ -5395,7 +5644,7 @@ private fun ProjectsBackupRestoreDialog(
                     val file = File(path)
                     if (!file.exists()) {
                         withContext(Dispatchers.Main) {
-                            archiveError = "Archive file not found at: $path"
+                            archiveError = L.settings.dialog.archiveFileNotFoundAtPath(path)
                             manifestProjects = emptyList()
                             isInspectingArchive = false
                         }
@@ -5440,7 +5689,7 @@ private fun ProjectsBackupRestoreDialog(
                     }
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) {
-                        archiveError = "Error reading archive: ${e.message}"
+                        archiveError = L.settings.dialog.errorReadingArchiveMessage(e.message)
                         manifestProjects = emptyList()
                         isInspectingArchive = false
                     }
@@ -5515,20 +5764,20 @@ private fun ProjectsBackupRestoreDialog(
                         }
                         Column {
                             Text(
-                                text = "Projects Backup & Restore",
+                                text = L.settings.dialog.projectsBackupRestore,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Backup IDE & AGY workspaces or restore from zip",
+                                text = L.settings.dialog.backupIdeAgyWorkspacesOrRestore,
                                 fontSize = 11.5.sp,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                             )
                         }
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Default.Close, contentDescription = L.common.close, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
@@ -5546,13 +5795,13 @@ private fun ProjectsBackupRestoreDialog(
                     Tab(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        text = { Text("Backup Projects", fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal) },
+                        text = { Text(L.settings.dialog.backupProjects, fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal) },
                         icon = { Icon(Icons.Outlined.Archive, contentDescription = null, modifier = Modifier.size(16.dp)) }
                     )
                     Tab(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        text = { Text("Restore Projects", fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal) },
+                        text = { Text(L.settings.dialog.restoreProjects, fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal) },
                         icon = { Icon(Icons.Outlined.SettingsBackupRestore, contentDescription = null, modifier = Modifier.size(16.dp)) }
                     )
                 }
@@ -5578,7 +5827,7 @@ private fun ProjectsBackupRestoreDialog(
                         ) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    text = "Backup Format & Packaging Mode:",
+                                    text = L.settings.dialog.backupFormatPackagingMode,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -5594,7 +5843,7 @@ private fun ProjectsBackupRestoreDialog(
                                         border = BorderStroke(1.dp, if (backupMode == "git") ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clickable { backupMode = "git" }
+                                            .selectable(selected = backupMode == "git", role = Role.RadioButton) { backupMode = "git" }
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(8.dp),
@@ -5608,8 +5857,8 @@ private fun ProjectsBackupRestoreDialog(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Column {
-                                                Text("Git-Aware (Clean)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (backupMode == "git") ClaudeTerracotta else MaterialTheme.colorScheme.onSurface)
-                                                Text("Excludes node_modules & build caches", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(L.settings.dialog.gitAwareClean, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (backupMode == "git") ClaudeTerracotta else MaterialTheme.colorScheme.onSurface)
+                                                Text(L.settings.dialog.excludesNodeModulesBuildCaches, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                         }
                                     }
@@ -5621,7 +5870,7 @@ private fun ProjectsBackupRestoreDialog(
                                         border = BorderStroke(1.dp, if (backupMode == "full") ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clickable { backupMode = "full" }
+                                            .selectable(selected = backupMode == "full", role = Role.RadioButton) { backupMode = "full" }
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(8.dp),
@@ -5635,8 +5884,8 @@ private fun ProjectsBackupRestoreDialog(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Column {
-                                                Text("Full Raw Archive", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (backupMode == "full") ClaudeTerracotta else MaterialTheme.colorScheme.onSurface)
-                                                Text("All files, symlinks & permissions as-is", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(L.settings.dialog.fullRawArchive, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (backupMode == "full") ClaudeTerracotta else MaterialTheme.colorScheme.onSurface)
+                                                Text(L.settings.dialog.allFilesSymlinksPermissionsAsIs, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                         }
                                     }
@@ -5651,7 +5900,7 @@ private fun ProjectsBackupRestoreDialog(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Select Projects ($selectedCount/${validProjects.size}):",
+                                text = L.settings.dialog.selectProjectsSelectedcount(selectedCount, validProjects.size),
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -5664,13 +5913,13 @@ private fun ProjectsBackupRestoreDialog(
                                     },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
-                                    Text("Select All", fontSize = 11.5.sp, color = ClaudeTerracotta)
+                                    Text(L.settings.dialog.selectAll, fontSize = 11.5.sp, color = ClaudeTerracotta)
                                 }
                                 TextButton(
                                     onClick = { selectedProjectPaths.clear() },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
-                                    Text("Deselect All", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(L.settings.dialog.deselectAll, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -5684,7 +5933,7 @@ private fun ProjectsBackupRestoreDialog(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "No open projects or workspaces detected in the IDE.",
+                                    text = L.settings.dialog.noOpenProjectsOrWorkspacesDetected,
                                     fontSize = 12.5.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -5763,6 +6012,7 @@ private fun ProjectsBackupRestoreDialog(
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .clickable { toggleNode() }
+                                                .semantics { role = Role.Checkbox; toggleableState = ToggleableState(isSelected) }
                                         ) {
                                             Row(
                                                 modifier = Modifier.padding(10.dp),
@@ -5773,12 +6023,13 @@ private fun ProjectsBackupRestoreDialog(
                                                     checked = isSelected,
                                                     onCheckedChange = { toggleNode() },
                                                     colors = CheckboxDefaults.colors(checkedColor = ClaudeTerracotta),
-                                                    modifier = Modifier.size(20.dp)
+                                                    modifier = Modifier.size(20.dp).mergedIntoRow()
                                                 )
                                                 Column(modifier = Modifier.weight(1f)) {
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    FlowRow(
+                                                        itemVerticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(2.dp)
                                                     ) {
                                                         Text(
                                                             text = proj.name,
@@ -5806,7 +6057,7 @@ private fun ProjectsBackupRestoreDialog(
                                                                 color = ai.antigem.theme.AppColors.success.copy(alpha = 0.15f)
                                                             ) {
                                                                 Text(
-                                                                    text = "Included with ${parentProj.name}",
+                                                                    text = L.settings.dialog.includedWithName(parentProj.name),
                                                                     fontSize = 9.5.sp,
                                                                     fontWeight = FontWeight.Medium,
                                                                     color = ai.antigem.theme.AppColors.success,
@@ -5819,7 +6070,7 @@ private fun ProjectsBackupRestoreDialog(
                                                                 color = ClaudeTerracotta.copy(alpha = 0.12f)
                                                             ) {
                                                                 Text(
-                                                                    text = "Inside ${parentProj.name}",
+                                                                    text = L.settings.dialog.insideName(parentProj.name),
                                                                     fontSize = 9.5.sp,
                                                                     fontWeight = FontWeight.Medium,
                                                                     color = ClaudeTerracotta,
@@ -5848,7 +6099,7 @@ private fun ProjectsBackupRestoreDialog(
                         Button(
                             onClick = {
                                 if (effectiveBackupPaths.isEmpty()) {
-                                    Toast.makeText(context, "Please select at least one project to backup", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, L.settings.dialog.pleaseSelectAtLeastOneProject, Toast.LENGTH_SHORT).show()
                                     return@Button
                                 }
                                 onRequestStoragePermission {
@@ -5857,7 +6108,7 @@ private fun ProjectsBackupRestoreDialog(
                                     onDismiss()
                                     onExecuteScript(
                                         ScriptExecutionInfo(
-                                            title = "Projects Backup Packager",
+                                            title = L.settings.dialog.projectsBackupPackager,
                                             scriptName = "backup_projects",
                                             args = listOf("", backupMode, "--paths-file", targetsFile.absolutePath)
                                         )
@@ -5872,8 +6123,8 @@ private fun ProjectsBackupRestoreDialog(
                             Icon(Icons.Outlined.Archive, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (effectiveBackupPaths.size == selectedCount) "Backup $selectedCount Selected Projects"
-                                       else "Backup $selectedCount Selected Projects (${effectiveBackupPaths.size} workspace roots)",
+                                text = if (effectiveBackupPaths.size == selectedCount) L.settings.dialog.backupSelectedcountSelectedProjects(selectedCount)
+                                       else L.settings.dialog.backupSelectedcountSelectedProjects2(selectedCount, effectiveBackupPaths.size),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
@@ -5891,7 +6142,7 @@ private fun ProjectsBackupRestoreDialog(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "Select a projects backup archive (.zip) to restore projects to their workspace locations.",
+                            text = L.settings.dialog.selectAProjectsBackupArchiveZip,
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                         )
@@ -5903,12 +6154,12 @@ private fun ProjectsBackupRestoreDialog(
                                 restoreZipPath = it
                                 inspectArchive(it.trim())
                             },
-                            label = { Text("Projects Archive File Path") },
+                            label = { Text(L.settings.dialog.projectsArchiveFilePath) },
                             placeholder = { Text("/sdcard/Download/Antigem/backups/projects_backup_....zip") },
                             singleLine = true,
                             trailingIcon = {
                                 IconButton(onClick = { filePickerLauncher.launch("*/*") }) {
-                                    Icon(Icons.Outlined.FolderOpen, contentDescription = "Choose File", tint = ClaudeTerracotta)
+                                    Icon(Icons.Outlined.FolderOpen, contentDescription = L.settings.dialog.chooseFile, tint = ClaudeTerracotta)
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -5922,7 +6173,7 @@ private fun ProjectsBackupRestoreDialog(
                                 modifier = Modifier.padding(vertical = 4.dp)
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ClaudeTerracotta)
-                                Text("Inspecting archive contents & manifest...", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(L.settings.dialog.inspectingArchiveContentsManifest, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
 
@@ -5950,7 +6201,7 @@ private fun ProjectsBackupRestoreDialog(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         manifestBackupMode?.let { mode ->
-                                            Text("Mode: $mode", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(L.settings.dialog.modeMode(mode), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
 
@@ -5965,7 +6216,7 @@ private fun ProjectsBackupRestoreDialog(
                                                 Text(item.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                 if (item.originalPath.isNotBlank()) {
                                                     Text(
-                                                        "Target: ${item.originalPath}",
+                                                        L.settings.dialog.targetOriginalpath(item.originalPath),
                                                         fontSize = 10.sp,
                                                         fontFamily = FontFamily.Monospace,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -5987,7 +6238,7 @@ private fun ProjectsBackupRestoreDialog(
                         ) {
                             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "If Target Project Folder Already Exists:",
+                                    text = L.settings.dialog.ifTargetProjectFolderAlreadyExists,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -5998,7 +6249,7 @@ private fun ProjectsBackupRestoreDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(6.dp))
-                                        .clickable { conflictStrategy = "bak" }
+                                        .selectable(selected = conflictStrategy == "bak", role = Role.RadioButton) { conflictStrategy = "bak" }
                                         .padding(4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -6010,8 +6261,8 @@ private fun ProjectsBackupRestoreDialog(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Column {
-                                        Text("Move existing to .bak.<timestamp> (Safe & Recommended)", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("Preserves existing code in a backup folder before extracting", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(L.settings.dialog.moveExistingToBakTimestampSafe, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(L.settings.dialog.preservesExistingCodeInABackup, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
 
@@ -6020,7 +6271,7 @@ private fun ProjectsBackupRestoreDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(6.dp))
-                                        .clickable { conflictStrategy = "overwrite" }
+                                        .selectable(selected = conflictStrategy == "overwrite", role = Role.RadioButton) { conflictStrategy = "overwrite" }
                                         .padding(4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -6032,8 +6283,8 @@ private fun ProjectsBackupRestoreDialog(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Column {
-                                        Text("Overwrite files in-place", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("Overwrites matching files directly inside target directory", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(L.settings.dialog.overwriteFilesInPlace, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(L.settings.dialog.overwritesMatchingFilesDirectlyInside, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -6041,6 +6292,7 @@ private fun ProjectsBackupRestoreDialog(
 
                         // Optional: Custom Root Target Directory
                         Row(
+                            modifier = Modifier.toggleRowSemantics(useCustomRestoreDir, { useCustomRestoreDir = it }, role = Role.Checkbox),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -6048,16 +6300,16 @@ private fun ProjectsBackupRestoreDialog(
                                 checked = useCustomRestoreDir,
                                 onCheckedChange = { useCustomRestoreDir = it },
                                 colors = CheckboxDefaults.colors(checkedColor = ClaudeTerracotta),
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(20.dp).mergedIntoRow()
                             )
-                            Text("Restore to custom parent directory", fontSize = 12.sp)
+                            Text(L.settings.dialog.restoreToCustomParentDirectory, fontSize = 12.sp)
                         }
 
                         if (useCustomRestoreDir) {
                             OutlinedTextField(
                                 value = customRestoreDir,
                                 onValueChange = { customRestoreDir = it },
-                                label = { Text("Custom Restore Directory") },
+                                label = { Text(L.settings.dialog.customRestoreDirectory) },
                                 placeholder = { Text("/data/data/${BuildConfig.APPLICATION_ID}/files/home/restored_projects") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
@@ -6071,13 +6323,13 @@ private fun ProjectsBackupRestoreDialog(
                             onClick = {
                                 val zipPath = restoreZipPath.trim()
                                 if (zipPath.isBlank()) {
-                                    Toast.makeText(context, "Please enter or pick a backup zip file", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, L.settings.dialog.pleaseEnterOrPickABackup, Toast.LENGTH_SHORT).show()
                                     return@Button
                                 }
                                 onDismiss()
                                 onExecuteScript(
                                     ScriptExecutionInfo(
-                                        title = "Projects Archive Restorer",
+                                        title = L.settings.dialog.projectsArchiveRestorer,
                                         scriptName = "restore_projects",
                                         args = listOf(zipPath, conflictStrategy, if (useCustomRestoreDir) customRestoreDir.trim() else "")
                                     )
@@ -6094,7 +6346,7 @@ private fun ProjectsBackupRestoreDialog(
                         ) {
                             Icon(Icons.Outlined.SettingsBackupRestore, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Start Restore (restore_projects)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(L.settings.dialog.startRestoreRestoreProjects, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
                 }
@@ -6216,7 +6468,7 @@ private fun ScriptExecutionDialog(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (isRunning) "Executing in rootfs environment..." else if (exitCode == 0) "Completed in ${(durationMs / 1000.0)}s (Exit: 0)" else "Finished with error (Exit: $exitCode)",
+                                text = if (isRunning) L.settings.dialog.executingInRootfsEnvironment else if (exitCode == 0) L.settings.dialog.completedInValueSExit0((durationMs / 1000.0)) else L.settings.dialog.finishedWithErrorExitExitcode(exitCode),
                                 fontSize = 11.5.sp,
                                 color = if (isRunning) GeminiBlue else if (exitCode == 0) QuotaGreen else Color.Red
                             )
@@ -6225,7 +6477,7 @@ private fun ScriptExecutionDialog(
 
                     if (!isRunning) {
                         IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Close", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Close, contentDescription = L.common.close, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -6280,14 +6532,14 @@ private fun ScriptExecutionDialog(
                                 executionJob?.cancel()
                                 isRunning = false
                                 exitCode = 130
-                                logs.add("🛑 Execution cancelled by user.")
+                                logs.add(L.settings.dialog.executionCancelledByUser)
                             },
                             shape = RoundedCornerShape(8.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = ai.antigem.theme.AppColors.danger)
                         ) {
                             Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Stop Execution", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(L.settings.dialog.stopExecution, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     } else {
                         Button(
@@ -6297,7 +6549,7 @@ private fun ScriptExecutionDialog(
                                 containerColor = if (exitCode == 0) QuotaGreen else MaterialTheme.colorScheme.primary
                             )
                         ) {
-                            Text("Done", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(L.common.done, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
                 }
@@ -6419,7 +6671,7 @@ private fun CommandExecutionDialog(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (isRunning) "Executing in terminal environment..." else if (exitCode == 0) "Completed successfully in ${(durationMs / 1000.0)}s" else "Finished with exit code $exitCode",
+                                text = if (isRunning) L.settings.dialog.executingInTerminalEnvironment else if (exitCode == 0) L.settings.dialog.completedSuccessfullyInValueS((durationMs / 1000.0)) else L.settings.dialog.finishedWithExitCodeExitcode(exitCode),
                                 fontSize = 11.5.sp,
                                 color = if (isRunning) GeminiBlue else if (exitCode == 0) QuotaGreen else Color.Red
                             )
@@ -6428,7 +6680,7 @@ private fun CommandExecutionDialog(
 
                     if (!isRunning) {
                         IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Close", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Close, contentDescription = L.common.close, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -6482,14 +6734,14 @@ private fun CommandExecutionDialog(
                                 executionJob?.cancel()
                                 isRunning = false
                                 exitCode = 130
-                                logs.add("🛑 Execution cancelled by user.")
+                                logs.add(L.settings.dialog.executionCancelledByUser)
                             },
                             shape = RoundedCornerShape(8.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = ai.antigem.theme.AppColors.danger)
                         ) {
                             Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Stop Execution", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(L.settings.dialog.stopExecution, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     } else {
                         Button(
@@ -6499,7 +6751,7 @@ private fun CommandExecutionDialog(
                                 containerColor = if (exitCode == 0) QuotaGreen else MaterialTheme.colorScheme.primary
                             )
                         ) {
-                            Text("Done", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(L.common.done, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
                 }
@@ -6569,13 +6821,13 @@ private fun DataProtectionSubScreen(
                 )
                 Column {
                     Text(
-                        text = "Data Loss Prevention",
+                        text = L.settings.dialog.dataLossPrevention,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Protect your local Linux environment, CLI tools, databases, and AI coding workspaces from accidental wipe or uninstall.",
+                        text = L.settings.dialog.protectYourLocalLinuxEnvironmentCli,
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                         lineHeight = 16.sp
@@ -6612,13 +6864,13 @@ private fun DataProtectionSubScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Accidental Uninstall Protection",
+                            text = L.settings.dialog.accidentalUninstallProtection,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = if (isAdminActive) "Status: Protected (Device Admin Active)" else "Status: Inactive (Optional)",
+                            text = if (isAdminActive) L.settings.dialog.statusProtectedDeviceAdminActive else L.settings.dialog.statusInactiveOptional,
                             fontSize = 12.sp,
                             color = if (isAdminActive) QuotaGreen else Color.Gray,
                             fontWeight = FontWeight.SemiBold
@@ -6628,7 +6880,7 @@ private fun DataProtectionSubScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Why enable this? AntiGem hosts a full local Linux environment with your Node/Python packages, Git repos, and active coding projects. An accidental drag-to-uninstall from the home screen wipes all of it permanently.\n\nActivating Android Device Administrator greys out the 'Uninstall' button at the OS level across phone launchers. You can safely disable this anytime if you wish to uninstall.",
+                    text = L.settings.dialog.whyEnableThisAntigemHostsA,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                     lineHeight = 16.sp
@@ -6644,7 +6896,7 @@ private fun DataProtectionSubScreen(
                     ) {
                         Icon(Icons.Outlined.LockOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Deactivate Uninstall Protection", fontSize = 13.sp)
+                        Text(L.settings.dialog.deactivateUninstallProtection, fontSize = 13.sp)
                     }
                 } else {
                     Button(
@@ -6657,7 +6909,7 @@ private fun DataProtectionSubScreen(
                                 try {
                                     context.startActivity(AntiGemDeviceAdminReceiver.createDeviceAdminSettingsIntent())
                                 } catch (e2: Exception) {
-                                    Toast.makeText(context, "Could not open Device Admin: ${e2.message}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, L.settings.dialog.couldNotOpenDeviceAdminMessage(e2.message), Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
@@ -6667,7 +6919,7 @@ private fun DataProtectionSubScreen(
                     ) {
                         Icon(Icons.Outlined.Security, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Activate Uninstall Protection", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(L.settings.dialog.activateUninstallProtection, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -6676,7 +6928,7 @@ private fun DataProtectionSubScreen(
                             try {
                                 context.startActivity(AntiGemDeviceAdminReceiver.createDeviceAdminSettingsIntent())
                             } catch (e: Exception) {
-                                Toast.makeText(context, "Could not open settings: ${e.message}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, L.settings.dialog.couldNotOpenSettingsMessage(e.message), Toast.LENGTH_SHORT).show()
                             }
                         },
                         shape = RoundedCornerShape(10.dp),
@@ -6684,7 +6936,7 @@ private fun DataProtectionSubScreen(
                     ) {
                         Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Open System Device Admin Apps List", fontSize = 12.5.sp)
+                        Text(L.settings.dialog.openSystemDeviceAdminAppsList, fontSize = 12.5.sp)
                     }
 
                     if (Build.VERSION.SDK_INT >= 33) {
@@ -6696,7 +6948,7 @@ private fun DataProtectionSubScreen(
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text(
-                                    text = "💡 Sideloaded App Tip (Android 13+): If your phone shows 'Restricted setting', open App Info > tap the 3 dots in the top right > select 'Allow restricted settings'.",
+                                    text = L.settings.dialog.sideloadedAppTipAndroid13If,
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                                     lineHeight = 15.sp
@@ -6714,7 +6966,7 @@ private fun DataProtectionSubScreen(
                                     },
                                     modifier = Modifier.align(Alignment.End)
                                 ) {
-                                    Text("Open App Info", fontSize = 11.5.sp)
+                                    Text(L.settings.dialog.openAppInfo, fontSize = 11.5.sp)
                                 }
                             }
                         }
@@ -6731,7 +6983,12 @@ private fun DataProtectionSubScreen(
             border = cardBorder
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
+                val onToggleShield: (Boolean) -> Unit = { enabled ->
+                    ManageSpaceActivity.setShieldEnabled(context, enabled)
+                    isShieldEnabled = ManageSpaceActivity.isShieldEnabled(context)
+                }
                 Row(
+                    modifier = Modifier.toggleRowSemantics(isShieldEnabled, onToggleShield),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -6751,29 +7008,27 @@ private fun DataProtectionSubScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "App Info Clear Data Shield",
+                            text = L.settings.dialog.appInfoClearDataShield,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = if (isShieldEnabled) "Enabled (Replaces Clear Data with Space Manager)" else "Disabled (Standard OS Clear Data)",
+                            text = L.settings.dialog.replacesClearDataWithTheSpace,
                             fontSize = 12.sp,
-                            color = if (isShieldEnabled) GeminiBlue else Color.Gray
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                         )
                     }
                     Switch(
                         checked = isShieldEnabled,
-                        onCheckedChange = { enabled ->
-                            ManageSpaceActivity.setShieldEnabled(context, enabled)
-                            isShieldEnabled = ManageSpaceActivity.isShieldEnabled(context)
-                        }
+                        modifier = Modifier.mergedIntoRow(),
+                        onCheckedChange = onToggleShield
                     )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "When enabled (default), tapping 'Clear Data' in Android's phone Settings > App Info opens AntiGem's Safe Space Manager instead of wiping everything instantly with one click. This prevents accidental wipes and allows safe cache-only cleanup.\n\nYou can toggle this off anytime if you prefer the standard raw Android 'Clear Data' button.",
+                    text = L.settings.dialog.whenEnabledDefaultTappingClearData,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                     lineHeight = 16.sp
@@ -6785,7 +7040,7 @@ private fun DataProtectionSubScreen(
                         try {
                             context.startActivity(Intent(context, ManageSpaceActivity::class.java))
                         } catch (e: Exception) {
-                            Toast.makeText(context, "Could not open Space Manager: ${e.message}", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, L.settings.dialog.couldNotOpenSpaceManagerMessage(e.message), Toast.LENGTH_SHORT).show()
                         }
                     },
                     shape = RoundedCornerShape(10.dp),
@@ -6793,7 +7048,7 @@ private fun DataProtectionSubScreen(
                 ) {
                     Icon(Icons.Outlined.Storage, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Open Space Manager Preview", fontSize = 13.sp)
+                    Text(L.settings.dialog.openSpaceManagerPreview, fontSize = 13.sp)
                 }
             }
         }
@@ -6803,10 +7058,10 @@ private fun DataProtectionSubScreen(
         AlertDialog(
             onDismissRequest = { showDeactivateAdminDialog = false },
             icon = { Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text("Disable Uninstall Protection?") },
+            title = { Text(L.settings.dialog.disableUninstallProtection) },
             text = {
                 Text(
-                    "This will remove AntiGem's Device Admin status. The app will become vulnerable to accidental home-screen uninstallation.",
+                    L.settings.dialog.thisWillRemoveAntigemsDeviceAdmin,
                     fontSize = 13.sp
                 )
             },
@@ -6823,12 +7078,12 @@ private fun DataProtectionSubScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Deactivate")
+                    Text(L.settings.dialog.deactivate)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeactivateAdminDialog = false }) {
-                    Text("Cancel")
+                    Text(L.common.cancel)
                 }
             }
         )
@@ -6881,14 +7136,14 @@ private fun CommandsSubScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Global Security & Policies",
+                        text = L.settings.dialog.globalSecurityPolicies,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Live daemon settings applied across all workspaces via Jetbox",
+                        text = L.settings.dialog.liveDaemonSettingsAppliedAcrossAll,
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -6906,7 +7161,7 @@ private fun CommandsSubScreen(
                     } else {
                         Icon(
                             imageVector = Icons.Default.Refresh,
-                            contentDescription = "Refresh",
+                            contentDescription = L.common.refresh,
                             tint = ClaudeTerracotta,
                             modifier = Modifier.size(20.dp)
                         )
@@ -6931,7 +7186,7 @@ private fun CommandsSubScreen(
                             color = ClaudeTerracotta
                         )
                         Text(
-                            text = "Connecting to AGY Hub & loading permissions...",
+                            text = L.settings.dialog.connectingToAgyHubLoadingPermissions,
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -6956,14 +7211,14 @@ private fun CommandsSubScreen(
                             modifier = Modifier.size(48.dp)
                         )
                         Text(
-                            text = "Unable to Load Permissions from AGY Hub",
+                            text = L.settings.dialog.unableToLoadPermissionsFromAgy,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                         Text(
-                            text = "Could not retrieve daemon permissions and security state:\n${globalSettingsError ?: "RPC connection failed"}\n\nMake sure AGY is running (e.g. agy --hub) and check your Server settings.",
+                            text = L.settings.dialog.couldNotRetrieveDaemonPermissionsAnd(globalSettingsError ?: L.settings.dialog.rpcConnectionFailed),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -6977,7 +7232,7 @@ private fun CommandsSubScreen(
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Retry Connection", fontWeight = FontWeight.Bold)
+                            Text(L.settings.dialog.retryConnection, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -7011,14 +7266,14 @@ private fun CommandsSubScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Global Security & Policies",
+                    text = L.settings.dialog.globalSecurityPolicies,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Live daemon settings applied across all workspaces via Jetbox",
+                    text = L.settings.dialog.liveDaemonSettingsAppliedAcrossAll,
                     fontSize = 11.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -7036,7 +7291,7 @@ private fun CommandsSubScreen(
                 } else {
                     Icon(
                         imageVector = Icons.Default.Refresh,
-                        contentDescription = "Refresh",
+                        contentDescription = L.common.refresh,
                         tint = ClaudeTerracotta,
                         modifier = Modifier.size(20.dp)
                     )
@@ -7049,14 +7304,14 @@ private fun CommandsSubScreen(
         // ==========================================
         Column {
             Text(
-                text = "Artifact Review Policy",
+                text = L.settings.dialog.artifactReviewPolicy,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "Controls whether the assistant asks you to review and approve documents it creates.",
+                text = L.settings.dialog.controlsWhetherTheAssistantAsksYou,
                 fontSize = 11.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -7091,7 +7346,7 @@ private fun CommandsSubScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "⚡ Auto (Turbo)",
+                            text = L.settings.dialog.autoTurbo,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isAutoReview) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface
@@ -7105,7 +7360,7 @@ private fun CommandsSubScreen(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Edits and creates documents immediately without asking.",
+                        text = L.settings.dialog.editsAndCreatesDocumentsImmediately,
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 15.sp
@@ -7135,7 +7390,7 @@ private fun CommandsSubScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "✋ Always Ask",
+                            text = L.settings.dialog.alwaysAsk,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isAlwaysReview) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface
@@ -7149,7 +7404,7 @@ private fun CommandsSubScreen(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Suspends and requests your approval before saving document edits.",
+                        text = L.settings.dialog.suspendsAndRequestsYourApprovalBefore,
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 15.sp
@@ -7165,14 +7420,14 @@ private fun CommandsSubScreen(
         // ==========================================
         Column {
             Text(
-                text = "Security Presets",
+                text = L.settings.dialog.securityPresets,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "Controls terminal command execution and file access outside working directory.",
+                text = L.settings.dialog.controlsTerminalCommandExecutionAndFile,
                 fontSize = 11.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -7181,24 +7436,24 @@ private fun CommandsSubScreen(
         val presets = listOf(
             Triple(
                 "DEFAULT",
-                "🛡️ Default Mode",
-                "Terminal commands require confirmation. Files outside workspace require confirmation."
-            ) to ("Recommended" to ai.antigem.theme.AppColors.accentTeal),
+                L.settings.dialog.defaultMode,
+                L.settings.dialog.terminalCommandsRequireConfirmationFiles
+            ) to (L.common.recommended to ai.antigem.theme.AppColors.accentTeal),
             Triple(
                 "FULL_MACHINE",
-                "💻 Full Machine Mode",
-                "Terminal commands require confirmation. Full read/write access to all files on device."
-            ) to ("Open Files" to ai.antigem.theme.AppColors.warning),
+                L.settings.dialog.fullMachineMode,
+                L.settings.dialog.terminalCommandsRequireConfirmationFull
+            ) to (L.settings.dialog.openFiles to ai.antigem.theme.AppColors.warning),
             Triple(
                 "TURBO",
-                "⚡ Turbo Mode",
-                "Full auto-run: terminal commands execute immediately and all files can be accessed."
-            ) to ("Full Auto" to QuotaGreen),
+                L.settings.dialog.turboMode,
+                L.settings.dialog.fullAutoRunTerminalCommandsExecute
+            ) to (L.settings.dialog.fullAuto to QuotaGreen),
             Triple(
                 "CUSTOM",
-                "⚙️ Custom Granular Mode",
-                "Configure terminal command execution and external filesystem permissions separately."
-            ) to ("Custom" to ai.antigem.theme.AppColors.accentAlt)
+                L.settings.dialog.customGranularMode,
+                L.settings.dialog.configureTerminalCommandExecutionAnd
+            ) to (L.settings.dialog.custom to ai.antigem.theme.AppColors.accentAlt)
         )
 
         presets.forEach { (presetInfo, badgeInfo) ->
@@ -7312,7 +7567,7 @@ private fun CommandsSubScreen(
 
                         // Granular: Terminal Execution
                         Text(
-                            text = "Terminal Command Execution:",
+                            text = L.settings.dialog.terminalCommandExecution,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -7328,13 +7583,13 @@ private fun CommandsSubScreen(
                             FilterChip(
                                 selected = isTermOff,
                                 onClick = { onSetGlobalCustomTerminalPolicy("CASCADE_COMMANDS_AUTO_EXECUTION_OFF") },
-                                label = { Text("✋ Ask Every Time", fontSize = 11.sp) },
+                                label = { Text(L.settings.dialog.askEveryTime, fontSize = 11.sp) },
                                 modifier = Modifier.weight(1f)
                             )
                             FilterChip(
                                 selected = isTermEager,
                                 onClick = { onSetGlobalCustomTerminalPolicy("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER") },
-                                label = { Text("⚡ Auto-Run (Eager)", fontSize = 11.sp) },
+                                label = { Text(L.settings.dialog.autoRunEager, fontSize = 11.sp) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -7343,7 +7598,7 @@ private fun CommandsSubScreen(
 
                         // Granular: Files Outside Workspace
                         Text(
-                            text = "Files Outside Workspace:",
+                            text = L.settings.dialog.filesOutsideWorkspace,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -7399,21 +7654,20 @@ private fun CommandsSubScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().toggleRowSemantics(activeSandbox, { onSetGlobalTerminalSandbox(it) }),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
-                            text = "Terminal Sandbox Isolation",
+                            text = L.settings.dialog.terminalSandboxIsolation,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = if (activeSandbox) "Enabled: Isolates commands in sandbox without host network access."
-                            else "Disabled (Recommended for Hub): Commands execute directly in your Termux / Linux environment.",
+                            text = L.settings.dialog.isolatesCommandsInASandboxWithout,
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = 15.sp
@@ -7421,6 +7675,7 @@ private fun CommandsSubScreen(
                     }
                     Switch(
                         checked = activeSandbox,
+                        modifier = Modifier.mergedIntoRow(),
                         onCheckedChange = { onSetGlobalTerminalSandbox(it) },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
@@ -7432,20 +7687,20 @@ private fun CommandsSubScreen(
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().toggleRowSemantics(requireApprovalForFileEdits, onSetRequireApprovalForFileEdits),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
-                            text = "Review File Edits & Writes",
+                            text = L.settings.dialog.reviewFileEditsWrites,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Prompt for confirmation before assistant applies file edits or writes code to disk.",
+                            text = L.settings.dialog.promptForConfirmationBeforeAssistant,
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = 15.sp
@@ -7453,6 +7708,7 @@ private fun CommandsSubScreen(
                     }
                     Switch(
                         checked = requireApprovalForFileEdits,
+                        modifier = Modifier.mergedIntoRow(),
                         onCheckedChange = onSetRequireApprovalForFileEdits,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
@@ -7493,14 +7749,14 @@ private fun CommandsSubScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Granular Permission Grants",
+                        text = L.settings.dialog.granularPermissionGrants,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Explicit Allow, Deny, and Ask rules for commands, MCP tools, and file paths (globalPermissionGrants).",
+                        text = L.settings.dialog.explicitAllowDenyAndAskRules,
                         fontSize = 11.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -7514,7 +7770,7 @@ private fun CommandsSubScreen(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add Rule", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(L.settings.dialog.addRule, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -7559,13 +7815,13 @@ private fun CommandsSubScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = if (allRules.isEmpty()) "No custom permission rules configured." else "No rules match the selected filter.",
+                        text = if (allRules.isEmpty()) L.settings.dialog.noCustomPermissionRulesConfigured else L.settings.dialog.noRulesMatchTheSelectedFilter,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Tools and file accesses will use your global presets above. Click \"Add Rule\" to whitelist, blacklist, or prompt for specific commands, MCP tools, or file paths.",
+                        text = L.settings.dialog.toolsAndFileAccessesWillUse,
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -7623,7 +7879,7 @@ private fun CommandsSubScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.DeleteOutline,
-                                        contentDescription = "Delete Rule",
+                                        contentDescription = L.settings.dialog.deleteRule,
                                         tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -7703,10 +7959,11 @@ private fun CommandsSubScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Project Overrides & Inheritance",
+                    text = L.settings.dialog.projectOverridesInheritance,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
                 )
                 if (projectsList.isNotEmpty()) {
                     Text(
@@ -7719,7 +7976,7 @@ private fun CommandsSubScreen(
             }
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "Projects can inherit the global policy above or maintain specific overrides.",
+                text = L.settings.dialog.projectsCanInheritTheGlobalPolicy,
                 fontSize = 11.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -7741,7 +7998,7 @@ private fun CommandsSubScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "No workspace projects registered yet on AGY Hub.",
+                    text = L.settings.dialog.noWorkspaceProjectsRegisteredYetOn,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(14.dp)
@@ -7786,7 +8043,7 @@ private fun CommandsSubScreen(
                                     color = if (project.isInheritingGlobal) QuotaGreen.copy(alpha = 0.15f) else ai.antigem.theme.AppColors.warning.copy(alpha = 0.15f)
                                 ) {
                                     Text(
-                                        text = if (project.isInheritingGlobal) "🌐 Inherits Global" else "⚠️ Custom Override",
+                                        text = if (project.isInheritingGlobal) L.settings.dialog.inheritsGlobal else L.settings.dialog.customOverride,
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (project.isInheritingGlobal) QuotaGreen else ai.antigem.theme.AppColors.warning,
@@ -7811,13 +8068,13 @@ private fun CommandsSubScreen(
                                         shape = RoundedCornerShape(8.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = QuotaGreen)
                                     ) {
-                                        Text("🌐 Set to Inherit Global Settings", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text(L.settings.dialog.setToInheritGlobalSettings, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                     Spacer(modifier = Modifier.height(8.dp))
                                 }
 
                                 Text(
-                                    text = "Set Project Override:",
+                                    text = L.settings.dialog.setProjectOverride,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -7876,14 +8133,14 @@ private fun CommandsSubScreen(
         // ==========================================
         Column {
             Text(
-                text = "Default Approval Scope",
+                text = L.settings.dialog.defaultApprovalScope,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "When you click approve on a tool prompt, how long should permission remain granted?",
+                text = L.settings.dialog.whenYouClickApproveOnA,
                 fontSize = 11.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -7894,9 +8151,9 @@ private fun CommandsSubScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val scopes = listOf(
-                Triple("PERMISSION_SCOPE_ONCE", "Run Once", "Single call"),
-                Triple("PERMISSION_SCOPE_CONVERSATION", "This Chat", "Current session"),
-                Triple("PERMISSION_SCOPE_WORKSPACE", "Workspace", "Always")
+                Triple("PERMISSION_SCOPE_ONCE", L.settings.dialog.runOnce, L.settings.dialog.singleCall),
+                Triple("PERMISSION_SCOPE_CONVERSATION", L.settings.dialog.thisChat, L.settings.dialog.currentSession),
+                Triple("PERMISSION_SCOPE_WORKSPACE", L.common.workspace, L.common.always)
             )
 
             scopes.forEach { (scopeKey, title, subtitle) ->
@@ -7952,7 +8209,7 @@ private fun CommandsSubScreen(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "Live synced with AGY Hub via Jetbox & Project APIs with zero local-storage desync.",
+                    text = L.settings.dialog.liveSyncedWithAgyHubVia,
                     fontSize = 11.5.sp,
                     color = MaterialTheme.colorScheme.onSurface,
                     lineHeight = 16.sp
@@ -7970,10 +8227,10 @@ private data class PermissionGrantRule(
 ) {
     val actionLabel: String
         get() = when (action.lowercase()) {
-            "command" -> "Command"
-            "mcp" -> "MCP Tool"
-            "read_file" -> "Read File"
-            "write_file" -> "Write File"
+            "command" -> L.common.command
+            "mcp" -> L.settings.dialog.mcpTool
+            "read_file" -> L.settings.dialog.readFile
+            "write_file" -> L.settings.dialog.writeFile
             else -> action
         }
 
@@ -8021,16 +8278,16 @@ private fun AddPermissionRuleDialog(
     }
 
     val actionOptions = listOf(
-        Triple("command", "⌨️ Command", "Terminal bash command pattern"),
-        Triple("mcp", "🔌 MCP Tool", "MCP server or tool pattern"),
-        Triple("read_file", "📖 Read File", "Filesystem directory or file read path"),
-        Triple("write_file", "✏️ Write File", "Filesystem directory or file write path")
+        Triple("command", "⌨️ Command", L.settings.dialog.terminalBashCommandPattern),
+        Triple("mcp", L.settings.dialog.mcpTool2, L.settings.dialog.mcpServerOrToolPattern),
+        Triple("read_file", L.settings.dialog.readFile2, L.settings.dialog.filesystemDirectoryOrFileReadPath),
+        Triple("write_file", L.settings.dialog.writeFile2, L.settings.dialog.filesystemDirectoryOrFileWritePath)
     )
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(text = "Add Permission Grant Rule", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(text = L.settings.dialog.addPermissionGrantRule, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         },
         text = {
             Column(
@@ -8040,7 +8297,7 @@ private fun AddPermissionRuleDialog(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // Step 1: Select Action
-                Text("1. Operation Type", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                Text(L.settings.dialog.n1OperationType, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     actionOptions.forEach { (key, label, desc) ->
                         val isSel = selectedAction == key
@@ -8082,7 +8339,7 @@ private fun AddPermissionRuleDialog(
                 }
 
                 // Step 2: Target Pattern
-                Text("2. Target Pattern", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                Text(L.settings.dialog.n2TargetPattern, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                 OutlinedTextField(
                     value = patternText,
                     onValueChange = { patternText = it },
@@ -8090,11 +8347,11 @@ private fun AddPermissionRuleDialog(
                     placeholder = {
                         Text(
                             when (selectedAction) {
-                                "command" -> "e.g. npm*, git*, *"
+                                "command" -> L.settings.dialog.eGNpmGit
                                 "mcp" -> "e.g. *, local_tools/*"
-                                "read_file" -> "e.g. /home/cat/.gemini, *"
-                                "write_file" -> "e.g. /home/cat/extra/*, *"
-                                else -> "e.g. *"
+                                "read_file" -> L.settings.dialog.eGHomeCatGemini
+                                "write_file" -> L.settings.dialog.eGHomeCatExtra
+                                else -> L.settings.dialog.eG
                             },
                             fontSize = 12.sp
                         )
@@ -8120,7 +8377,7 @@ private fun AddPermissionRuleDialog(
                 }
 
                 // Step 3: Decision
-                Text("3. Policy Decision", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                Text(L.settings.dialog.n3PolicyDecision, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -8136,7 +8393,7 @@ private fun AddPermissionRuleDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable { selectedDecision = key },
+                                .selectable(selected = isSel, role = Role.RadioButton) { selectedDecision = key },
                             shape = RoundedCornerShape(8.dp),
                             color = if (isSel) col.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
                             border = BorderStroke(
@@ -8176,12 +8433,12 @@ private fun AddPermissionRuleDialog(
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta)
             ) {
-                Text("Save Rule", fontWeight = FontWeight.Bold)
+                Text(L.settings.dialog.saveRule, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(L.common.cancel)
             }
         }
     )
@@ -8223,7 +8480,7 @@ private fun DiagnosticsSubScreen(
             onDismissRequest = { pendingInspectorRestart = null },
             title = {
                 Text(
-                    text = "Restart Required",
+                    text = L.settings.dialog.restartRequired,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -8231,9 +8488,9 @@ private fun DiagnosticsSubScreen(
             text = {
                 Text(
                     text = if (targetState) {
-                        "Enabling Network Inspector requires restarting the app so OkHttp can attach live routing interceptors. Restart now?"
+                        L.settings.dialog.enablingNetworkInspectorRequires
                     } else {
-                        "Disabling Network Inspector requires restarting the app to restore 100% native network performance with zero debug interceptors. Restart now?"
+                        L.settings.dialog.disablingNetworkInspectorRequires
                     },
                     fontSize = 13.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -8256,14 +8513,14 @@ private fun DiagnosticsSubScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = ai.antigem.theme.AppColors.info),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text("Restart App", fontWeight = FontWeight.Bold)
+                    Text(L.settings.dialog.restartApp, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(
                     onClick = { pendingInspectorRestart = null }
                 ) {
-                    Text("Cancel")
+                    Text(L.common.cancel)
                 }
             },
             containerColor = MaterialTheme.colorScheme.surface,
@@ -8286,8 +8543,11 @@ private fun DiagnosticsSubScreen(
             border = cardBorder
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
+                val onToggleNetworkInspector: (Boolean) -> Unit = { targetState ->
+                    pendingInspectorRestart = targetState
+                }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().toggleRowSemantics(isNetworkInspectorEnabled, onToggleNetworkInspector),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -8311,28 +8571,14 @@ private fun DiagnosticsSubScreen(
                             }
                         }
                         Column {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = "Network Inspector (Live Logs)",
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = if (isNetworkInspectorEnabled) ai.antigem.theme.AppColors.info.copy(alpha = 0.15f) else Color.Gray.copy(alpha = 0.15f)
-                                ) {
-                                    Text(
-                                        text = if (isNetworkInspectorEnabled) "ACTIVE" else "OFF",
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isNetworkInspectorEnabled) ai.antigem.theme.AppColors.info else Color.Gray,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                                    )
-                                }
-                            }
                             Text(
-                                text = "Inspect IDE Bridge HTTP & AGY Daemon gRPC calls in real-time",
+                                text = L.settings.dialog.networkInspectorLiveLogs,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = L.settings.dialog.inspectIdeBridgeHttpAgyDaemon,
                                 fontSize = 11.5.sp,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                             )
@@ -8340,9 +8586,8 @@ private fun DiagnosticsSubScreen(
                     }
                     Switch(
                         checked = isNetworkInspectorEnabled,
-                        onCheckedChange = { targetState ->
-                            pendingInspectorRestart = targetState
-                        },
+                        modifier = Modifier.mergedIntoRow(),
+                        onCheckedChange = onToggleNetworkInspector,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
                             checkedTrackColor = ai.antigem.theme.AppColors.info
@@ -8352,7 +8597,7 @@ private fun DiagnosticsSubScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Zero-overhead architecture: When disabled, OkHttp calls execute at 100% native speed with zero allocations or buffering.",
+                    text = L.settings.dialog.zeroOverheadArchitectureWhenDisabled,
                     fontSize = 11.5.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                     lineHeight = 16.sp
@@ -8365,25 +8610,26 @@ private fun DiagnosticsSubScreen(
 
                     // Floating Inspector Bubble toggle
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().toggleRowSemantics(isFloatingNetworkInspectorEnabled, onToggleFloatingNetworkInspector),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Floating Network Bubble",
+                                text = L.settings.dialog.floatingNetworkBubble,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Show on-screen draggable pill with live call count & streams",
+                                text = L.settings.dialog.showOnScreenDraggablePillWith,
                                 fontSize = 11.5.sp,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                             )
                         }
                         Switch(
                             checked = isFloatingNetworkInspectorEnabled,
+                            modifier = Modifier.mergedIntoRow(),
                             onCheckedChange = onToggleFloatingNetworkInspector,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
@@ -8411,7 +8657,7 @@ private fun DiagnosticsSubScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Open Network Inspector (${logs.size} calls recorded)",
+                            text = L.settings.dialog.openNetworkInspectorLogscountCalls(logs.size),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White
@@ -8429,7 +8675,7 @@ private fun DiagnosticsSubScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().toggleRowSemantics(isFloatingDiagnosticsEnabled, onToggleFloatingDiagnostics),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -8453,28 +8699,14 @@ private fun DiagnosticsSubScreen(
                             }
                         }
                         Column {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = "Floating Diagnostics HUD",
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = if (isFloatingDiagnosticsEnabled) QuotaGreen.copy(alpha = 0.15f) else Color.Gray.copy(alpha = 0.15f)
-                                ) {
-                                    Text(
-                                        text = if (isFloatingDiagnosticsEnabled) "VISIBLE" else "DISABLED",
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isFloatingDiagnosticsEnabled) QuotaGreen else Color.Gray,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                                    )
-                                }
-                            }
                             Text(
-                                text = "Live on-screen thread, queue & connection monitor",
+                                text = L.settings.dialog.floatingDiagnosticsHud,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = L.settings.dialog.liveOnScreenThreadQueueConnection,
                                 fontSize = 11.5.sp,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                             )
@@ -8482,6 +8714,7 @@ private fun DiagnosticsSubScreen(
                     }
                     Switch(
                         checked = isFloatingDiagnosticsEnabled,
+                        modifier = Modifier.mergedIntoRow(),
                         onCheckedChange = onToggleFloatingDiagnostics,
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
@@ -8492,7 +8725,7 @@ private fun DiagnosticsSubScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = "Displays a draggable, real-time floating status pill showing active JVM threads, running and queued gRPC/HTTP calls, connection pool socket counts, and main-thread IO latency. Tap the floating pill anytime to expand detailed metrics.",
+                    text = L.settings.dialog.displaysADraggableRealTimeFloating,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                     lineHeight = 17.sp
@@ -8512,7 +8745,7 @@ private fun DiagnosticsSubScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Current Telemetry Snapshot",
+                    text = L.settings.dialog.currentTelemetrySnapshot,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -8525,7 +8758,7 @@ private fun DiagnosticsSubScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Active JVM Threads:",
+                        text = L.settings.dialog.activeJvmThreads,
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
@@ -8543,12 +8776,12 @@ private fun DiagnosticsSubScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "AgyHub Stream / RPCs:",
+                        text = L.settings.dialog.agyhubStreamRpcs,
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
                     Text(
-                        text = "Run=${snapshot.agyRunning} | Q=${snapshot.agyQueued}",
+                        text = L.settings.dialog.runAgyrunningQAgyqueued(snapshot.agyRunning, snapshot.agyQueued),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace,
@@ -8561,12 +8794,12 @@ private fun DiagnosticsSubScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "AgyHub Connection Pool:",
+                        text = L.settings.dialog.agyhubConnectionPool,
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
                     Text(
-                        text = "${snapshot.agyConns} sockets (${snapshot.agyIdleConns} idle)",
+                        text = L.settings.dialog.agyconnsSocketsAgyidleconnsIdle(snapshot.agyConns, snapshot.agyIdleConns),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace,
@@ -8579,12 +8812,12 @@ private fun DiagnosticsSubScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "IDE Bridge Sockets:",
+                        text = L.settings.dialog.ideBridgeSockets,
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
                     Text(
-                        text = "${snapshot.ideConns} sockets (${snapshot.ideIdleConns} idle)",
+                        text = L.settings.dialog.ideconnsSocketsIdeidleconnsIdle(snapshot.ideConns, snapshot.ideIdleConns),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace,
@@ -8597,12 +8830,12 @@ private fun DiagnosticsSubScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Event Loop IO Latency:",
+                        text = L.settings.dialog.eventLoopIoLatency,
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
                     Text(
-                        text = if (snapshot.ioLagMs >= 0) "${snapshot.ioLagMs} ms" else "ERR",
+                        text = if (snapshot.ioLagMs >= 0) "${snapshot.ioLagMs} ms" else L.settings.dialog.err,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace,
@@ -8613,7 +8846,7 @@ private fun DiagnosticsSubScreen(
                 if (snapshot.threadGroupSummary.isNotBlank()) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Thread Breakdown:",
+                        text = L.settings.dialog.threadBreakdown,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
@@ -8631,6 +8864,45 @@ private fun DiagnosticsSubScreen(
                             modifier = Modifier.padding(8.dp)
                         )
                     }
+                }
+            }
+        }
+
+        // Crash this app: a real crash on purpose, to see the crash screen and its report (release builds too)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = cardBg),
+            border = cardBorder
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = L.settings.dialog.crashThisApp,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = L.settings.dialog.crashThisAppWarning,
+                    fontSize = 11.5.sp,
+                    color = ai.antigem.theme.AppColors.danger,
+                    lineHeight = 16.sp
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(
+                    // thrown on the main thread, so it goes to CrashHandler like any real crash
+                    onClick = { throw RuntimeException("Test crash from Settings > Diagnostics & Performance > Crash this app") },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ai.antigem.theme.AppColors.danger)
+                ) {
+                    Text(
+                        text = L.settings.dialog.crashNow,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
                 }
             }
         }
@@ -8706,7 +8978,7 @@ private fun AboutSubScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Antigravity Mobile Hub & AI Pair Programmer",
+                    text = L.settings.dialog.antigravityMobileHubAiPairProgrammer,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -8742,7 +9014,7 @@ private fun AboutSubScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Build & Package Information",
+                    text = L.settings.dialog.buildPackageInformation,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -8755,7 +9027,7 @@ private fun AboutSubScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "IDE Bridge (connected)",
+                        text = L.settings.dialog.ideBridgeConnected,
                         fontSize = 12.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -8763,9 +9035,9 @@ private fun AboutSubScreen(
                     val bridgeMatches = bv != null && ai.antigem.data.remote.BridgeInfo.compareBridgeToApp(bv) == 0
                     Text(
                         text = when {
-                            bv == null -> "not connected"
+                            bv == null -> L.settings.dialog.notConnected
                             bridgeMatches -> "v$bv"
-                            else -> "v$bv (app is v${BuildConfig.VERSION_NAME})"
+                            else -> L.settings.dialog.vBvAppIsVVersion(bv, BuildConfig.VERSION_NAME)
                         },
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
@@ -8782,7 +9054,7 @@ private fun AboutSubScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Application ID",
+                        text = L.settings.dialog.applicationId,
                         fontSize = 12.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -8803,12 +9075,38 @@ private fun AboutSubScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Build Type",
+                        text = L.settings.dialog.buildType,
                         fontSize = 12.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = BuildConfig.BUILD_TYPE.uppercase(Locale.ROOT),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+
+                // which APK this is: normal (AntiGem-v….apk), chroot (-chroot.apk) or x86_64 (-x86_64.apk, has the chroot)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = L.settings.dialog.variant,
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = when {
+                            BuildConfig.TARGET_ABI == "x86_64" -> "x86_64"
+                            BuildConfig.HAS_CHROOT -> "${L.settings.dialog.variantChroot} · ${BuildConfig.TARGET_ABI}"
+                            else -> "${L.settings.dialog.variantNormal} · ${BuildConfig.TARGET_ABI}"
+                        },
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
                         fontFamily = FontFamily.Monospace,
@@ -8824,12 +9122,12 @@ private fun AboutSubScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Native Architecture",
+                        text = L.settings.dialog.nativeArchitecture,
                         fontSize = 12.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a",
+                        text = Build.SUPPORTED_ABIS.firstOrNull() ?: L.settings.dialog.arm64V8a,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
                         fontFamily = FontFamily.Monospace,
@@ -8863,7 +9161,7 @@ private fun AboutSubScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "Software Updates",
+                            text = L.settings.dialog.softwareUpdates,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -8872,7 +9170,7 @@ private fun AboutSubScreen(
                 }
 
                 Text(
-                    text = "Checks GitHub releases for new versions and downloads the matching APK directly.",
+                    text = L.settings.dialog.checksGithubReleasesForNewVersions,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 16.sp
@@ -8921,14 +9219,14 @@ private fun AboutSubScreen(
                                         updateCheckResultText = null
                                     } else {
                                         isUpdateCheckError = false
-                                        updateCheckResultText = "AntiGem is up to date (v${BuildConfig.VERSION_NAME})."
-                                        Toast.makeText(context, "AntiGem is up to date!", Toast.LENGTH_SHORT).show()
+                                        updateCheckResultText = L.settings.dialog.antigemIsUpToDateV(BuildConfig.VERSION_NAME)
+                                        Toast.makeText(context, L.settings.dialog.antigemIsUpToDate, Toast.LENGTH_SHORT).show()
                                     }
                                 }.onFailure { err ->
                                     isUpdateCheckError = true
-                                    val msg = err.localizedMessage ?: "Could not connect to GitHub"
+                                    val msg = err.localizedMessage ?: L.settings.dialog.couldNotConnectToGithub
                                     updateCheckResultText = msg
-                                    Toast.makeText(context, "Update check failed: $msg", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, L.settings.dialog.updateCheckFailedMsg(msg), Toast.LENGTH_LONG).show()
                                 }
                             }
                         }
@@ -8945,7 +9243,7 @@ private fun AboutSubScreen(
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Checking GitHub...")
+                        Text(L.settings.dialog.checkingGithub)
                     } else {
                         Icon(
                             imageVector = Icons.Default.Refresh,
@@ -8953,7 +9251,7 @@ private fun AboutSubScreen(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Check for Updates")
+                        Text(L.settings.dialog.checkForUpdates)
                     }
                 }
             }
@@ -8974,7 +9272,8 @@ private fun AboutSubScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.FolderZip,
@@ -8983,7 +9282,7 @@ private fun AboutSubScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "AGY IDE Bridge Binary",
+                            text = L.settings.dialog.agyIdeBridgeBinary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -9004,7 +9303,7 @@ private fun AboutSubScreen(
                 }
 
                 Text(
-                    text = "Export the compiled agy_ide_bridge daemon binary to your device's public Download folder to execute in custom chroots, Termux environments, or external terminals.",
+                    text = L.settings.dialog.exportTheCompiledAgyIdeBridge,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 16.sp
@@ -9017,7 +9316,7 @@ private fun AboutSubScreen(
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Path: ${bridgeFile.absolutePath}",
+                            text = L.settings.dialog.pathAbsolutepath(bridgeFile.absolutePath),
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
@@ -9026,7 +9325,7 @@ private fun AboutSubScreen(
                             val sizeKb = bridgeSize / 1024
                             val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(bridgeLastModified))
                             Text(
-                                text = "Size: $sizeKb KB • Modified: $dateStr",
+                                text = L.settings.dialog.sizeSizekbKbModifiedDatestr(sizeKb, dateStr),
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = QuotaGreen
@@ -9048,9 +9347,9 @@ private fun AboutSubScreen(
                                     isExportingBridge = false
                                     refreshBridgeStatus()
                                     if (exported != null && exported.exists()) {
-                                        Toast.makeText(context, "Saved agy_ide_bridge to Downloads!", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, L.settings.dialog.savedAgyIdeBridgeToDownloads, Toast.LENGTH_SHORT).show()
                                     } else {
-                                        Toast.makeText(context, "Failed to export bridge binary", Toast.LENGTH_LONG).show()
+                                        Toast.makeText(context, L.settings.dialog.failedToExportBridgeBinary, Toast.LENGTH_LONG).show()
                                     }
                                 }
                             }
@@ -9073,7 +9372,7 @@ private fun AboutSubScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Export to Downloads", fontSize = 12.5.sp)
+                            Text(L.settings.dialog.exportToDownloads, fontSize = 12.5.sp)
                         }
                     }
 
@@ -9086,7 +9385,7 @@ private fun AboutSubScreen(
                                     }
                                     context.startActivity(intent)
                                 } catch (e: Exception) {
-                                    Toast.makeText(context, "Downloads: ${bridgeFile.absolutePath}", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, L.settings.dialog.downloadsAbsolutepath(bridgeFile.absolutePath), Toast.LENGTH_LONG).show()
                                 }
                             },
                             modifier = Modifier.weight(0.7f),
@@ -9100,7 +9399,7 @@ private fun AboutSubScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("View File", fontSize = 12.5.sp, color = ai.antigem.theme.AppColors.accentTeal)
+                            Text(L.settings.dialog.viewFile, fontSize = 12.5.sp, color = ai.antigem.theme.AppColors.accentTeal)
                         }
                     }
                 }
@@ -9116,7 +9415,7 @@ private fun AboutSubScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Resources & Repository",
+                    text = L.settings.dialog.resourcesRepository,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -9149,13 +9448,13 @@ private fun AboutSubScreen(
                             )
                             Column {
                                 Text(
-                                    text = "Discord Community",
+                                    text = L.settings.dialog.discordCommunity,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Get help, share builds & ideas",
+                                    text = L.settings.dialog.getHelpShareBuildsIdeas,
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -9197,7 +9496,7 @@ private fun AboutSubScreen(
                             )
                             Column {
                                 Text(
-                                    text = "GitHub Repository",
+                                    text = L.settings.dialog.githubRepository,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -9245,13 +9544,13 @@ private fun AboutSubScreen(
                             )
                             Column {
                                 Text(
-                                    text = "Release Changelogs",
+                                    text = L.settings.dialog.releaseChangelogs,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "View tag notes & APK downloads",
+                                    text = L.settings.dialog.viewTagNotesApkDownloads,
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

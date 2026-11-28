@@ -1,8 +1,6 @@
 package ai.antigem.ui.components
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
+import ai.antigem.data.clipboard.SafeClipboard
 import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -39,6 +37,7 @@ import ai.antigem.data.ssh.*
 import ai.antigem.theme.*
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import ai.antigem.i18n.L
 
 /**
  * Floating Dockable Terminal HUD & Multi-Tab Inspector for Termux SSH sessions.
@@ -109,7 +108,7 @@ fun FloatingTerminalInspector(
                 val hudLabel = when {
                     runningCommandsCount > 0 -> "$runningCommandsCount running"
                     tabs.size > 1 -> "${tabs.size} sessions"
-                    else -> "Termux"
+                    else -> L.common.termux
                 }
 
                 Text(
@@ -123,7 +122,7 @@ fun FloatingTerminalInspector(
 
                 Icon(
                     imageVector = Icons.Default.Terminal,
-                    contentDescription = "Terminal",
+                    contentDescription = L.common.terminal,
                     tint = ClaudeTerracotta,
                     modifier = Modifier.size(14.dp)
                 )
@@ -223,7 +222,7 @@ private fun TerminalInspectorDialogContent(
                 Spacer(modifier = Modifier.width(8.dp))
 
                 Text(
-                    text = "Termux SSH Terminal",
+                    text = L.components.floatingTerminalInspector.termuxSshTerminal,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
@@ -237,7 +236,7 @@ private fun TerminalInspectorDialogContent(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
+                        contentDescription = L.common.close,
                         tint = Color.Gray,
                         modifier = Modifier.size(18.dp)
                     )
@@ -301,7 +300,7 @@ private fun TerminalInspectorDialogContent(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Close Tab",
+                                    contentDescription = L.common.closeTab,
                                     tint = Color.Gray,
                                     modifier = Modifier
                                         .size(13.dp)
@@ -327,7 +326,7 @@ private fun TerminalInspectorDialogContent(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
-                            contentDescription = "New Session",
+                            contentDescription = L.components.floatingTerminalInspector.newSession,
                             tint = ClaudeTerracotta,
                             modifier = Modifier.size(15.dp)
                         )
@@ -368,7 +367,7 @@ private fun TerminalInspectorDialogContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.DeleteSweep,
-                                contentDescription = "Clear Tab History",
+                                contentDescription = L.components.floatingTerminalInspector.clearTabHistory,
                                 tint = Color.Gray,
                                 modifier = Modifier.size(15.dp)
                             )
@@ -399,12 +398,12 @@ private fun TerminalInspectorDialogContent(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Session ready.",
+                            text = L.components.floatingTerminalInspector.sessionReady,
                             fontSize = 13.sp,
                             color = Color.Gray
                         )
                         Text(
-                            text = "AI tool commands and manual commands will output here.",
+                            text = L.components.floatingTerminalInspector.aiToolCommandsAndManualCommands,
                             fontSize = 11.5.sp,
                             color = Color.DarkGray
                         )
@@ -449,7 +448,7 @@ private fun TerminalInspectorDialogContent(
                     OutlinedTextField(
                         value = commandInput,
                         onValueChange = { commandInput = it },
-                        placeholder = { Text("Run bash command in Termux...", fontSize = 12.5.sp, color = Color.Gray) },
+                        placeholder = { Text(L.components.floatingTerminalInspector.runBashCommandInTermux, fontSize = 12.5.sp, color = Color.Gray) },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -497,14 +496,14 @@ private fun TerminalInspectorDialogContent(
                         if (isExecutingManual) {
                             Icon(
                                 imageVector = Icons.Default.HourglassTop,
-                                contentDescription = "Running",
+                                contentDescription = L.common.running,
                                 tint = Color.White,
                                 modifier = Modifier.size(16.dp)
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Default.PlayArrow,
-                                contentDescription = "Run",
+                                contentDescription = L.common.run,
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -588,7 +587,7 @@ private fun TerminalCommandCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.StopCircle,
-                            contentDescription = "Kill Process",
+                            contentDescription = L.components.floatingTerminalInspector.killProcess,
                             tint = Color.Red,
                             modifier = Modifier.size(16.dp)
                         )
@@ -597,16 +596,13 @@ private fun TerminalCommandCard(
 
                 IconButton(
                     onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val clip = ClipData.newPlainText("Output", command.output)
-                        clipboard.setPrimaryClip(clip)
-                        Toast.makeText(context, "Output copied", Toast.LENGTH_SHORT).show()
+                        if (SafeClipboard.copy(context, "Output", command.output)) Toast.makeText(context, L.components.floatingTerminalInspector.outputCopied, Toast.LENGTH_SHORT).show()
                     },
                     modifier = Modifier.size(22.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.ContentCopy,
-                        contentDescription = "Copy",
+                        contentDescription = L.common.copy,
                         tint = Color.Gray,
                         modifier = Modifier.size(13.dp)
                     )
@@ -624,7 +620,7 @@ private fun TerminalCommandCard(
             ) {
                 if (command.output.isEmpty()) {
                     Text(
-                        text = if (isRunning) "Running in Termux..." else "(No output)",
+                        text = if (isRunning) L.components.floatingTerminalInspector.runningInTermux else L.components.floatingTerminalInspector.noOutput,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
                         color = Color.Gray

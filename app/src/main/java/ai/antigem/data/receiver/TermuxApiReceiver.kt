@@ -3,7 +3,6 @@ package ai.antigem.data.receiver
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -27,6 +26,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.Socket
 import java.util.Locale
+import ai.antigem.i18n.L
 
 class TermuxApiReceiver : BroadcastReceiver() {
 
@@ -42,6 +42,9 @@ class TermuxApiReceiver : BroadcastReceiver() {
         private const val TAG = "TermuxApiReceiver"
         private const val API_NOTIFICATION_CHANNEL_ID = "antigem_termux_api_notifications"
         private var ttsInstance: TextToSpeech? = null
+        private var ttsReady = false
+        // the latest text sent while the engine is still starting (QUEUE_FLUSH: a newer text replaces it)
+        private var ttsPendingText: String? = null
     }
 
     override fun onReceive(context: Context, intent: Intent?) {
@@ -114,9 +117,8 @@ class TermuxApiReceiver : BroadcastReceiver() {
         Handler(Looper.getMainLooper()).post {
             try {
                 val targetContext = ai.antigem.MainActivity.currentInstance ?: context
-                val clipboard = targetContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                val clip = ClipData.newPlainText("Termux Clipboard", text)
-                clipboard?.setPrimaryClip(clip)
+                // too big for the clipboard: SafeClipboard shows the error and nothing is copied
+                ai.antigem.data.clipboard.SafeClipboard.copy(targetContext, "Termux Clipboard", text)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed setting clipboard: ${e.message}")
             }
@@ -129,7 +131,10 @@ class TermuxApiReceiver : BroadcastReceiver() {
                 val targetContext = ai.antigem.MainActivity.currentInstance ?: context
                 val clipboard = targetContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 val clip = clipboard?.primaryClip
-                val text = if (clip != null && clip.itemCount > 0) {
+                // a secret copied from Private Space: the terminal (and any agent in it) gets nothing
+                val text = if (ai.antigem.data.privatespace.PrivateSpace.isPrivateClip(clip?.description)) {
+                    ""
+                } else if (clip != null && clip.itemCount > 0) {
                     clip.getItemAt(0)?.coerceToText(targetContext)?.toString() ?: ""
                 } else {
                     ""
@@ -165,12 +170,27 @@ class TermuxApiReceiver : BroadcastReceiver() {
         val text = intent.getStringExtra("text") ?: intent.getStringExtra("message") ?: return
         Handler(Looper.getMainLooper()).post {
             if (ttsInstance == null) {
-                ttsInstance = TextToSpeech(context.applicationContext) { status ->
+                ttsPendingText = text
+                var initFailed = false
+                val engine = TextToSpeech(context.applicationContext) { status ->
+                    val pending = ttsPendingText
+                    ttsPendingText = null
                     if (status == TextToSpeech.SUCCESS) {
+                        ttsReady = true
                         ttsInstance?.language = Locale.getDefault()
-                        ttsInstance?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "termux_tts")
+                        pending?.let { ttsInstance?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "termux_tts") }
+                    } else {
+                        initFailed = true
+                        // drop the failed engine so the next call starts a new one
+                        runCatching { ttsInstance?.shutdown() }
+                        ttsInstance = null
                     }
                 }
+                // with no TTS engine installed, onInit(ERROR) runs inside the constructor, before ttsInstance is set:
+                // shut that engine down here instead of keeping a dead instance
+                if (initFailed) runCatching { engine.shutdown() } else ttsInstance = engine
+            } else if (!ttsReady) {
+                ttsPendingText = text
             } else {
                 ttsInstance?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "termux_tts")
             }
@@ -180,7 +200,7 @@ class TermuxApiReceiver : BroadcastReceiver() {
     private fun handleNotification(context: Context, intent: Intent) {
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val id = intent.getIntExtra("id", 4242)
-        val title = intent.getStringExtra("title") ?: "Termux Notification"
+        val title = intent.getStringExtra("title") ?: L.receiver.termuxApiReceiver.termuxNotification
         val content = intent.getStringExtra("content") ?: intent.getStringExtra("text") ?: ""
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
