@@ -7,9 +7,10 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341168,
-    "version_name": "2.0.6-beta.1",
+    "version_code": 341169,
+    "version_name": "2.0.6-beta.2",
     "changelog": [
+      "fix(icon): replace unsupported XML inset foreground with PNG for Compose painterResource",
       "CineCode-AI clean build: unmodified AntiGem 2.0.5 code with CineCode-AI app name, logo, and ai.cinecod package ID"
     ]
   }
