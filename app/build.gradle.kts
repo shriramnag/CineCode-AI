@@ -166,20 +166,21 @@ android {
         }
     }
 
-    // Local ports differ per app so they can all run side by side: the old com.termux build uses 1234/1235/8765,
-    // release (ai.antigem) 1236/1237/8767, debug (ai.antidev, see androidComponents below) 1238/1239/8768
+    // Local ports differ per app so they can all run side by side: com.termux uses 1234/1235/8765,
+    // AntiGem release (ai.antigem) 1236/1237/8767, AntiGem debug (ai.antidev) 1238/1239/8768,
+    // CineCode-AI release (ai.cinecod) 1240/1241/8769, CineCode-AI debug (ai.cinedev, see androidComponents below) 1242/1243/8770
     buildTypes {
         debug {
-            buildConfigField("int", "BRIDGE_PORT", "1238")
-            buildConfigField("int", "HUB_PORT", "1239")
-            buildConfigField("int", "BROWSER_MCP_PORT", "8768")
+            buildConfigField("int", "BRIDGE_PORT", "1242")
+            buildConfigField("int", "HUB_PORT", "1243")
+            buildConfigField("int", "BROWSER_MCP_PORT", "8770")
             // the Linux bridge for the Ubuntu chroot is packed (see hasChroot)
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("debug")}")
         }
         release {
-            buildConfigField("int", "BRIDGE_PORT", "1236")
-            buildConfigField("int", "HUB_PORT", "1237")
-            buildConfigField("int", "BROWSER_MCP_PORT", "8767")
+            buildConfigField("int", "BRIDGE_PORT", "1240")
+            buildConfigField("int", "HUB_PORT", "1241")
+            buildConfigField("int", "BROWSER_MCP_PORT", "8769")
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("release")}")
             isMinifyEnabled = true
             isShrinkResources = true

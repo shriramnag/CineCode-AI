@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
 import ai.antigem.i18n.L
 
 private const val TAG = "AppUpdateManager"
-private const val DEFAULT_VERSION_URL = "https://raw.githubusercontent.com/santoshkurmi/antigem/standalone/version.json"
+private const val DEFAULT_VERSION_URL = "https://raw.githubusercontent.com/shriramnag/CineCode-AI/feature/cinecode-clean/version.json"
 // the updater's prefs (UpdateCheckWorker keeps its "last notified" version there too)
 private const val UPDATE_PREFS = "app_update_prefs"
 // the version_code beta updates were turned on at (on a beta build: the beta's own, kept up to date by offNoticeDue)
@@ -109,12 +109,12 @@ class AppUpdateManager(private val context: Context) {
         versionJsonUrl: String = DEFAULT_VERSION_URL,
         forceCheck: Boolean = false
     ): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
-        // a debug build is its own app (ai.antidev, debug key): a release APK can't install over it, so it never checks
+        // a debug build is its own app (ai.cinedev, debug key): a release APK can't install over it, so it never checks
         if (BuildConfig.DEBUG) return@withContext Result.failure(Exception("Update checks are off in debug builds."))
         try {
             val request = Request.Builder()
                 .url(versionJsonUrl)
-                .header("User-Agent", "antiGem-Updater/${BuildConfig.VERSION_NAME}")
+                .header("User-Agent", "CineCode-AI-Updater/${BuildConfig.VERSION_NAME}")
                 .header("Cache-Control", "no-cache")
                 .build()
 
@@ -196,14 +196,14 @@ class AppUpdateManager(private val context: Context) {
     }
 
     private fun apkUrl(versionName: String, suffix: String) =
-        "https://github.com/santoshkurmi/antigem/releases/download/v$versionName/AntiGem-v$versionName$suffix.apk"
+        "https://github.com/shriramnag/CineCode-AI/releases/download/v$versionName/CineCode-AI-v$versionName$suffix.apk"
 
     /** Whether the release file is on GitHub (a release is published before CI has uploaded its APKs). */
     private fun isPublished(url: String): Boolean = try {
         val probe = Request.Builder()
             .url(url)
             .head()
-            .header("User-Agent", "antiGem-Updater/${BuildConfig.VERSION_NAME}")
+            .header("User-Agent", "CineCode-AI-Updater/${BuildConfig.VERSION_NAME}")
             .build()
         httpClient.newCall(probe).execute().use { it.isSuccessful || it.isRedirect }
     } catch (_: Exception) {
@@ -211,7 +211,7 @@ class AppUpdateManager(private val context: Context) {
     }
 
     /**
-     * The chroot build (AntiGem-v<version>-chroot.apk) for an install of the normal build, which has no Ubuntu chroot:
+     * The chroot build (CineCode-AI-v<version>-chroot.apk) for an install of the normal build, which has no Ubuntu chroot:
      * of the newest release when it has one (with beta updates on: the newest beta, see [releaseFor]), else of this app's
      * version. Same app and signing key, so it installs over this one and keeps all data.
      */
@@ -220,7 +220,7 @@ class AppUpdateManager(private val context: Context) {
             val latest = runCatching {
                 val request = Request.Builder()
                     .url(versionJsonUrl)
-                    .header("User-Agent", "antiGem-Updater/${BuildConfig.VERSION_NAME}")
+                    .header("User-Agent", "CineCode-AI-Updater/${BuildConfig.VERSION_NAME}")
                     .header("Cache-Control", "no-cache")
                     .build()
                 httpClient.newCall(request).execute().use { r ->
@@ -233,7 +233,7 @@ class AppUpdateManager(private val context: Context) {
             }.distinct()
             val url = versions.map { apkUrl(it, "-chroot") }.firstOrNull { isPublished(it) }
             if (url != null) Result.success(url)
-            else Result.failure(Exception("The chroot build of AntiGem ${versions.first()} is not on GitHub yet. Try again later, or open the releases page."))
+            else Result.failure(Exception("The chroot build of CineCode-AI ${versions.first()} is not on GitHub yet. Try again later, or open the releases page."))
         } catch (e: Exception) {
             Log.e(TAG, "Chroot build lookup failed: ${e.message}", e)
             Result.failure(e)
@@ -251,7 +251,7 @@ class AppUpdateManager(private val context: Context) {
         try {
             val request = Request.Builder()
                 .url(downloadUrl)
-                .header("User-Agent", "antiGem-Updater/${BuildConfig.VERSION_NAME}")
+                .header("User-Agent", "CineCode-AI-Updater/${BuildConfig.VERSION_NAME}")
                 .build()
 
             val response = httpClient.newCall(request).execute()
@@ -273,7 +273,7 @@ class AppUpdateManager(private val context: Context) {
                     return@withContext Result.failure(Exception(it))
                 }
             }
-            val apkFile = File(targetDir, "antiGem_update_${System.currentTimeMillis()}.apk")
+            val apkFile = File(targetDir, "cineCode_update_${System.currentTimeMillis()}.apk")
             targetFile = apkFile
 
             body.byteStream().use { input ->

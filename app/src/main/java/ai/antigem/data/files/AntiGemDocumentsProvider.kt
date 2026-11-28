@@ -816,7 +816,7 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
         val sync = context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
         // with the chroot as the phone's runtime, a bridge address the user set on this phone is the chroot's
         val chrootMode = sync.getString("environment_type", "TERMUX") == "UBUNTU_CHROOT"
-        val saved = sync.getString("agy_bridge_http_url", null)?.trim().orEmpty()
+        val saved = AuthPreferences.migrateBridgeUrl(sync.getString("agy_bridge_http_url", null).orEmpty()).trim()
         val savedIsLocal = runCatching { AuthPreferences.isLoopbackHost(java.net.URI(saved).host ?: "") }.getOrDefault(false)
         val base = if (chrootMode && savedIsLocal) saved else AuthPreferences.DEFAULT_CHROOT_BRIDGE_HTTP_URL
         val token = sync.getString("security_token", null).orEmpty()
