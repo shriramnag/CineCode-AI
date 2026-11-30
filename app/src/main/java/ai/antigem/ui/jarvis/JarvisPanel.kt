@@ -225,6 +225,10 @@ fun JarvisPanel(onTalk: () -> Unit, onNoticeAction: (String) -> Unit, floating: 
 
             // ---- shortcuts
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                FooterButton("MYRAA 3D", Cyan) {
+                    close()
+                    if (JarvisController.isAttached) JarvisController.vm.requestViewMode("MYRAA")
+                }
                 FooterButton(L.jarvis.panel.newJarvisChat) {
                     close()
                     JarvisController.startTextChat()?.let { JarvisController.showProblem(it) }

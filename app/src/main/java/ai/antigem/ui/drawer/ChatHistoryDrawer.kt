@@ -53,6 +53,7 @@ import androidx.compose.material.icons.outlined.Public
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import android.widget.Toast
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Palette
@@ -126,6 +127,8 @@ fun ChatHistoryDrawer(
     onOpenSettings: () -> Unit,
     /** Opens the floating theme picker (a palette button next to Settings; hidden when null). */
     onOpenThemes: (() -> Unit)? = null,
+    /** Opens MYRAA 3D Assistant screen next to Mini Apps; hidden when null. */
+    onOpenMyraa: (() -> Unit)? = null,
     /** Connect to PC's button next to Themes (only while the feature is on; null hides it). */
     pcButton: (@Composable () -> Unit)? = null,
     onLogin: () -> Unit = {},
@@ -1327,6 +1330,23 @@ fun ChatHistoryDrawer(
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                         modifier = Modifier.padding(8.dp).size(20.dp)
                     )
+                }
+
+                // MYRAA 3D Assistant
+                if (onOpenMyraa != null) {
+                    Surface(
+                        onClick = onOpenMyraa,
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.Transparent,
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = "MYRAA 3D Assistant",
+                            tint = Color(0xFF22D3EE),
+                            modifier = Modifier.padding(8.dp).size(20.dp)
+                        )
+                    }
                 }
 
                 // Connect to PC: which PC is in use, switch, add one

@@ -1,0 +1,584 @@
+package ai.antigem.myraa
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
+import android.net.Uri
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.webkit.WebViewAssetLoader
+import ai.antigem.data.jarvis.JarvisController
+import ai.antigem.data.jarvis.JarvisVoice
+import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.ChatToastType
+import kotlinx.coroutines.launch
+
+private val HudBg = Color(0xEB070C17)
+private val HudBorder = Color(0x6622D3EE)
+private val HudCyan = Color(0xFF22D3EE)
+private val HudGreen = Color(0xFF22C55E)
+private val HudAmber = Color(0xFFF59E0B)
+private val HudRed = Color(0xFFEF4444)
+
+/**
+ * Full-screen MYRAA 3D Assistant integrated inside CineCode-AI.
+ *
+ * Hosts the cleaned MYRAA WebView (`assets/myraa/index.html`) backed by [MyraaNativeBridge],
+ * plus an expandable native Live AGY & Agents HUD showing running work, completed tasks,
+ * pending approvals, and upcoming steps.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun MyraaAssistantScreen(
+    isVisible: Boolean,
+    onClose: () -> Unit,
+    onOpenJarvisSettings: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snap by MyraaAgentMonitor.snapshot.collectAsState()
+
+    var boardExpanded by remember { mutableStateOf(false) }
+    var selectedAgent by remember { mutableStateOf("AGY") }
+    var quickGoal by remember { mutableStateOf("") }
+    var pendingPermCallback by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    var pendingWebPermRequest by remember { mutableStateOf<PermissionRequest?>(null) }
+
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        pendingPermCallback?.invoke(granted)
+        pendingPermCallback = null
+        pendingWebPermRequest?.let { req ->
+            if (granted) req.grant(req.resources) else req.deny()
+            pendingWebPermRequest = null
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        MyraaAgentMonitor.ensureStarted()
+        JarvisVoice.init(context.applicationContext)
+    }
+
+    LaunchedEffect(isVisible) {
+        if (isVisible) MyraaAgentMonitor.refreshNow()
+    }
+
+    BackHandler(enabled = isVisible) {
+        if (boardExpanded) boardExpanded = false else onClose()
+    }
+
+    val bridge = remember {
+        MyraaNativeBridge(
+            context = context.applicationContext,
+            activityRef = { context as? Activity },
+            onRequestPermission = { permission, cb ->
+                if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) {
+                    cb(true)
+                } else {
+                    pendingPermCallback = cb
+                    permLauncher.launch(permission)
+                }
+            },
+            onCloseAssistant = onClose
+        )
+    }
+
+    DisposableEffect(bridge) {
+        onDispose { bridge.destroy() }
+    }
+
+    val assetLoader = remember {
+        WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+            .build()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF020205))
+            .navigationBarsPadding()
+            .imePadding()
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    setBackgroundColor(AndroidColor.parseColor("#020205"))
+                    settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = true
+                        mediaPlaybackRequiresUserGesture = false
+                        allowFileAccess = false
+                        allowContentAccess = false
+                        cacheMode = WebSettings.LOAD_DEFAULT
+                    }
+                    addJavascriptInterface(bridge, "_CineCodeMyraa")
+                    bridge.attachWebView(this)
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldInterceptRequest(
+                            view: WebView?,
+                            request: WebResourceRequest
+                        ): WebResourceResponse? {
+                            if (request.url.host == "appassets.androidplatform.net") {
+                                return assetLoader.shouldInterceptRequest(request.url)
+                            }
+                            return super.shouldInterceptRequest(view, request)
+                        }
+
+                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean {
+                            val url = request.url.toString()
+                            if (request.url.host == "appassets.androidplatform.net") return false
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                if (ctx !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                ctx.startActivity(intent)
+                            }
+                            return true
+                        }
+                    }
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onPermissionRequest(request: PermissionRequest?) {
+                            if (request == null) return
+                            val wantsAudio = PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources
+                            val wantsVideo = PermissionRequest.RESOURCE_VIDEO_CAPTURE in request.resources
+                            if (wantsAudio && ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                                pendingWebPermRequest = request
+                                permLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            } else if (wantsVideo && ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                                pendingWebPermRequest = request
+                                permLauncher.launch(Manifest.permission.CAMERA)
+                            } else if (wantsAudio || wantsVideo) {
+                                request.grant(request.resources)
+                            } else {
+                                request.deny()
+                            }
+                        }
+
+                        override fun onConsoleMessage(msg: ConsoleMessage?): Boolean = true
+                    }
+                    loadUrl("https://appassets.androidplatform.net/assets/myraa/index.html")
+                }
+            },
+            onRelease = { wv ->
+                bridge.attachWebView(null)
+                wv.destroy()
+            }
+        )
+
+        // Top Live AGY & Agents Status Pill + Expandable Monitor Card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .align(Alignment.TopCenter)
+        ) {
+            val statusColor = when {
+                snap.attention.isNotEmpty() -> HudAmber
+                snap.running.isNotEmpty() -> HudGreen
+                else -> HudCyan
+            }
+            val pillHeadline = when {
+                snap.attention.isNotEmpty() -> {
+                    val a = snap.attention.first()
+                    "${a.agent} needs ${a.kind}: ${a.title}"
+                }
+                snap.running.isNotEmpty() -> {
+                    val r = snap.running.first()
+                    "${r.agent} working: ${r.title}"
+                }
+                snap.upcoming.isNotEmpty() -> "Next: ${snap.upcoming.first().label}"
+                snap.completed.isNotEmpty() -> "Last: ${snap.completed.first().agent} · ${snap.completed.first().title}"
+                else -> "AGY & Agents Live Bridge Ready"
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(HudBg)
+                    .border(1.dp, statusColor.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable { onClose() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(17.dp))
+                }
+
+                Spacer(Modifier.width(8.dp))
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { boardExpanded = !boardExpanded }
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(statusColor))
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = pillHeadline,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Running ${snap.running.size} · Waiting ${snap.attention.size} · Done ${snap.completed.size}",
+                            color = Color.White.copy(alpha = 0.65f),
+                            fontSize = 10.sp,
+                            maxLines = 1
+                        )
+                    }
+                    Icon(
+                        imageVector = if (boardExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = "Toggle Agent Board",
+                        tint = HudCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Spacer(Modifier.width(6.dp))
+
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(HudCyan.copy(alpha = 0.16f))
+                        .clickable {
+                            val summary = MyraaAgentMonitor.toSpokenSummary()
+                            scope.launch { JarvisVoice.speak(summary, wait = false) }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Speak AGY status", tint = HudCyan, modifier = Modifier.size(17.dp))
+                }
+            }
+
+            AnimatedVisibility(
+                visible = boardExpanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(HudBg)
+                        .border(1.dp, HudBorder, RoundedCornerShape(18.dp))
+                        .padding(12.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("AGY & AGENTS LIVE STATUS", color = HudCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(
+                            text = "Jarvis Settings",
+                            color = HudCyan,
+                            fontSize = 11.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onOpenJarvisSettings() }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+
+                    // 1. Attention / Approvals
+                    if (snap.attention.isNotEmpty()) {
+                        Text("NEEDS ATTENTION", color = HudAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        snap.attention.forEach { item ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(HudAmber.copy(alpha = 0.10f))
+                                    .border(1.dp, HudAmber.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text("${item.agent} · ${item.title}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(item.detail, color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (item.kind == "approval" && item.toolCall != null) {
+                                        MiniActionButton("Approve", HudGreen, Icons.Default.Check) {
+                                            scope.launch {
+                                                val res = MyraaAgentMonitor.resolveApproval(item.chatId, allow = true, reason = null)
+                                                AppToastHelper.showToast(res.optString("message", res.optString("error")), ChatToastType.INFO)
+                                            }
+                                        }
+                                        MiniActionButton("Deny", HudRed, Icons.Default.Close) {
+                                            scope.launch {
+                                                val res = MyraaAgentMonitor.resolveApproval(item.chatId, allow = false, reason = "Denied from MYRAA")
+                                                AppToastHelper.showToast(res.optString("message", res.optString("error")), ChatToastType.INFO)
+                                            }
+                                        }
+                                    }
+                                    if (item.chatId.isNotBlank()) {
+                                        MiniActionButton("Open Chat", HudCyan, Icons.Default.OpenInNew) {
+                                            boardExpanded = false
+                                            MyraaAgentMonitor.openChat(item.chatId)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Currently Working
+                    Text("WORKING NOW", color = HudGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    if (snap.running.isEmpty()) {
+                        Text("No agent is actively generating right now.", color = Color.White.copy(alpha = 0.55f), fontSize = 11.5.sp)
+                    } else {
+                        snap.running.forEach { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.05f))
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("${item.agent} · ${item.title}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(item.detail, color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Icon(
+                                    Icons.Default.OpenInNew,
+                                    contentDescription = "Open chat",
+                                    tint = HudCyan,
+                                    modifier = Modifier.size(20.dp).clickable {
+                                        boardExpanded = false
+                                        MyraaAgentMonitor.openChat(item.id)
+                                    }
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Icon(
+                                    Icons.Default.Stop,
+                                    contentDescription = "Stop",
+                                    tint = HudRed,
+                                    modifier = Modifier.size(20.dp).clickable {
+                                        scope.launch { MyraaAgentMonitor.stopTask(item.id) }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // 3. Next / Queued
+                    if (snap.upcoming.isNotEmpty()) {
+                        Text("NEXT / QUEUED", color = HudCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        snap.upcoming.take(4).forEach { u ->
+                            Text("• [${u.source} · ${u.status}] ${u.label}", color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    // 4. Completed Recently
+                    if (snap.completed.isNotEmpty()) {
+                        Text("COMPLETED / RECENT", color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        snap.completed.take(4).forEach { c ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.White.copy(alpha = 0.04f))
+                                    .clickable {
+                                        boardExpanded = false
+                                        MyraaAgentMonitor.openChat(c.id)
+                                    }
+                                    .padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("${c.agent} · ${c.title} (${c.state})", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (c.summary.isNotBlank()) {
+                                        Text(c.summary, color = Color.White.copy(alpha = 0.6f), fontSize = 10.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                Icon(Icons.Default.OpenInNew, contentDescription = "Open", tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+
+                    // 5. Assign Quick Task to AGY / Agents
+                    Text("ASSIGN TASK", color = HudCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("AGY" to "Antigravity", "CLAUDE" to "Claude Code", "OPENCODE" to "OpenCode", "CODEX" to "Codex").forEach { (id, label) ->
+                            val picked = selectedAgent == id
+                            Text(
+                                text = label,
+                                color = if (picked) Color(0xFF020205) else Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (picked) HudCyan else Color.White.copy(alpha = 0.08f))
+                                    .clickable { selectedAgent = id }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+
+                    val submitQuickTask: () -> Unit = {
+                        val goal = quickGoal.trim()
+                        if (goal.isNotEmpty()) {
+                            quickGoal = ""
+                            scope.launch {
+                                val res = MyraaAgentMonitor.startTask(selectedAgent, goal, null)
+                                val msg = res.optString("message", res.optString("error", "Task sent"))
+                                AppToastHelper.showToast(msg, if (res.optBoolean("ok")) ChatToastType.SUCCESS else ChatToastType.ERROR)
+                            }
+                        }
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = quickGoal,
+                            onValueChange = { quickGoal = it },
+                            placeholder = { Text("Tell $selectedAgent what to build or check...", color = Color.White.copy(alpha = 0.4f), fontSize = 12.sp) },
+                            modifier = Modifier.weight(1f),
+                            maxLines = 3,
+                            shape = RoundedCornerShape(14.dp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { submitQuickTask() }),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                cursorColor = HudCyan,
+                                focusedBorderColor = HudCyan,
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.2f)
+                            )
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(HudCyan)
+                                .clickable { submitQuickTask() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Send, contentDescription = "Send task", tint = Color(0xFF020205), modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniActionButton(
+    label: String,
+    color: Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(color.copy(alpha = 0.18f))
+            .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = label, tint = color, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    }
+}

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/cinecode-clean
+      - feature/myraa-integration
   workflow_dispatch:
 
 permissions:

@@ -1,0 +1,1178 @@
+package ai.antigem.myraa
+
+import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.provider.ContactsContract
+import android.provider.MediaStore
+import android.provider.Settings
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import android.util.Log
+import android.view.KeyEvent
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.lang.ref.WeakReference
+import java.nio.charset.StandardCharsets
+import java.security.KeyStore
+import java.text.Normalizer
+import java.util.Calendar
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * Security-audited native bridge for MYRAA inside CineCode-AI.
+ *
+ * - Keeps Gemini API key encrypted in AndroidKeyStore (AES-256-GCM).
+ * - Connects exclusively to official Google Gemini REST/WebSocket APIs plus explicit user intents.
+ * - Executes phone actions strictly against [APPROVED_ACTIONS] with 60s confirmation tokens for [SENSITIVE_ACTIONS].
+ * - Bridges Gemini Live tool calls directly to [MyraaAgentMonitor] for AGY, Claude Code, OpenCode, and Codex.
+ */
+class MyraaNativeBridge(
+    private val context: Context,
+    private val activityRef: () -> Activity?,
+    private val onRequestPermission: (permission: String, onResult: (Boolean) -> Unit) -> Unit,
+    private val onCloseAssistant: () -> Unit
+) {
+
+    companion object {
+        private const val TAG = "MyraaNativeBridge"
+        private const val KEY_ALIAS = "cinecode_myraa_gemini_aes_key"
+        private const val PREFS = "cinecode_myraa_secure"
+        private const val PREF_ENCRYPTED_KEY = "gemini_key_v1"
+        private const val PREF_SETUP = "setup_complete"
+        private const val PREF_VALIDATED = "gemini_validated"
+        private const val LIVE_MODEL = "models/gemini-3.1-flash-live-preview"
+        private const val MEMORY_MODEL = "gemini-3.5-flash"
+
+        private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+
+        private val APPROVED_ACTIONS = setOf(
+            "OPEN_APP", "OPEN_CAMERA", "OPEN_GALLERY", "OPEN_SETTINGS",
+            "OPEN_WIFI_SETTINGS", "OPEN_BLUETOOTH_SETTINGS", "OPEN_BATTERY_SETTINGS",
+            "OPEN_DISPLAY_SETTINGS", "OPEN_STORAGE_SETTINGS", "OPEN_HOTSPOT_SETTINGS",
+            "OPEN_ACCESSIBILITY_SETTINGS", "OPEN_NOTIFICATION_SETTINGS", "OPEN_DND_SETTINGS",
+            "CHANGE_BRIGHTNESS", "CLOSE_MYRAAA", "OPEN_MAPS", "START_NAVIGATION",
+            "START_TIMER", "CREATE_ALARM", "CREATE_REMINDER", "CREATE_CALENDAR_EVENT",
+            "CALL_CONTACT", "PREPARE_SMS", "SEND_SMS", "PREPARE_WHATSAPP_MESSAGE",
+            "SEND_WHATSAPP_MESSAGE", "WEB_SEARCH", "YOUTUBE_SEARCH",
+            "MEDIA_PLAY", "MEDIA_PAUSE", "MEDIA_NEXT", "MEDIA_PREVIOUS",
+            "CHANGE_MEDIA_VOLUME", "FLASHLIGHT_ON", "FLASHLIGHT_OFF",
+            "READ_NOTIFICATION", "CONTROL_3D_CAMERA", "OPEN_MYRAAA_SETTINGS",
+            "OPEN_API_SETUP", "START_BACKGROUND_MODE", "STOP_BACKGROUND_MODE",
+            "STOP_SPEAKING", "CANCEL_PENDING_ACTION"
+        )
+
+        private val SENSITIVE_ACTIONS = setOf(
+            "CALL_CONTACT", "SEND_SMS", "SEND_WHATSAPP_MESSAGE",
+            "CREATE_REMINDER", "CREATE_CALENDAR_EVENT"
+        )
+
+        private val CINECODE_TOOL_NAMES = setOf(
+            "cinecodeGetAgentStatus",
+            "cinecodeStartAgentTask",
+            "cinecodeSendToTask",
+            "cinecodeResolveApproval",
+            "cinecodeStopTask",
+            "cinecodeOpenAppScreen"
+        )
+    }
+
+    private data class PendingConfirmation(
+        val action: String,
+        val fingerprint: String,
+        val expiresAt: Long
+    )
+
+    private data class AppEntry(val label: String, val packageName: String)
+    private data class ContactEntry(val name: String, val phone: String)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
+    private val confirmations = ConcurrentHashMap<String, PendingConfirmation>()
+
+    private var webViewRef = WeakReference<WebView?>(null)
+    @Volatile private var geminiSocket: WebSocket? = null
+    @Volatile private var geminiReady = false
+    private var geminiSetupTimeout: Runnable? = null
+
+    fun attachWebView(webView: WebView?) {
+        webViewRef = WeakReference(webView)
+    }
+
+    fun destroy() {
+        stopGeminiInternal()
+        confirmations.clear()
+        webViewRef.clear()
+    }
+
+    @JavascriptInterface
+    fun invoke(callId: String, _pluginName: String, methodName: String, argsJson: String) {
+        val args = runCatching { JSONObject(argsJson) }.getOrDefault(JSONObject())
+        when (methodName) {
+            "getApiStatus" -> resolveOk(callId, apiStatus())
+            "testAndSaveGeminiKey" -> handleTestAndSaveGeminiKey(callId, args)
+            "completeApiSetup" -> handleCompleteApiSetup(callId)
+            "deleteGeminiKey" -> handleDeleteGeminiKey(callId, args)
+            "openOfficialApiPage" -> {
+                startActivitySafe(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/app/apikey")))
+                resolveOk(callId, JSONObject())
+            }
+            "readClipboard" -> resolveOk(callId, readClipboardJson())
+            "requestMicrophonePermission" -> handleMicPermission(callId)
+            "startGemini" -> handleStartGemini(callId, args)
+            "sendGeminiAudio" -> {
+                sendRealtime("audio/pcm;rate=16000", args.optString("base64", ""))
+                resolveOk(callId, JSONObject())
+            }
+            "sendGeminiVideo" -> {
+                sendRealtime("image/jpeg", args.optString("base64", ""))
+                resolveOk(callId, JSONObject())
+            }
+            "sendGeminiText" -> handleSendGeminiText(callId, args)
+            "sendToolResponse" -> handleSendToolResponse(callId, args)
+            "stopGemini" -> {
+                stopGeminiInternal()
+                resolveOk(callId, JSONObject())
+            }
+            "consolidateMemories" -> handleConsolidateMemories(callId, args)
+            "listLaunchableApps" -> resolveOk(callId, listAppsJson())
+            "resolveContacts" -> handleResolveContacts(callId, args)
+            "createConfirmation" -> handleCreateConfirmation(callId, args)
+            "executeAction" -> handleExecuteAction(callId, args)
+            "startBackgroundMode" -> resolveOk(callId, actionResult(true, "Use CineCode-AI Settings → Jarvis for background wake mode."))
+            "stopBackgroundMode" -> resolveOk(callId, actionResult(true, "Background voice mode stopped."))
+            else -> resolveErr(callId, "Method $methodName is not supported.")
+        }
+    }
+
+    // ------------------------------------------------------------------ Gemini REST & Live WS
+
+    private fun handleTestAndSaveGeminiKey(callId: String, args: JSONObject) {
+        val candidate = args.optString("apiKey", "").trim()
+        if (candidate.isEmpty()) {
+            resolveErr(callId, "Enter a Gemini API key first.")
+            return
+        }
+        scope.launch {
+            try {
+                val request = Request.Builder()
+                    .url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=${Uri.encode(candidate)}")
+                    .get()
+                    .build()
+                http.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        val result = apiStatus().put("ok", false).put("message", googleApiError(response, candidate))
+                        resolveOk(callId, result)
+                        return@launch
+                    }
+                }
+                val encrypted = encryptWithRecovery(candidate)
+                prefs().edit()
+                    .putString(PREF_ENCRYPTED_KEY, encrypted)
+                    .putBoolean(PREF_VALIDATED, true)
+                    .apply()
+                resolveOk(callId, apiStatus().put("ok", true).put("message", "API connected successfully."))
+            } catch (e: Exception) {
+                resolveOk(
+                    callId,
+                    apiStatus().put("ok", false).put("message", "Gemini connection failed (${e.javaClass.simpleName}).")
+                )
+            }
+        }
+    }
+
+    private fun handleCompleteApiSetup(callId: String) {
+        val status = apiStatus()
+        if (!status.optBoolean("configured") || !status.optBoolean("validated")) {
+            resolveErr(callId, "A tested Gemini key is required.")
+            return
+        }
+        prefs().edit().putBoolean(PREF_SETUP, true).apply()
+        resolveOk(callId, JSONObject().put("ok", true))
+    }
+
+    private fun handleDeleteGeminiKey(callId: String, args: JSONObject) {
+        if (!args.optBoolean("confirmed", false)) {
+            resolveErr(callId, "Confirmation is required.")
+            return
+        }
+        stopGeminiInternal()
+        prefs().edit()
+            .remove(PREF_ENCRYPTED_KEY)
+            .putBoolean(PREF_VALIDATED, false)
+            .putBoolean(PREF_SETUP, false)
+            .apply()
+        resolveOk(callId, JSONObject().put("ok", true))
+    }
+
+    private fun handleStartGemini(callId: String, args: JSONObject) {
+        val basePrompt = args.optString("systemInstruction", "")
+        if (basePrompt.isBlank()) {
+            resolveErr(callId, "MYRAA system instruction is missing.")
+            return
+        }
+        val apiKey = runCatching { decryptSavedKey() }.getOrElse { "" }
+        if (apiKey.isEmpty()) {
+            resolveErr(callId, "No Gemini API key is configured. Open API Setup.")
+            return
+        }
+        val baseTools = args.optJSONArray("tools") ?: JSONArray()
+        val mergedTools = mergeCineCodeTools(baseTools)
+        val enrichedPrompt = basePrompt + "\n" + MyraaAgentMonitor.buildGeminiContextText()
+
+        stopGeminiInternal()
+        emitStatus("connecting_gemini")
+        try {
+            val generation = JSONObject()
+                .put("responseModalities", JSONArray().put("AUDIO"))
+                .put(
+                    "speechConfig",
+                    JSONObject().put(
+                        "voiceConfig",
+                        JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", "Aoede"))
+                    )
+                )
+            val setup = JSONObject()
+                .put("model", LIVE_MODEL)
+                .put("generationConfig", generation)
+                .put("inputAudioTranscription", JSONObject())
+                .put("outputAudioTranscription", JSONObject())
+                .put(
+                    "systemInstruction",
+                    JSONObject().put("parts", JSONArray().put(JSONObject().put("text", enrichedPrompt)))
+                )
+                .put("tools", mergedTools)
+
+            val setupMessage = JSONObject().put("setup", setup).toString()
+            val req = Request.Builder()
+                .url("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${Uri.encode(apiKey)}")
+                .build()
+
+            geminiSocket = http.newWebSocket(req, object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.send(setupMessage)
+                    cancelSetupTimeout()
+                    geminiSetupTimeout = Runnable {
+                        if (geminiSocket === webSocket && !geminiReady) {
+                            geminiSocket = null
+                            webSocket.cancel()
+                            emitError("Gemini Live setup timed out. Check the network and tap ON again.", "TIMEOUT")
+                        }
+                    }.also { mainHandler.postDelayed(it, 15_000L) }
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    handleGeminiMessage(webSocket, text)
+                }
+
+                override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                    handleGeminiMessage(webSocket, bytes.utf8())
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(code, reason)
+                }
+
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    cancelSetupTimeout()
+                    geminiReady = false
+                    if (geminiSocket === webSocket) geminiSocket = null
+                    if (code != 1000) {
+                        emitError(
+                            "Gemini Live closed ($code). Try again or open API Setup.",
+                            if (code == 1008) "INVALID_API_KEY" else "LIVE_CLOSED"
+                        )
+                    }
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    cancelSetupTimeout()
+                    geminiReady = false
+                    if (geminiSocket === webSocket) geminiSocket = null
+                    val code = response?.code ?: 0
+                    val isAuth = code == 401 || code == 403
+                    emitError(
+                        if (isAuth) "Google rejected the saved Gemini API key. Update or test it in API Setup."
+                        else "Gemini Live connection failed. Check internet and try again.",
+                        if (isAuth) "INVALID_API_KEY" else "NETWORK"
+                    )
+                }
+            })
+            resolveOk(callId, JSONObject().put("ok", true))
+        } catch (e: Exception) {
+            resolveErr(callId, "Gemini Live could not be initialized: ${e.message}")
+        }
+    }
+
+    private fun handleSendGeminiText(callId: String, args: JSONObject) {
+        val text = args.optString("text", "").trim()
+        if (text.isNotEmpty() && geminiSocket != null) {
+            runCatching {
+                geminiSocket?.send(
+                    JSONObject().put("realtimeInput", JSONObject().put("text", text)).toString()
+                )
+                emitEvent(
+                    "geminiMessage",
+                    JSONObject().put("type", "transcription").put("role", "user").put("text", text)
+                )
+            }
+        }
+        resolveOk(callId, JSONObject())
+    }
+
+    private fun handleSendToolResponse(callId: String, args: JSONObject) {
+        val ws = geminiSocket
+        if (ws != null) {
+            runCatching {
+                val fnResp = JSONObject()
+                    .put("id", args.optString("id", ""))
+                    .put("name", args.optString("name", ""))
+                    .put("response", JSONObject().put("output", args.opt("output")))
+                ws.send(
+                    JSONObject()
+                        .put("toolResponse", JSONObject().put("functionResponses", JSONArray().put(fnResp)))
+                        .toString()
+                )
+            }
+        }
+        resolveOk(callId, JSONObject())
+    }
+
+    private fun handleConsolidateMemories(callId: String, args: JSONObject) {
+        val prompt = args.optString("prompt", "")
+        scope.launch {
+            try {
+                val key = decryptSavedKey()
+                if (key.isEmpty()) {
+                    resolveErr(callId, "No API key.")
+                    return@launch
+                }
+                val bodyJson = JSONObject()
+                    .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+                    .put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
+                val req = Request.Builder()
+                    .url("https://generativelanguage.googleapis.com/v1beta/models/$MEMORY_MODEL:generateContent")
+                    .header("x-goog-api-key", key)
+                    .post(bodyJson.toString().toRequestBody(JSON_MEDIA))
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful || resp.body == null) {
+                        resolveErr(callId, "Memory service unavailable.")
+                        return@launch
+                    }
+                    val root = JSONObject(resp.body!!.string())
+                    val text = root.getJSONArray("candidates").getJSONObject(0)
+                        .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+                    resolveOk(callId, JSONObject().put("json", text))
+                }
+            } catch (_: Exception) {
+                resolveErr(callId, "Memory consolidation unavailable.")
+            }
+        }
+    }
+
+    private fun handleGeminiMessage(ws: WebSocket, rawText: String) {
+        try {
+            val root = JSONObject(rawText)
+            if (root.has("setupComplete") || root.has(PREF_SETUP)) {
+                cancelSetupTimeout()
+                geminiReady = true
+                emitStatus("connected")
+            }
+            val content = root.optJSONObject("serverContent") ?: root.optJSONObject("server_content")
+            if (content != null) {
+                if (content.optBoolean("interrupted")) emitEvent("geminiMessage", JSONObject().put("type", "interrupted"))
+                if (content.optBoolean("turnComplete") || content.optBoolean("turn_complete")) {
+                    emitEvent("geminiMessage", JSONObject().put("type", "turnComplete"))
+                }
+                val modelTurn = content.optJSONObject("modelTurn") ?: content.optJSONObject("model_turn")
+                val parts = modelTurn?.optJSONArray("parts")
+                if (parts != null) {
+                    for (i in 0 until parts.length()) {
+                        val part = parts.optJSONObject(i) ?: continue
+                        val inline = part.optJSONObject("inlineData") ?: part.optJSONObject("inline_data")
+                        if (inline != null && inline.has("data")) {
+                            emitEvent("geminiMessage", JSONObject().put("type", "audio").put("audio", inline.optString("data")))
+                        }
+                        if (part.has("text")) {
+                            val txt = part.optString("text")
+                            if (txt.isNotEmpty()) emitTranscription("model", txt)
+                        }
+                    }
+                }
+                (content.optJSONObject("outputTranscription") ?: content.optJSONObject("output_transcription"))
+                    ?.optString("text")?.takeIf { it.isNotEmpty() }?.let { emitTranscription("model", it) }
+                (content.optJSONObject("inputTranscription") ?: content.optJSONObject("input_transcription"))
+                    ?.optString("text")?.takeIf { it.isNotEmpty() }?.let { emitTranscription("user", it) }
+            }
+
+            val toolCall = root.optJSONObject("toolCall") ?: root.optJSONObject("tool_call")
+            val calls = toolCall?.optJSONArray("functionCalls") ?: toolCall?.optJSONArray("function_calls")
+            if (calls != null) {
+                for (i in 0 until calls.length()) {
+                    val fn = calls.optJSONObject(i) ?: continue
+                    val fnName = fn.optString("name")
+                    val fnId = fn.optString("id")
+                    val fnArgs = fn.optJSONObject("args") ?: JSONObject()
+                    if (fnName in CINECODE_TOOL_NAMES) {
+                        handleCineCodeToolCall(ws, fnId, fnName, fnArgs)
+                    } else {
+                        emitEvent(
+                            "geminiMessage",
+                            JSONObject()
+                                .put("type", "toolCall")
+                                .put("callId", fnId)
+                                .put("name", fnName)
+                                .put("args", fnArgs)
+                        )
+                    }
+                }
+            }
+        } catch (e: JSONException) {
+            Log.w(TAG, "Unreadable live event", e)
+            emitError("Gemini returned an unreadable live event.", "PROTOCOL")
+        }
+    }
+
+    private fun handleCineCodeToolCall(ws: WebSocket, fnId: String, fnName: String, fnArgs: JSONObject) {
+        scope.launch {
+            val output = when (fnName) {
+                "cinecodeGetAgentStatus" -> MyraaAgentMonitor.toStatusJson()
+                "cinecodeStartAgentTask" -> MyraaAgentMonitor.startTask(
+                    agentName = fnArgs.optString("agent", "AGY"),
+                    goal = fnArgs.optString("goal", ""),
+                    title = fnArgs.optString("title", "").takeIf { it.isNotBlank() }
+                )
+                "cinecodeSendToTask" -> MyraaAgentMonitor.replyToTask(
+                    taskId = fnArgs.optString("taskId", ""),
+                    message = fnArgs.optString("message", ""),
+                    interrupt = fnArgs.optBoolean("interrupt", false)
+                )
+                "cinecodeResolveApproval" -> MyraaAgentMonitor.resolveApproval(
+                    chatId = fnArgs.optString("chatId", "").takeIf { it.isNotBlank() },
+                    allow = fnArgs.optBoolean("allow", false),
+                    reason = fnArgs.optString("reason", "").takeIf { it.isNotBlank() }
+                )
+                "cinecodeStopTask" -> MyraaAgentMonitor.stopTask(fnArgs.optString("taskId", ""))
+                "cinecodeOpenAppScreen" -> {
+                    val chatId = fnArgs.optString("chatId", "")
+                    if (chatId.isNotBlank()) MyraaAgentMonitor.openChat(chatId)
+                    else MyraaAgentMonitor.openScreen(fnArgs.optString("screen", "CHAT"))
+                }
+                else -> JSONObject().put("ok", false).put("error", "Unknown tool $fnName")
+            }
+            val resp = JSONObject().put(
+                "toolResponse",
+                JSONObject().put(
+                    "functionResponses",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("id", fnId)
+                            .put("name", fnName)
+                            .put("response", JSONObject().put("output", output))
+                    )
+                )
+            )
+            runCatching { ws.send(resp.toString()) }
+        }
+    }
+
+    private fun mergeCineCodeTools(baseTools: JSONArray): JSONArray {
+        val out = JSONArray()
+        val decls = JSONArray()
+        for (i in 0 until baseTools.length()) {
+            val item = baseTools.optJSONObject(i) ?: continue
+            val existing = item.optJSONArray("functionDeclarations")
+            if (existing != null) {
+                for (j in 0 until existing.length()) {
+                    decls.put(existing.get(j))
+                }
+            }
+        }
+        decls.put(toolSchema("cinecodeGetAgentStatus", "Get live status of Antigravity (AGY), Claude Code, OpenCode, and Codex: running tasks, completed results, pending approvals, and queued steps.", emptyList()))
+        decls.put(
+            toolSchema(
+                "cinecodeStartAgentTask",
+                "Start a new coding task using Antigravity (AGY), Claude Code, OpenCode, or Codex.",
+                listOf("goal"),
+                "agent" to prop("STRING", "AGY, CLAUDE, OPENCODE, or CODEX (default AGY)"),
+                "goal" to prop("STRING", "Detailed instruction or coding task for the agent"),
+                "title" to prop("STRING", "Optional short title")
+            )
+        )
+        decls.put(
+            toolSchema(
+                "cinecodeSendToTask",
+                "Send a follow-up message or instruction to a running or finished agent task or active chat.",
+                listOf("message"),
+                "taskId" to prop("STRING", "Optional task or chat id (defaults to active chat)"),
+                "message" to prop("STRING", "Message to send"),
+                "interrupt" to prop("BOOLEAN", "True to stop running turn before sending")
+            )
+        )
+        decls.put(
+            toolSchema(
+                "cinecodeResolveApproval",
+                "Approve or deny a pending tool/terminal permission request for AGY or another agent ONLY after explicit user confirmation.",
+                listOf("allow"),
+                "chatId" to prop("STRING", "Optional task/chat id"),
+                "allow" to prop("BOOLEAN", "true to approve, false to deny"),
+                "reason" to prop("STRING", "Optional denial reason")
+            )
+        )
+        decls.put(
+            toolSchema(
+                "cinecodeStopTask",
+                "Stop a currently running agent task or active chat generation.",
+                emptyList(),
+                "taskId" to prop("STRING", "Optional task id")
+            )
+        )
+        decls.put(
+            toolSchema(
+                "cinecodeOpenAppScreen",
+                "Navigate inside CineCode-AI to CHAT, IDE, TERMINAL, BROWSER, NOTES, FILES, RUN, or open a specific chat by chatId.",
+                emptyList(),
+                "screen" to prop("STRING", "CHAT, IDE, TERMINAL, BROWSER, NOTES, FILES, or RUN"),
+                "chatId" to prop("STRING", "Optional chat id to open in CHAT")
+            )
+        )
+        out.put(JSONObject().put("functionDeclarations", decls))
+        return out
+    }
+
+    private fun prop(type: String, desc: String) = JSONObject().put("type", type).put("description", desc)
+
+    private fun toolSchema(name: String, desc: String, required: List<String>, vararg props: Pair<String, JSONObject>) =
+        JSONObject().apply {
+            put("name", name)
+            put("description", desc)
+            put("parameters", JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject().apply { props.forEach { (k, v) -> put(k, v) } })
+                if (required.isNotEmpty()) put("required", JSONArray(required))
+            })
+        }
+
+    // ------------------------------------------------------------------ Permissions & Safe Phone Actions
+
+    private fun handleMicPermission(callId: String) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            resolveOk(callId, JSONObject().put("granted", true))
+        } else {
+            onRequestPermission(Manifest.permission.RECORD_AUDIO) { granted ->
+                resolveOk(callId, JSONObject().put("granted", granted))
+            }
+        }
+    }
+
+    private fun handleResolveContacts(callId: String, args: JSONObject) {
+        val query = args.optString("query", "")
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            resolveContactsNow(callId, query)
+        } else {
+            onRequestPermission(Manifest.permission.READ_CONTACTS) { granted ->
+                if (granted) resolveContactsNow(callId, query)
+                else resolveErr(callId, "Contacts permission was denied.")
+            }
+        }
+    }
+
+    private fun resolveContactsNow(callId: String, query: String) {
+        val arr = JSONArray()
+        for (c in findContacts(query)) {
+            arr.put(JSONObject().put("name", c.name).put("phone", c.phone))
+        }
+        resolveOk(callId, JSONObject().put("contacts", arr))
+    }
+
+    private fun handleCreateConfirmation(callId: String, args: JSONObject) {
+        val action = args.optJSONObject("action")
+        val name = action?.optString("action").orEmpty()
+        if (action == null || name !in APPROVED_ACTIONS) {
+            resolveErr(callId, "Unknown action rejected.")
+            return
+        }
+        val token = UUID.randomUUID().toString()
+        val expiresAt = System.currentTimeMillis() + 60_000L
+        confirmations[token] = PendingConfirmation(name, fingerprint(action), expiresAt)
+        val now = System.currentTimeMillis()
+        confirmations.entries.removeIf { it.value.expiresAt < now }
+        resolveOk(callId, JSONObject().put("token", token).put("expiresAt", expiresAt))
+    }
+
+    private fun handleExecuteAction(callId: String, args: JSONObject) {
+        val action = args.optJSONObject("action")
+        if (action == null) {
+            resolveErr(callId, "Missing Android action.")
+            return
+        }
+        val name = action.optString("action", "")
+        if (name !in APPROVED_ACTIONS) {
+            resolveOk(callId, actionResult(false, "Unknown action rejected by the native allowlist."))
+            return
+        }
+        if (needsContacts(name) && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            onRequestPermission(Manifest.permission.READ_CONTACTS) { granted ->
+                if (!granted) resolveOk(callId, actionResult(false, "Contacts permission was denied."))
+                else handleExecuteAction(callId, args)
+            }
+            return
+        }
+        if ((name == "FLASHLIGHT_ON" || name == "FLASHLIGHT_OFF") && ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            onRequestPermission(Manifest.permission.CAMERA) { granted ->
+                if (!granted) resolveOk(callId, actionResult(false, "Camera permission was denied."))
+                else handleExecuteAction(callId, args)
+            }
+            return
+        }
+        if (name in SENSITIVE_ACTIONS && !validConfirmation(action)) {
+            resolveOk(callId, actionResult(false, "Fresh confirmation is required before this action."))
+            return
+        }
+        resolveOk(callId, executeActionNow(action))
+    }
+
+    private fun executeActionNow(action: JSONObject): JSONObject {
+        val name = action.optString("action")
+        return try {
+            when (name) {
+                "OPEN_APP" -> openApp(action.optString("target"))
+                "OPEN_CAMERA" -> {
+                    startActivitySafe(Intent(MediaStore.ACTION_IMAGE_CAPTURE))
+                    actionResult(true, "Camera opened. Android keeps capture under your control.")
+                }
+                "OPEN_GALLERY" -> {
+                    startActivitySafe(Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI))
+                    actionResult(true, "Gallery opened.")
+                }
+                "OPEN_SETTINGS" -> openSettings(Settings.ACTION_SETTINGS, "Android settings opened.")
+                "OPEN_WIFI_SETTINGS" -> openSettings(Settings.ACTION_WIFI_SETTINGS, "Wi-Fi settings opened.")
+                "OPEN_BLUETOOTH_SETTINGS" -> openSettings(Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth settings opened.")
+                "OPEN_BATTERY_SETTINGS" -> openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS, "Battery settings opened.")
+                "OPEN_DISPLAY_SETTINGS" -> openSettings(Settings.ACTION_DISPLAY_SETTINGS, "Display settings opened.")
+                "OPEN_STORAGE_SETTINGS" -> openSettings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS, "Storage settings opened.")
+                "OPEN_HOTSPOT_SETTINGS" -> openSettings(Settings.ACTION_WIRELESS_SETTINGS, "Wireless settings opened.")
+                "OPEN_ACCESSIBILITY_SETTINGS" -> openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS, "Accessibility settings opened.")
+                "OPEN_NOTIFICATION_SETTINGS" -> openSettings("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS", "Notification Access opened. Enable MYRAA only if desired.")
+                "OPEN_DND_SETTINGS" -> openSettings(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS, "Do Not Disturb settings opened.")
+                "CHANGE_BRIGHTNESS" -> changeBrightness(action.optInt("volume", action.optInt("value", 50)))
+                "CLOSE_MYRAAA" -> {
+                    mainHandler.post { onCloseAssistant() }
+                    actionResult(true, "Returned to workspace.")
+                }
+                "OPEN_MAPS" -> openUri("geo:0,0?q=${Uri.encode(first(action, "destination", "query", "target"))}", null, "Maps opened.")
+                "START_NAVIGATION" -> openNavigation(first(action, "destination", "query", "target"))
+                "START_TIMER" -> startTimer(action.optInt("durationSeconds", 0), action.optString("title", "MYRAA timer"))
+                "CREATE_ALARM" -> createAlarm(action)
+                "CREATE_REMINDER", "CREATE_CALENDAR_EVENT" -> createCalendar(action)
+                "CALL_CONTACT" -> prepareCall(action.optString("target"))
+                "PREPARE_SMS", "SEND_SMS" -> prepareSms(action.optString("target"), action.optString("message"))
+                "PREPARE_WHATSAPP_MESSAGE", "SEND_WHATSAPP_MESSAGE" -> prepareWhatsApp(action.optString("target"), action.optString("message"))
+                "WEB_SEARCH" -> webSearch(first(action, "query", "target"))
+                "YOUTUBE_SEARCH" -> openUri("https://www.youtube.com/results?search_query=${Uri.encode(first(action, "query", "target"))}", "com.google.android.youtube", "YouTube search opened.")
+                "MEDIA_PLAY" -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY, "Play command sent.")
+                "MEDIA_PAUSE" -> mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE, "Pause command sent.")
+                "MEDIA_NEXT" -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT, "Next command sent.")
+                "MEDIA_PREVIOUS" -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Previous command sent.")
+                "CHANGE_MEDIA_VOLUME" -> changeVolume(action.optInt("volume", 50))
+                "FLASHLIGHT_ON" -> setTorch(true)
+                "FLASHLIGHT_OFF" -> setTorch(false)
+                "READ_NOTIFICATION" -> readNotifications()
+                "CANCEL_PENDING_ACTION" -> {
+                    confirmations.clear()
+                    actionResult(true, "Pending Android actions cancelled.")
+                }
+                "CONTROL_3D_CAMERA", "OPEN_MYRAAA_SETTINGS", "OPEN_API_SETUP", "STOP_SPEAKING" ->
+                    actionResult(true, "MYRAA interface action acknowledged.")
+                else -> actionResult(false, "Action not implemented.")
+            }
+        } catch (_: ActivityNotFoundException) {
+            actionResult(false, "No compatible application is installed for this action.")
+        } catch (_: SecurityException) {
+            actionResult(false, "Android permission is unavailable for this action.")
+        } catch (_: Exception) {
+            actionResult(false, "Android could not complete this action.")
+        }
+    }
+
+    // ------------------------------------------------------------------ Helpers
+
+    private fun readClipboardJson(): JSONObject {
+        var text = ""
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        if (clipboard != null && clipboard.hasPrimaryClip()) {
+            val item = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+            text = item?.coerceToText(context)?.toString().orEmpty()
+        }
+        return JSONObject().put("text", text)
+    }
+
+    private fun listAppsJson(): JSONObject {
+        val arr = JSONArray()
+        for (a in installedApps()) {
+            arr.put(JSONObject().put("label", a.label).put("packageName", a.packageName))
+        }
+        return JSONObject().put("apps", arr)
+    }
+
+    private fun openApp(query: String): JSONObject {
+        val apps = installedApps()
+        val needle = normalize(query)
+        val matches = apps.filter {
+            val n = normalize(it.label)
+            it.packageName == query || n == needle || n.contains(needle) || needle.contains(n)
+        }.toMutableList()
+        if (matches.isEmpty() && apps.isNotEmpty()) {
+            val best = apps.minBy { levenshtein(needle, normalize(it.label)) }
+            if (levenshtein(needle, normalize(best.label)) <= maxOf(2, needle.length / 3)) {
+                matches.add(best)
+            }
+        }
+        if (matches.isEmpty()) return actionResult(false, "I couldn't find $query on this phone.")
+        if (matches.size > 1) {
+            val names = matches.take(4).joinToString(", ") { it.label }
+            return actionResult(false, "I found more than one matching app: $names. Which one should I open?")
+        }
+        val match = matches.first()
+        val launch = context.packageManager.getLaunchIntentForPackage(match.packageName)
+            ?: return actionResult(false, "${match.label} could not be launched.")
+        startActivitySafe(launch)
+        return actionResult(true, "${match.label} opened.")
+    }
+
+    private fun installedApps(): List<AppEntry> {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val infos: List<ResolveInfo> = if (Build.VERSION.SDK_INT >= 33) {
+            context.packageManager.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(131072L))
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.queryIntentActivities(intent, 131072)
+        }
+        val unique = HashMap<String, AppEntry>()
+        for (info in infos) {
+            val pkg = info.activityInfo.packageName
+            val label = info.loadLabel(context.packageManager).toString()
+            unique[pkg] = AppEntry(label, pkg)
+        }
+        return unique.values.sortedBy { it.label.lowercase(Locale.ROOT) }
+    }
+
+    private fun findContacts(query: String): List<ContactEntry> {
+        val result = ArrayList<ContactEntry>()
+        val needle = normalize(query)
+        val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
+        context.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            projection, null, null,
+            "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(0) ?: continue
+                val phone = cursor.getString(1) ?: continue
+                if (needle.isEmpty() || normalize(name).contains(needle) || needle.contains(normalize(name))) {
+                    result.add(ContactEntry(name, phone))
+                }
+            }
+        }
+        return result
+    }
+
+    private fun uniqueContact(target: String, failureOut: MutableList<String>): ContactEntry? {
+        val matches = findContacts(target).distinctBy { it.name + it.phone }
+        if (matches.isEmpty()) {
+            failureOut.add("I couldn't find a contact named $target.")
+            return null
+        }
+        if (matches.size > 1) {
+            failureOut.add("I found more than one contact: ${matches.take(5).joinToString(", ") { it.name }}. Which one should I use?")
+            return null
+        }
+        return matches.first()
+    }
+
+    private fun prepareCall(target: String): JSONObject {
+        val err = ArrayList<String>()
+        val c = uniqueContact(target, err) ?: return actionResult(false, err.firstOrNull() ?: "Contact not found.")
+        startActivitySafe(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(c.phone)}")))
+        return userTapResult("Opened ${c.name} in the dialer. Android requires the final Call tap.")
+    }
+
+    private fun prepareSms(target: String, message: String): JSONObject {
+        val err = ArrayList<String>()
+        val c = uniqueContact(target, err) ?: return actionResult(false, err.firstOrNull() ?: "Contact not found.")
+        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(c.phone)}")).putExtra("sms_body", message)
+        startActivitySafe(intent)
+        return userTapResult("Prepared an SMS to ${c.name}. Review it and tap Send.")
+    }
+
+    private fun prepareWhatsApp(target: String, message: String): JSONObject {
+        val err = ArrayList<String>()
+        val c = uniqueContact(target, err) ?: return actionResult(false, err.firstOrNull() ?: "Contact not found.")
+        val number = c.phone.replace(Regex("[^0-9]"), "")
+        val pkg = when {
+            packageInstalled("com.whatsapp") -> "com.whatsapp"
+            packageInstalled("com.whatsapp.w4b") -> "com.whatsapp.w4b"
+            else -> null
+        } ?: return actionResult(false, "WhatsApp is not installed.")
+        return openUri("https://wa.me/$number?text=${Uri.encode(message)}", pkg, "Prepared WhatsApp message to ${c.name}. Review and tap Send.", userTap = true)
+    }
+
+    private fun startTimer(seconds: Int, title: String): JSONObject {
+        if (seconds <= 0) return actionResult(false, "I couldn't understand the timer duration.")
+        val intent = Intent(AlarmClock.ACTION_SET_TIMER)
+            .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+            .putExtra(AlarmClock.EXTRA_MESSAGE, title)
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+        startActivitySafe(intent)
+        return actionResult(true, "Timer prepared for $seconds seconds.")
+    }
+
+    private fun createAlarm(action: JSONObject): JSONObject {
+        val ts = action.optLong("timestamp", 0L)
+        if (ts <= 0L) return actionResult(false, "Include a clear AM/PM time for the alarm.")
+        val cal = Calendar.getInstance().apply { timeInMillis = ts }
+        val intent = Intent(AlarmClock.ACTION_SET_ALARM)
+            .putExtra(AlarmClock.EXTRA_HOUR, cal.get(Calendar.HOUR_OF_DAY))
+            .putExtra(AlarmClock.EXTRA_MINUTES, cal.get(Calendar.MINUTE))
+            .putExtra(AlarmClock.EXTRA_MESSAGE, action.optString("title", "MYRAA alarm"))
+        startActivitySafe(intent)
+        return actionResult(true, "Alarm prepared for ${cal.time}.")
+    }
+
+    private fun createCalendar(action: JSONObject): JSONObject {
+        val ts = action.optLong("timestamp", 0L)
+        if (ts <= 0L) return actionResult(false, "A clear date and time are required.")
+        val intent = Intent(Intent.ACTION_INSERT)
+            .setData(CalendarContract.Events.CONTENT_URI)
+            .putExtra(CalendarContract.Events.TITLE, action.optString("title", action.optString("message", "MYRAA reminder")))
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, ts)
+        startActivitySafe(intent)
+        return userTapResult("Calendar event prepared. Review and save it.")
+    }
+
+    private fun openNavigation(dest: String): JSONObject {
+        if (dest.trim().isEmpty()) return actionResult(false, "A destination is required.")
+        return try {
+            openUri("google.navigation:q=${Uri.encode(dest)}", "com.google.android.apps.maps", "Navigation opened to $dest.")
+        } catch (_: Exception) {
+            openUri("geo:0,0?q=${Uri.encode(dest)}", null, "Maps opened to $dest.")
+        }
+    }
+
+    private fun webSearch(query: String): JSONObject {
+        if (query.trim().isEmpty()) return actionResult(false, "A search query is required.")
+        startActivitySafe(Intent(Intent.ACTION_WEB_SEARCH).putExtra("query", query))
+        return actionResult(true, "Web search opened for $query.")
+    }
+
+    private fun mediaKey(code: Int, message: String): JSONObject {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        return actionResult(true, message)
+    }
+
+    private fun changeVolume(percent: Int): JSONObject {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val clamped = percent.coerceIn(0, 100)
+        val target = Math.round((clamped * max) / 100f).coerceIn(0, max)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI)
+        return actionResult(true, "Media volume set to $clamped percent.")
+    }
+
+    private fun changeBrightness(percent: Int): JSONObject {
+        if (!Settings.System.canWrite(context)) {
+            startActivitySafe(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")))
+            return userTapResult("Allow Modify System Settings so CineCode-AI MYRAA can adjust brightness.")
+        }
+        val safePercent = percent.coerceIn(1, 100)
+        Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+        Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, Math.round((safePercent * 255) / 100f))
+        return actionResult(true, "Screen brightness set to $safePercent percent.")
+    }
+
+    private fun setTorch(enabled: Boolean): JSONObject {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        var selected: String? = null
+        for (id in manager.cameraIdList) {
+            val chars = manager.getCameraCharacteristics(id)
+            if (chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true) {
+                if (selected == null || chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK) {
+                    selected = id
+                }
+            }
+        }
+        if (selected == null) return actionResult(false, "No flashlight available.")
+        manager.setTorchMode(selected, enabled)
+        return actionResult(true, if (enabled) "Flashlight turned on." else "Flashlight turned off.")
+    }
+
+    private fun readNotifications(): JSONObject {
+        val recent = MyraaNotificationListener.recent(5)
+        if (recent.isEmpty()) {
+            startActivitySafe(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+            return userTapResult("No readable notifications buffered. Notification Access settings opened if you want to enable MYRAA.")
+        }
+        val arr = JSONArray()
+        recent.forEach { arr.put(it) }
+        return actionResult(true, "Here are the latest non-OTP notifications.").put("data", arr)
+    }
+
+    private fun validConfirmation(action: JSONObject): Boolean {
+        if (!action.optBoolean("confirmed", false)) return false
+        val token = action.optString("confirmationToken", "")
+        val pending = confirmations.remove(token) ?: return false
+        return pending.expiresAt >= System.currentTimeMillis() &&
+            pending.action == action.optString("action") &&
+            pending.fingerprint == fingerprint(action)
+    }
+
+    private fun fingerprint(action: JSONObject): String =
+        "${action.optString("action")}|${action.optString("target")}|${action.optString("message")}|${action.optString("title")}|${action.optLong("timestamp")}|${action.optInt("durationSeconds")}"
+
+    private fun needsContacts(name: String): Boolean =
+        name in setOf("CALL_CONTACT", "PREPARE_SMS", "SEND_SMS", "PREPARE_WHATSAPP_MESSAGE", "SEND_WHATSAPP_MESSAGE")
+
+    private fun packageInstalled(pkg: String): Boolean =
+        runCatching { context.packageManager.getPackageInfo(pkg, 0); true }.getOrDefault(false)
+
+    private fun startActivitySafe(intent: Intent) {
+        val act = activityRef()
+        if (act != null && !act.isFinishing && !act.isDestroyed) {
+            act.startActivity(intent)
+        } else {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }
+    }
+
+    private fun openSettings(action: String, msg: String): JSONObject {
+        startActivitySafe(Intent(action))
+        return actionResult(true, msg)
+    }
+
+    private fun openUri(uri: String, pkg: String?, msg: String, userTap: Boolean = false): JSONObject {
+        val i = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+        if (pkg != null) i.setPackage(pkg)
+        startActivitySafe(i)
+        return if (userTap) userTapResult(msg) else actionResult(true, msg)
+    }
+
+    private fun actionResult(ok: Boolean, msg: String) = JSONObject().put("ok", ok).put("message", msg)
+    private fun userTapResult(msg: String) = actionResult(true, msg).put("requiresUserTap", true)
+
+    private fun first(obj: JSONObject, vararg keys: String): String {
+        for (k in keys) {
+            val v = obj.optString(k, "").trim()
+            if (v.isNotEmpty()) return v
+        }
+        return ""
+    }
+
+    // ------------------------------------------------------------------ Crypto & WebView Eval
+
+    private fun prefs(): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun apiStatus(): JSONObject {
+        val p = prefs()
+        val enc = p.getString(PREF_ENCRYPTED_KEY, "").orEmpty()
+        return JSONObject().apply {
+            put("configured", enc.isNotEmpty())
+            put("validated", p.getBoolean(PREF_VALIDATED, false))
+            put("setupComplete", p.getBoolean(PREF_SETUP, false))
+            if (enc.isNotEmpty()) {
+                val masked = runCatching { mask(decrypt(enc)) }.getOrDefault("Saved securely")
+                put("maskedKey", masked)
+            }
+        }
+    }
+
+    private fun encryptWithRecovery(value: String): String = try {
+        encrypt(value)
+    } catch (_: Exception) {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (store.containsAlias(KEY_ALIAS)) store.deleteEntry(KEY_ALIAS)
+        encrypt(value)
+    }
+
+    private fun keystoreKey(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (!store.containsAlias(KEY_ALIAS)) {
+            val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            gen.init(
+                KeyGenParameterSpec.Builder(
+                    KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build()
+            )
+            return gen.generateKey()
+        }
+        return store.getKey(KEY_ALIAS, null) as SecretKey
+    }
+
+    private fun encrypt(value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, keystoreKey())
+        val encrypted = cipher.doFinal(value.toByteArray(StandardCharsets.UTF_8))
+        val iv = cipher.iv
+        val joined = ByteArray(iv.size + 1 + encrypted.size)
+        joined[0] = iv.size.toByte()
+        System.arraycopy(iv, 0, joined, 1, iv.size)
+        System.arraycopy(encrypted, 0, joined, iv.size + 1, encrypted.size)
+        return Base64.encodeToString(joined, Base64.NO_WRAP)
+    }
+
+    private fun decrypt(encoded: String): String {
+        val joined = Base64.decode(encoded, Base64.NO_WRAP)
+        val ivLen = joined[0].toInt() and 0xFF
+        val iv = joined.copyOfRange(1, ivLen + 1)
+        val encrypted = joined.copyOfRange(ivLen + 1, joined.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, keystoreKey(), GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(encrypted), StandardCharsets.UTF_8)
+    }
+
+    private fun decryptSavedKey(): String {
+        val enc = prefs().getString(PREF_ENCRYPTED_KEY, "").orEmpty()
+        return if (enc.isEmpty()) "" else decrypt(enc)
+    }
+
+    private fun sendRealtime(mime: String, b64: String) {
+        val ws = geminiSocket ?: return
+        if (b64.isEmpty()) return
+        runCatching {
+            val chunk = JSONObject().put("mimeType", mime).put("data", b64)
+            val field = if (mime.startsWith("audio/")) "audio" else "video"
+            ws.send(JSONObject().put("realtimeInput", JSONObject().put(field, chunk)).toString())
+        }
+    }
+
+    private fun cancelSetupTimeout() {
+        geminiSetupTimeout?.let { mainHandler.removeCallbacks(it) }
+        geminiSetupTimeout = null
+    }
+
+    private fun stopGeminiInternal() {
+        cancelSetupTimeout()
+        geminiReady = false
+        geminiSocket?.let {
+            runCatching { it.close(1000, "MYRAA session closed") }
+            geminiSocket = null
+        }
+    }
+
+    private fun emitStatus(status: String) =
+        emitEvent("geminiMessage", JSONObject().put("type", "status").put("status", status))
+
+    private fun emitTranscription(role: String, text: String) =
+        emitEvent("geminiMessage", JSONObject().put("type", "transcription").put("role", role).put("text", text))
+
+    private fun emitError(message: String, code: String) =
+        emitEvent("geminiMessage", JSONObject().put("type", "error").put("error", message).put("code", code))
+
+    private fun resolveOk(callId: String, payload: JSONObject) {
+        evalJs("window.__cinecodeMyraaResolve && window.__cinecodeMyraaResolve(${JSONObject.quote(callId)}, true, $payload);")
+    }
+
+    private fun resolveErr(callId: String, message: String) {
+        val err = JSONObject().put("message", message)
+        evalJs("window.__cinecodeMyraaResolve && window.__cinecodeMyraaResolve(${JSONObject.quote(callId)}, false, $err);")
+    }
+
+    private fun emitEvent(eventName: String, payload: JSONObject) {
+        evalJs("window.__cinecodeMyraaEmit && window.__cinecodeMyraaEmit(${JSONObject.quote(eventName)}, $payload);")
+    }
+
+    private fun evalJs(script: String) {
+        val wv = webViewRef.get() ?: return
+        mainHandler.post {
+            runCatching { wv.evaluateJavascript(script, null) }
+        }
+    }
+
+    private fun googleApiError(response: Response, candidate: String): String {
+        val detail = runCatching {
+            val body = response.body?.string().orEmpty()
+            JSONObject(body).optJSONObject("error")?.optString("message", "")
+                ?.replace(candidate, "[key hidden]")
+                ?.replace(Regex("\\s+"), " ")
+                ?.trim().orEmpty()
+        }.getOrDefault("")
+        val base = when (response.code) {
+            400, 401 -> "Google rejected this API key."
+            403 -> "Google rejected this key or API restrictions."
+            429 -> "Gemini quota reached."
+            else -> "Google Gemini returned HTTP ${response.code}."
+        }
+        return if (detail.isEmpty()) base else "$base ${detail.take(220)}"
+    }
+
+    private fun mask(key: String): String =
+        if (key.length < 8) "••••••••" else "${key.take(4)}••••••••••••${key.takeLast(3)}"
+
+    private fun normalize(input: String): String =
+        Normalizer.normalize(input, Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}"), "")
+            .lowercase(Locale.ROOT)
+            .replace(Regex("[^a-z0-9]"), "")
+
+    private fun levenshtein(a: String, b: String): Int {
+        val prev = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val cur = IntArray(b.length + 1)
+            cur[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                cur[j] = minOf(minOf(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)
+            }
+            cur.copyInto(prev)
+        }
+        return prev[b.length]
+    }
+}

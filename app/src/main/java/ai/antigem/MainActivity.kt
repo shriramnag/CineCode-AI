@@ -39,7 +39,9 @@ enum class AppViewMode {
     /** The Run screen: a folder's commands and their live output (runs keep going on other screens) */
     RUN,
     /** Private Space: passwords, API keys, 2FA and private notes, encrypted; composed only while shown */
-    PRIVATE_SPACE
+    PRIVATE_SPACE,
+    /** MYRAA 3D Assistant: Gemini Live voice, 3D avatar, phone actions, and live AGY/agent monitor */
+    MYRAA
 } 
 
 class MainActivity : ComponentActivity() {
@@ -154,6 +156,7 @@ class MainActivity : ComponentActivity() {
                     "NOTES" -> AppViewMode.NOTES
                     "FILES" -> AppViewMode.FILES
                     "RUN" -> AppViewMode.RUN
+                    "MYRAA" -> AppViewMode.MYRAA
                     else -> AppViewMode.CHAT
                 }
             }
@@ -206,6 +209,11 @@ class MainActivity : ComponentActivity() {
                         "RUN" -> {
                             previousViewMode = currentViewMode
                             currentViewMode = AppViewMode.RUN
+                        }
+
+                        "MYRAA" -> {
+                            previousViewMode = currentViewMode
+                            currentViewMode = AppViewMode.MYRAA
                         }
                     }
                     chatViewModel.consumeRequestedViewMode()
@@ -661,6 +669,36 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
 
+                                // Persistent MYRAA 3D Assistant (WebView + Live AGY & Agents monitor)
+                                var hasEverOpenedMyraa by remember { mutableStateOf(false) }
+                                if (currentViewMode == AppViewMode.MYRAA) hasEverOpenedMyraa = true
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            val isVisible = currentViewMode == AppViewMode.MYRAA
+                                            alpha = if (isVisible) 1f else 0f
+                                            translationX = if (isVisible) 0f else 20000f
+                                        }
+                                        .pageSnapshotSource(AppViewMode.MYRAA, pageOverviewInUse)
+                                        .hiddenWhileOffscreen(currentViewMode == AppViewMode.MYRAA)
+                                ) {
+                                    if (hasEverOpenedMyraa) {
+                                        ai.antigem.myraa.MyraaAssistantScreen(
+                                            isVisible = currentViewMode == AppViewMode.MYRAA,
+                                            onClose = {
+                                                currentViewMode =
+                                                    if (previousViewMode == AppViewMode.MYRAA) AppViewMode.CHAT else previousViewMode
+                                            },
+                                            onOpenJarvisSettings = {
+                                                previousViewMode = currentViewMode
+                                                currentViewMode = AppViewMode.CHAT
+                                                chatViewModel.requestSettingsSection("JARVIS")
+                                            }
+                                        )
+                                    }
+                                }
+
                                 // Floating App Switcher Across Whole App (always on; renders on top of Chat, IDE, Terminal, Browser)
                                 // Its Terminal needs a shell: SSH, server mode, or the local Linux tools (turned on here when
                                 // installed but off); without any, it offers to install the Linux tools instead.
@@ -728,6 +766,7 @@ class MainActivity : ComponentActivity() {
                                         "files" -> AppViewMode.FILES
                                         "run" -> AppViewMode.RUN
                                         "private" -> AppViewMode.PRIVATE_SPACE
+                                        "myraa" -> AppViewMode.MYRAA
                                         else -> null
                                     }
                                     when {
@@ -799,6 +838,10 @@ class MainActivity : ComponentActivity() {
                                     onNavigateToPrivateSpace = {
                                         previousViewMode = currentViewMode
                                         currentViewMode = AppViewMode.PRIVATE_SPACE
+                                    },
+                                    onNavigateToMyraa = {
+                                        previousViewMode = currentViewMode
+                                        currentViewMode = AppViewMode.MYRAA
                                     },
                                     onNavigateBack = switcherNavigateBack,
                                     onPositionSaved = { x, y ->
@@ -889,8 +932,10 @@ class MainActivity : ComponentActivity() {
                                 // Floating Video Player Overlay for active background/in-app playback controls
                                 ai.antigem.ui.components.FloatingVideoPlayerOverlay()
 
-                                // Jarvis: voice orb (only when Jarvis is turned on in Settings)
-                                ai.antigem.ui.jarvis.JarvisOverlay()
+                                // Jarvis: voice orb (hidden inside MYRAA full-screen view so voice controls don't overlap)
+                                if (currentViewMode != AppViewMode.MYRAA) {
+                                    ai.antigem.ui.jarvis.JarvisOverlay()
+                                }
 
                                 // questions only the user may answer (Jarvis' looser approval modes, the AI reply language…)
                                 ai.antigem.ui.components.UserConfirmHost()
