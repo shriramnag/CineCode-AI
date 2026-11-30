@@ -1,9 +1,15 @@
 package ai.antigem.myraa
 
+import android.content.Context
+import android.content.SharedPreferences
+import ai.antigem.data.agent.ChatCompletionMonitor
+import ai.antigem.data.context.GlobalContext
+import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.jarvis.JarvisController
 import ai.antigem.data.jarvis.JarvisManagers
 import ai.antigem.data.jarvis.JarvisTasks
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
@@ -11,21 +17,36 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Live observer and action bridge connecting MYRAA with CineCode-AI's existing
  * Antigravity (AGY), Claude Code, OpenCode, Codex, and Jarvis task engines.
  *
- * Reads live state without altering agent backends so all existing agent workflows remain intact.
+ * Tracks file edits in real time, build/tool errors, completion percentage, remaining steps,
+ * and project completion summaries without altering underlying agent execution.
  */
 object MyraaAgentMonitor {
+
+    const val CREATOR_NAME = "Shriram Nag"
+    const val CREATOR_HANDLE = "shriramnag"
+    const val PROJECT_URL = "https://github.com/shriramnag/CineCode-AI"
+    private const val PREFS_NAME = "cinecode_myraa_prefs"
+    private const val PREF_AUTO_ANNOUNCE = "auto_announce_enabled"
 
     data class RunningItem(
         val id: String,
@@ -51,6 +72,8 @@ object MyraaAgentMonitor {
         val title: String,
         val state: String,
         val summary: String,
+        val mainFiles: List<String> = emptyList(),
+        val errorSummary: String? = null,
         val updatedAt: Long
     )
 
@@ -60,6 +83,42 @@ object MyraaAgentMonitor {
         val status: String
     )
 
+    data class FileChangeItem(
+        val path: String,
+        val name: String,
+        val agent: String,
+        val status: String, // "editing" | "modified" | "added" | "deleted" | "failed"
+        val source: String // "chat" | "git"
+    )
+
+    data class ErrorItem(
+        val id: String,
+        val source: String,
+        val title: String,
+        val detail: String,
+        val timestamp: Long
+    )
+
+    data class CompletionReport(
+        val id: String,
+        val agent: String,
+        val title: String,
+        val state: String, // "done" | "failed" | "stopped"
+        val mainFiles: List<String>,
+        val errorSummary: String?,
+        val summary: String,
+        val progressLabel: String,
+        val completedAt: Long
+    )
+
+    data class LiveEvent(
+        val kind: String, // "editing" | "error" | "completed" | "failed"
+        val title: String,
+        val spokenText: String,
+        val liveContextNote: String,
+        val timestamp: Long = System.currentTimeMillis()
+    )
+
     data class Snapshot(
         val running: List<RunningItem> = emptyList(),
         val attention: List<AttentionItem> = emptyList(),
@@ -67,6 +126,16 @@ object MyraaAgentMonitor {
         val upcoming: List<UpcomingItem> = emptyList(),
         val currentChatTitle: String = "",
         val currentChatAgent: String = "AGY",
+        val activeProjectName: String = "",
+        val editingNow: List<String> = emptyList(),
+        val changedFiles: List<FileChangeItem> = emptyList(),
+        val errors: List<ErrorItem> = emptyList(),
+        val doneSteps: Int = 0,
+        val totalSteps: Int = 0,
+        val progressPercent: Int? = null,
+        val remainingItems: List<String> = emptyList(),
+        val lastCompletion: CompletionReport? = null,
+        val bannerDismissed: Boolean = false,
         val updatedAt: Long = System.currentTimeMillis()
     )
 
@@ -74,18 +143,172 @@ object MyraaAgentMonitor {
     private val _snapshot = MutableStateFlow(Snapshot())
     val snapshot: StateFlow<Snapshot> = _snapshot.asStateFlow()
 
+    private val _liveEvents = MutableSharedFlow<LiveEvent>(extraBufferCapacity = 24)
+    val liveEvents: SharedFlow<LiveEvent> = _liveEvents.asSharedFlow()
+
+    private val _autoAnnounceEnabled = MutableStateFlow(true)
+    val autoAnnounceEnabled: StateFlow<Boolean> = _autoAnnounceEnabled.asStateFlow()
+
+    @Volatile
+    var isGeminiLiveConnected: Boolean = false
+
+    private val _bannerDismissed = MutableStateFlow(false)
+
+    private var prefs: SharedPreferences? = null
+
     @Volatile
     private var started = false
 
-    fun ensureStarted() {
+    @Volatile
+    private var cachedGitFiles: List<FileChangeItem> = emptyList()
+
+    @Volatile
+    private var lastGitCheckMs: Long = 0L
+
+    private val gitCheckInFlight = AtomicBoolean(false)
+    private val seenEditingFiles = ConcurrentHashMap<String, Long>()
+    private val seenErrorIds = ConcurrentHashMap<String, Boolean>()
+    private val lastTaskStates = ConcurrentHashMap<String, JarvisTasks.State>()
+    private val seenCompletionKeys = ConcurrentHashMap<String, Boolean>()
+
+    @Volatile
+    private var lastCompletionReport: CompletionReport? = null
+
+    fun ensureStarted(context: Context? = null) {
+        if (context != null && prefs == null) {
+            val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs = sp
+            _autoAnnounceEnabled.value = sp.getBoolean(PREF_AUTO_ANNOUNCE, true)
+        }
         if (started) return
         started = true
         scope.launch {
             while (isActive) {
+                runCatching { maybeRefreshGitChanges() }
                 runCatching { refreshNow() }
                 delay(1200)
             }
         }
+        scope.launch {
+            ChatCompletionMonitor.events.collect { conv ->
+                runCatching { onChatCompleted(conv) }
+            }
+        }
+    }
+
+    fun setAutoAnnounce(context: Context, enabled: Boolean) {
+        val sp = prefs ?: context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also { prefs = it }
+        sp.edit().putBoolean(PREF_AUTO_ANNOUNCE, enabled).apply()
+        _autoAnnounceEnabled.value = enabled
+    }
+
+    fun dismissBanner() {
+        _bannerDismissed.value = true
+        _snapshot.value = _snapshot.value.copy(bannerDismissed = true)
+    }
+
+    fun clearCompletionBanner() {
+        lastCompletionReport = null
+        _bannerDismissed.value = true
+        refreshNow()
+    }
+
+    private fun resolveWorkspaceDir(): File? {
+        if (!GlobalContext.runsOnPhone) return null
+        val vm = if (JarvisController.isAttached) JarvisController.vm else null
+        val convPath = vm?.currentConversation?.value?.workspaceUri
+            ?.takeIf { it.isNotBlank() }
+            ?.removePrefix("file://")
+            ?.trimEnd('/')
+        val activePath = IdeDaemonManager.activeProject.value?.path?.takeIf { it.isNotBlank() }
+        val chosen = convPath ?: activePath ?: return null
+        val dir = File(chosen)
+        return if (dir.isDirectory && File(dir, ".git").exists()) dir else null
+    }
+
+    private fun maybeRefreshGitChanges() {
+        val now = System.currentTimeMillis()
+        if (now - lastGitCheckMs < 3000L) return
+        val dir = resolveWorkspaceDir() ?: run {
+            cachedGitFiles = emptyList()
+            return
+        }
+        if (!gitCheckInFlight.compareAndSet(false, true)) return
+        lastGitCheckMs = now
+        scope.launch(Dispatchers.IO) {
+            try {
+                val parsed = withTimeoutOrNull(1200L) {
+                    runInterruptible {
+                        val proc = ProcessBuilder("git", "status", "--porcelain")
+                            .directory(dir)
+                            .redirectErrorStream(true)
+                            .start()
+                        try {
+                            val out = proc.inputStream.bufferedReader().use { it.readText() }
+                            val code = proc.waitFor()
+                            if (code != 0) emptyList() else parseGitPorcelain(out)
+                        } finally {
+                            runCatching { proc.destroy() }
+                        }
+                    }
+                } ?: emptyList()
+                cachedGitFiles = parsed
+            } catch (_: Exception) {
+            } finally {
+                gitCheckInFlight.set(false)
+            }
+        }
+    }
+
+    private fun parseGitPorcelain(output: String): List<FileChangeItem> {
+        if (output.isBlank()) return emptyList()
+        val list = ArrayList<FileChangeItem>()
+        for (rawLine in output.lineSequence()) {
+            if (rawLine.length < 4) continue
+            val code = rawLine.substring(0, 2)
+            val rawPath = rawLine.substring(3).trim().removeSurrounding("\"")
+            val finalPath = if (rawPath.contains(" -> ")) rawPath.substringAfterLast(" -> ") else rawPath
+            if (finalPath.isBlank()) continue
+            val st = when {
+                code.contains("D") -> "deleted"
+                code.contains("A") || code == "??" -> "added"
+                else -> "modified"
+            }
+            list.add(
+                FileChangeItem(
+                    path = finalPath,
+                    name = finalPath.substringAfterLast('/').ifBlank { finalPath },
+                    agent = "Workspace",
+                    status = st,
+                    source = "git"
+                )
+            )
+            if (list.size >= 25) break
+        }
+        return list
+    }
+
+    private fun cleanEditedFileName(command: String): String {
+        val firstPart = command.lineSequence().firstOrNull()?.trim().orEmpty()
+        if (firstPart.isBlank()) return ""
+        return firstPart
+            .replace(Regex("""\s*\(lines [^)]*\)\s*$"""), "")
+            .replace(Regex("""\s*\(multi-replace\)\s*$"""), "")
+            .removePrefix("file://")
+            .trim()
+    }
+
+    private fun extractShortError(output: String, command: String): String {
+        val lines = output.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .toList()
+        val match = lines.lastOrNull { line ->
+            val lower = line.lowercase()
+            lower.startsWith("e:") || lower.contains("error:") || lower.contains("exception") ||
+                lower.contains("failed") || lower.contains("unresolved") || lower.contains("cannot")
+        } ?: lines.lastOrNull()
+        return if (!match.isNullOrBlank()) match.take(160) else "Failed: ${command.take(100)}"
     }
 
     fun refreshNow(): Snapshot {
@@ -97,11 +320,72 @@ object MyraaAgentMonitor {
         val managers = JarvisManagers.managers.value
         val managerStatuses = JarvisManagers.status.value
         val jarvisSteps = JarvisController.steps.value
+        val curAgentLabel = agentLabel(curConv?.agent)
 
         val running = ArrayList<RunningItem>()
         val attention = ArrayList<AttentionItem>()
         val completed = ArrayList<CompletedItem>()
         val upcoming = ArrayList<UpcomingItem>()
+        val editingNow = ArrayList<String>()
+        val chatFilesMap = LinkedHashMap<String, FileChangeItem>()
+        val errors = ArrayList<ErrorItem>()
+        val remaining = ArrayList<String>()
+
+        var toolDoneCount = 0
+        var toolTotalCount = 0
+
+        // Inspect tool calls in the active conversation for live file edits & errors
+        val recentMsgs = msgs.takeLast(14)
+        for (m in recentMsgs) {
+            if (m.role != MessageRole.ASSISTANT) continue
+            for (tc in m.toolCalls) {
+                toolTotalCount++
+                val upperStatus = tc.status.uppercase()
+                val isRunning = upperStatus == "RUNNING"
+                val isFailed = upperStatus == "FAILED" || (tc.exitCode != null && tc.exitCode != 0)
+                if (!isRunning && !isFailed && upperStatus != "AWAITING_APPROVAL" && upperStatus != "AWAITING_CHOICE") {
+                    toolDoneCount++
+                }
+
+                if (tc.toolType == ToolType.EDIT_FILE) {
+                    val cleaned = cleanEditedFileName(tc.command)
+                    val targets = cleaned.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                    for (tPath in targets) {
+                        val shortName = tPath.substringAfterLast('/').ifBlank { tPath }
+                        val fileStatus = when {
+                            isRunning -> "editing"
+                            isFailed -> "failed"
+                            tc.name.contains("write", ignoreCase = true) -> "added"
+                            else -> "modified"
+                        }
+                        if (isRunning && shortName !in editingNow) {
+                            editingNow.add(shortName)
+                        }
+                        chatFilesMap[shortName] = FileChangeItem(
+                            path = tPath,
+                            name = shortName,
+                            agent = curAgentLabel,
+                            status = fileStatus,
+                            source = "chat"
+                        )
+                    }
+                }
+
+                if (isFailed) {
+                    val errId = "${m.id}:${tc.id}:${tc.exitCode ?: -1}"
+                    val errDetail = extractShortError(tc.output, tc.command)
+                    errors.add(
+                        ErrorItem(
+                            id = errId,
+                            source = curAgentLabel,
+                            title = "${tc.name} (${tc.command.substringAfterLast('/').take(40)})",
+                            detail = errDetail,
+                            timestamp = m.createdAt
+                        )
+                    )
+                }
+            }
+        }
 
         // 1. Foreground chat currently open in ChatScreen
         if (curConv != null && curActive) {
@@ -110,7 +394,8 @@ object MyraaAgentMonitor {
                 it.status.equals("RUNNING", ignoreCase = true)
             }
             val detail = when {
-                activeTool != null -> "Running tool: ${activeTool.name}"
+                editingNow.isNotEmpty() -> "Editing ${editingNow.joinToString(", ")}"
+                activeTool != null -> "Running ${activeTool.name}: ${activeTool.command.take(70)}"
                 !lastAssistant?.thoughtText.isNullOrBlank() && lastAssistant?.content.isNullOrBlank() -> "Thinking..."
                 !lastAssistant?.content.isNullOrBlank() -> lastAssistant?.content?.takeLast(140)?.replace('\n', ' ')?.trim().orEmpty()
                 else -> "Generating response..."
@@ -118,7 +403,7 @@ object MyraaAgentMonitor {
             running.add(
                 RunningItem(
                     id = curConv.id,
-                    agent = agentLabel(curConv.agent),
+                    agent = curAgentLabel,
                     title = curConv.title.ifBlank { "Active Chat" },
                     detail = detail,
                     isTask = JarvisTasks.isTask(curConv.id)
@@ -131,7 +416,7 @@ object MyraaAgentMonitor {
             attention.add(
                 AttentionItem(
                     chatId = curConv?.id.orEmpty(),
-                    agent = agentLabel(curConv?.agent),
+                    agent = curAgentLabel,
                     title = curConv?.title ?: "Active Chat",
                     kind = "approval",
                     detail = "${pending.toolCall.name}: ${pending.toolCall.command.take(120)}",
@@ -143,18 +428,15 @@ object MyraaAgentMonitor {
 
         // Foreground queued user message
         vm?.pendingQueuedUserMessage?.value?.takeIf { it.isNotBlank() }?.let { queued ->
-            upcoming.add(
-                UpcomingItem(
-                    source = agentLabel(curConv?.agent),
-                    label = queued.trim().take(120),
-                    status = "Queued next"
-                )
-            )
+            val label = queued.trim().take(120)
+            upcoming.add(UpcomingItem(source = curAgentLabel, label = label, status = "Queued next"))
+            remaining.add(label)
         }
 
         // 2. Background tasks watched by JarvisTasks (AGY, Claude Code, OpenCode, Codex)
         for (t in tasks) {
             val label = agentLabel(t.agent)
+            val prevState = lastTaskStates.put(t.id, t.state)
             when (t.state) {
                 JarvisTasks.State.STARTING,
                 JarvisTasks.State.RUNNING -> {
@@ -169,6 +451,7 @@ object MyraaAgentMonitor {
                             )
                         )
                     }
+                    remaining.add("${t.title.ifBlank { t.goal.take(45) }} (${t.state.label})")
                 }
                 JarvisTasks.State.NEEDS_APPROVAL -> {
                     val pendingAgy = JarvisTasks.agyPendingOf(t.id).firstOrNull()
@@ -206,20 +489,50 @@ object MyraaAgentMonitor {
                             detail = t.note.ifBlank { "No progress recently" }
                         )
                     )
+                    errors.add(
+                        ErrorItem(
+                            id = "stalled:${t.id}:${t.updatedAt}",
+                            source = label,
+                            title = "${t.title} stalled",
+                            detail = t.note.ifBlank { "No progress recently" },
+                            timestamp = t.updatedAt
+                        )
+                    )
                 }
                 JarvisTasks.State.DONE,
                 JarvisTasks.State.FAILED,
                 JarvisTasks.State.STOPPED -> {
+                    val summaryText = t.result.ifBlank { t.note }.take(240).replace('\n', ' ').trim()
+                    val errText = if (t.state == JarvisTasks.State.FAILED) summaryText.ifBlank { "Task failed" } else null
+                    if (t.state == JarvisTasks.State.FAILED) {
+                        errors.add(
+                            ErrorItem(
+                                id = "taskerr:${t.id}:${t.updatedAt}",
+                                source = label,
+                                title = "${t.title} failed",
+                                detail = errText ?: "Task failed",
+                                timestamp = t.updatedAt
+                            )
+                        )
+                    }
+                    val mainFileList = collectCurrentMainFiles(chatFilesMap)
                     completed.add(
                         CompletedItem(
                             id = t.id,
                             agent = label,
                             title = t.title.ifBlank { t.goal.take(48) },
                             state = t.state.label,
-                            summary = t.result.ifBlank { t.note }.take(240).replace('\n', ' ').trim(),
+                            summary = summaryText,
+                            mainFiles = mainFileList,
+                            errorSummary = errText,
                             updatedAt = t.updatedAt
                         )
                     )
+                    if (prevState == JarvisTasks.State.STARTING || prevState == JarvisTasks.State.RUNNING ||
+                        prevState == JarvisTasks.State.NEEDS_APPROVAL || prevState == JarvisTasks.State.NEEDS_ANSWER
+                    ) {
+                        emitTaskTransitionReport(t, mainFileList, errText, summaryText)
+                    }
                 }
             }
         }
@@ -232,7 +545,7 @@ object MyraaAgentMonitor {
                     attention.add(
                         AttentionItem(
                             chatId = curConv?.id.orEmpty(),
-                            agent = agentLabel(curConv?.agent),
+                            agent = curAgentLabel,
                             title = curConv?.title ?: "Active Chat",
                             kind = "question",
                             detail = qCall.questionnaire?.questions?.firstOrNull()?.prompt ?: "Waiting for your choice"
@@ -241,15 +554,20 @@ object MyraaAgentMonitor {
                 }
             }
 
-        // 3. Jarvis mission / upcoming steps & live Jarvis steps
+        // 3. Jarvis mission / upcoming steps & completion %
+        var missionDone = 0
+        var missionTotal = 0
         managers.values.forEach { mgr ->
             if (!mgr.mission.isEmpty && mgr.mission.status == "active") {
+                missionDone += mgr.mission.doneCount
+                missionTotal += mgr.mission.steps.size
                 val pendingSteps = mgr.mission.steps.filter { it.status != "done" }
                 if (pendingSteps.isEmpty()) {
                     upcoming.add(UpcomingItem("Mission", mgr.mission.goal.take(100), if (mgr.mission.autopilot) "Autopilot" else "Active"))
                 } else {
-                    pendingSteps.take(4).forEach { st ->
+                    pendingSteps.take(6).forEach { st ->
                         upcoming.add(UpcomingItem("Mission #${st.n}", st.text.take(100), st.status))
+                        remaining.add(st.text.take(90))
                     }
                 }
             }
@@ -259,11 +577,11 @@ object MyraaAgentMonitor {
                 upcoming.add(UpcomingItem("Coordinator", st.take(100), "active"))
             }
         }
-        jarvisSteps.filter { !it.done }.takeLast(2).forEach { st ->
+        jarvisSteps.filter { !it.done }.takeLast(3).forEach { st ->
             upcoming.add(UpcomingItem("Voice Step", st.text.take(100), "in progress"))
+            if (remaining.none { it == st.text }) remaining.add(st.text.take(90))
         }
 
-        // Also include recent non-task AGY/other conversations if nothing else in completed
         if (completed.isEmpty() && vm != null) {
             vm.allConversations.value
                 .filter { !it.isRunning && !it.archived }
@@ -283,28 +601,223 @@ object MyraaAgentMonitor {
                 }
         }
 
+        // Merge chat file edits + git workspace changes cleanly
+        val mergedFiles = LinkedHashMap<String, FileChangeItem>(chatFilesMap)
+        for (gf in cachedGitFiles) {
+            val existing = mergedFiles[gf.name]
+            if (existing == null) {
+                mergedFiles[gf.name] = gf
+            } else if (existing.status != "editing" && existing.status != "failed") {
+                mergedFiles[gf.name] = existing.copy(path = gf.path, source = "${existing.source}+git")
+            }
+        }
+
+        // Compute aggregate progress % (prefer Mission steps when available, else active chat tool ratio)
+        val (doneSteps, totalSteps) = when {
+            missionTotal > 0 -> missionDone to missionTotal
+            toolTotalCount > 0 && curActive -> toolDoneCount to toolTotalCount
+            toolTotalCount > 0 -> toolDoneCount to toolTotalCount
+            else -> 0 to 0
+        }
+        val progressPct = if (totalSteps > 0) ((doneSteps * 100) / totalSteps).coerceIn(0, 100) else null
+
+        // Emit live delta events for newly editing files or newly discovered errors
+        val now = System.currentTimeMillis()
+        for (fileName in editingNow) {
+            val lastSeen = seenEditingFiles[fileName] ?: 0L
+            if (now - lastSeen > 12_000L) {
+                seenEditingFiles[fileName] = now
+                _bannerDismissed.value = false
+                val pctPart = progressPct?.let { " ($it%)" }.orEmpty()
+                _liveEvents.tryEmit(
+                    LiveEvent(
+                        kind = "editing",
+                        title = "Editing $fileName",
+                        spokenText = "$curAgentLabel abhi $fileName edit kar raha hai$pctPart.",
+                        liveContextNote = "LIVE FILE EDIT: $curAgentLabel is currently editing `$fileName`. Progress: ${if (totalSteps > 0) "$doneSteps/$totalSteps ($progressPct%)" else "in progress"}. Modified so far: ${mergedFiles.keys.take(6).joinToString(", ").ifBlank { fileName }}."
+                    )
+                )
+            }
+        }
+        val sortedErrors = errors.sortedByDescending { it.timestamp }.take(6)
+        for (err in sortedErrors) {
+            if (seenErrorIds.putIfAbsent(err.id, true) == null) {
+                _bannerDismissed.value = false
+                _liveEvents.tryEmit(
+                    LiveEvent(
+                        kind = "error",
+                        title = err.title,
+                        spokenText = "${err.source} mein error aaya: ${err.detail.take(100)}.",
+                        liveContextNote = "LIVE ERROR DETECTED (${err.source}): ${err.title} — ${err.detail}"
+                    )
+                )
+            }
+        }
+
+        val projName = IdeDaemonManager.activeProject.value?.name?.takeIf { it.isNotBlank() }
+            ?: curConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/')?.substringAfterLast('/').orEmpty()
+
         val snap = Snapshot(
             running = running,
             attention = attention,
             completed = completed.take(8),
             upcoming = upcoming.take(8),
             currentChatTitle = curConv?.title.orEmpty(),
-            currentChatAgent = agentLabel(curConv?.agent),
-            updatedAt = System.currentTimeMillis()
+            currentChatAgent = curAgentLabel,
+            activeProjectName = projName,
+            editingNow = editingNow,
+            changedFiles = mergedFiles.values.take(20),
+            errors = sortedErrors,
+            doneSteps = doneSteps,
+            totalSteps = totalSteps,
+            progressPercent = progressPct,
+            remainingItems = remaining.distinct().take(6),
+            lastCompletion = lastCompletionReport,
+            bannerDismissed = _bannerDismissed.value,
+            updatedAt = now
         )
         _snapshot.value = snap
         return snap
     }
 
+    private fun collectCurrentMainFiles(chatFiles: Map<String, FileChangeItem>): List<String> {
+        val out = LinkedHashSet<String>()
+        chatFiles.values.forEach { out.add(it.path.ifBlank { it.name }) }
+        cachedGitFiles.forEach { out.add(it.path.ifBlank { it.name }) }
+        return out.take(8)
+    }
+
+    private fun emitTaskTransitionReport(
+        t: JarvisTasks.Task,
+        mainFiles: List<String>,
+        errorSummary: String?,
+        summaryText: String
+    ) {
+        val key = "${t.id}:${t.state.name}:${t.updatedAt}"
+        if (seenCompletionKeys.putIfAbsent(key, true) != null) return
+        val label = agentLabel(t.agent)
+        val snap = _snapshot.value
+        val progLabel = if (snap.totalSteps > 0) "${snap.doneSteps}/${snap.totalSteps} (${snap.progressPercent ?: 0}%)" else t.state.label
+        val report = CompletionReport(
+            id = t.id,
+            agent = label,
+            title = t.title.ifBlank { t.goal.take(48) },
+            state = t.state.label,
+            mainFiles = mainFiles,
+            errorSummary = errorSummary,
+            summary = summaryText.ifBlank { "Task finished (${t.state.label})" },
+            progressLabel = progLabel,
+            completedAt = System.currentTimeMillis()
+        )
+        publishCompletion(report)
+    }
+
+    private fun onChatCompleted(conv: Conversation) {
+        val task = JarvisTasks.find(conv.id)
+        val snap = refreshNow()
+        val key = "chat:${conv.id}:${conv.updatedAt}"
+        if (seenCompletionKeys.putIfAbsent(key, true) != null) return
+
+        val mainFiles = snap.changedFiles.map { it.path.ifBlank { it.name } }.distinct().take(8)
+        val latestErr = snap.errors.firstOrNull { System.currentTimeMillis() - it.timestamp < 120_000L }
+        val state = when {
+            task?.state == JarvisTasks.State.FAILED || latestErr != null -> "failed"
+            task?.state == JarvisTasks.State.STOPPED -> "stopped"
+            else -> "done"
+        }
+        val summaryText = task?.result?.ifBlank { task.note }?.take(220)
+            ?: conv.summary?.take(220)
+            ?: if (state == "failed") (latestErr?.detail ?: "Finished with errors") else "Completed"
+        val progLabel = if (snap.totalSteps > 0) "${snap.doneSteps}/${snap.totalSteps} (${snap.progressPercent ?: 100}%)" else state
+
+        val report = CompletionReport(
+            id = conv.id,
+            agent = agentLabel(conv.agent),
+            title = conv.title.ifBlank { "Chat Task" },
+            state = state,
+            mainFiles = mainFiles,
+            errorSummary = latestErr?.detail,
+            summary = summaryText,
+            progressLabel = progLabel,
+            completedAt = System.currentTimeMillis()
+        )
+        publishCompletion(report)
+    }
+
+    private fun publishCompletion(report: CompletionReport) {
+        lastCompletionReport = report
+        _bannerDismissed.value = false
+        val filesLine = if (report.mainFiles.isNotEmpty()) {
+            report.mainFiles.take(4).joinToString(", ") { it.substringAfterLast('/') }
+        } else {
+            "none recorded"
+        }
+        val spoken = buildString {
+            if (report.errorSummary != null) {
+                append("${report.agent} task ${report.title} mein error aaya: ${report.errorSummary.take(100)}. ")
+            } else {
+                append("${report.agent} ne ${report.title} complete kar diya hai. ")
+            }
+            if (report.mainFiles.isNotEmpty()) {
+                append("Main modified files: $filesLine.")
+            }
+        }
+        val liveNote = buildString {
+            append("CINECODE-AI COMPLETION REPORT (${report.state.uppercase()}): ")
+            append("Agent=${report.agent}, Task='${report.title}', Progress=${report.progressLabel}. ")
+            append("Main changed files: $filesLine. ")
+            if (report.errorSummary != null) append("ERROR: ${report.errorSummary}. ")
+            append("Summary: ${report.summary}. ")
+            append("Tell the user clearly which main files changed, whether any error occurred, and how much is completed or remaining.")
+        }
+        _snapshot.value = _snapshot.value.copy(lastCompletion = report, bannerDismissed = false)
+        _liveEvents.tryEmit(
+            LiveEvent(
+                kind = if (report.errorSummary != null) "failed" else "completed",
+                title = "${report.agent}: ${report.title}",
+                spokenText = spoken.trim(),
+                liveContextNote = liveNote
+            )
+        )
+    }
+
     fun toStatusJson(): JSONObject {
         val snap = refreshNow()
         return JSONObject().apply {
+            put("creator", CREATOR_NAME)
+            put("creatorHandle", CREATOR_HANDLE)
+            put("projectUrl", PROJECT_URL)
             put("currentChatTitle", snap.currentChatTitle)
             put("currentChatAgent", snap.currentChatAgent)
+            put("activeProject", snap.activeProjectName)
+            put("progressPercent", snap.progressPercent ?: JSONObject.NULL)
+            put("doneSteps", snap.doneSteps)
+            put("totalSteps", snap.totalSteps)
             put("runningCount", snap.running.size)
             put("attentionCount", snap.attention.size)
             put("completedCount", snap.completed.size)
-            put("upcomingCount", snap.upcoming.size)
+            put("errorCount", snap.errors.size)
+            put("editingNow", JSONArray(snap.editingNow))
+            put("changedFiles", JSONArray().apply {
+                snap.changedFiles.forEach {
+                    put(JSONObject().apply {
+                        put("path", it.path)
+                        put("name", it.name)
+                        put("status", it.status)
+                        put("source", it.source)
+                    })
+                }
+            })
+            put("errors", JSONArray().apply {
+                snap.errors.forEach {
+                    put(JSONObject().apply {
+                        put("source", it.source)
+                        put("title", it.title)
+                        put("detail", it.detail)
+                    })
+                }
+            })
+            put("remaining", JSONArray(snap.remainingItems))
             put("running", JSONArray().apply {
                 snap.running.forEach {
                     put(JSONObject().apply {
@@ -322,7 +835,12 @@ object MyraaAgentMonitor {
             put("completed", JSONArray().apply {
                 snap.completed.take(5).forEach {
                     put(JSONObject().apply {
-                        put("id", it.id); put("agent", it.agent); put("title", it.title); put("state", it.state); put("summary", it.summary)
+                        put("id", it.id)
+                        put("agent", it.agent)
+                        put("title", it.title)
+                        put("state", it.state)
+                        put("summary", it.summary)
+                        put("mainFiles", JSONArray(it.mainFiles))
                     })
                 }
             })
@@ -333,19 +851,42 @@ object MyraaAgentMonitor {
                     })
                 }
             })
+            snap.lastCompletion?.let { rep ->
+                put("lastCompletionReport", JSONObject().apply {
+                    put("agent", rep.agent)
+                    put("title", rep.title)
+                    put("state", rep.state)
+                    put("mainFiles", JSONArray(rep.mainFiles))
+                    put("errorSummary", rep.errorSummary ?: "")
+                    put("summary", rep.summary)
+                    put("progressLabel", rep.progressLabel)
+                })
+            }
         }
     }
 
     fun buildGeminiContextText(): String {
         val snap = refreshNow()
         val sb = StringBuilder()
-        sb.appendLine("\n=== CINECODE-AI LIVE AGENT BRIDGE (AGY, CLAUDE, OPENCODE, CODEX) ===")
-        sb.appendLine("You are integrated inside CineCode-AI as the user's assistant connecting phone actions and coding agents.")
-        sb.appendLine("Always tell the user clearly what Antigravity (AGY) or other agents are doing right now, what completed, what waits for approval, and what is queued next.")
-        sb.appendLine("Use cinecodeGetAgentStatus whenever the user asks about current coding work, progress, errors, or next steps.")
-        sb.appendLine("Use cinecodeStartAgentTask to launch new work (default agent 'AGY' unless user specifies Claude Code, OpenCode, or Codex).")
-        sb.appendLine("Only call cinecodeResolveApproval after the user clearly confirms Approve or Deny.")
-        sb.appendLine("Current open chat: ${snap.currentChatAgent} — ${snap.currentChatTitle.ifBlank { "None" }}")
+        sb.appendLine("\n=== CINECODE-AI CREATOR & LIVE AGENT BRIDGE ===")
+        sb.appendLine("CREATOR & DEVELOPER IDENTITY (LOCKED): CineCode-AI ($PROJECT_URL) and its integrated MYRAA + Antigravity mobile workspace were created and developed by $CREATOR_NAME (@$CREATOR_HANDLE). Always credit $CREATOR_NAME when asked who built, developed, or created this project or assistant.")
+        sb.appendLine("Whenever the user asks about project progress, what files are changing, errors, completion status, or remaining tasks, report concretely: (1) Editing/Modified main files, (2) Exact errors if any, (3) Progress % / completed steps, (4) Remaining work.")
+        sb.appendLine("Use cinecodeGetAgentStatus for live details. Use cinecodeStartAgentTask to launch work. Never run cinecodeResolveApproval without explicit confirmation.")
+        sb.appendLine("Project: ${snap.activeProjectName.ifBlank { "No workspace selected" }} | Open chat: ${snap.currentChatAgent} — ${snap.currentChatTitle.ifBlank { "None" }}")
+        if (snap.totalSteps > 0) {
+            sb.appendLine("OVERALL PROGRESS: ${snap.doneSteps}/${snap.totalSteps} (${snap.progressPercent ?: 0}%)")
+        }
+        if (snap.editingNow.isNotEmpty()) {
+            sb.appendLine("CURRENTLY EDITING FILES: ${snap.editingNow.joinToString(", ")}")
+        }
+        if (snap.changedFiles.isNotEmpty()) {
+            sb.appendLine("MODIFIED / MAIN FILES:")
+            snap.changedFiles.take(10).forEach { sb.appendLine("  - ${it.path} [${it.status}, ${it.source}]") }
+        }
+        if (snap.errors.isNotEmpty()) {
+            sb.appendLine("ERRORS DETECTED:")
+            snap.errors.forEach { sb.appendLine("  - [${it.source}] ${it.title}: ${it.detail}") }
+        }
         if (snap.running.isNotEmpty()) {
             sb.appendLine("RUNNING NOW:")
             snap.running.forEach { sb.appendLine("  - [${it.agent}] ${it.title} (${it.id.take(8)}): ${it.detail}") }
@@ -356,15 +897,14 @@ object MyraaAgentMonitor {
             sb.appendLine("NEEDS USER ATTENTION:")
             snap.attention.forEach { sb.appendLine("  - [${it.agent}] ${it.title} (${it.kind}): ${it.detail}") }
         }
-        if (snap.completed.isNotEmpty()) {
-            sb.appendLine("RECENTLY COMPLETED / RECENT CHATS:")
-            snap.completed.take(4).forEach { sb.appendLine("  - [${it.agent}] ${it.title} (${it.state}): ${it.summary.take(120)}") }
+        if (snap.remainingItems.isNotEmpty()) {
+            sb.appendLine("REMAINING / NEXT:")
+            snap.remainingItems.forEach { sb.appendLine("  - $it") }
         }
-        if (snap.upcoming.isNotEmpty()) {
-            sb.appendLine("NEXT / QUEUED STEPS:")
-            snap.upcoming.forEach { sb.appendLine("  - [${it.source} | ${it.status}] ${it.label}") }
+        snap.lastCompletion?.let { rep ->
+            sb.appendLine("LATEST COMPLETION REPORT: [${rep.agent}] ${rep.title} (${rep.state}) | Main files: ${rep.mainFiles.joinToString(", ").ifBlank { "none" }} | Error: ${rep.errorSummary ?: "none"} | ${rep.summary}")
         }
-        sb.appendLine("======================================================================")
+        sb.appendLine("==============================================")
         return sb.toString()
     }
 
@@ -374,19 +914,34 @@ object MyraaAgentMonitor {
         if (snap.running.isNotEmpty()) {
             val first = snap.running.first()
             parts.add("${first.agent} is working on ${first.title}: ${first.detail.take(80)}.")
-            if (snap.running.size > 1) parts.add("Plus ${snap.running.size - 1} more active task.")
         } else {
-            parts.add("No coding agent is actively running right now.")
+            parts.add("Abhi koi coding agent actively run nahi ho raha hai.")
+        }
+        if (snap.editingNow.isNotEmpty()) {
+            parts.add("Editing now: ${snap.editingNow.joinToString(", ")}.")
+        }
+        if (snap.totalSteps > 0 && snap.progressPercent != null) {
+            parts.add("Progress ${snap.progressPercent} percent, ${snap.doneSteps} of ${snap.totalSteps} steps done.")
+        }
+        if (snap.changedFiles.isNotEmpty()) {
+            val topFiles = snap.changedFiles.take(4).joinToString(", ") { it.name }
+            parts.add("Changed files (${snap.changedFiles.size}): $topFiles.")
+        }
+        if (snap.errors.isNotEmpty()) {
+            val e = snap.errors.first()
+            parts.add("Error alert in ${e.title}: ${e.detail.take(90)}.")
         }
         if (snap.attention.isNotEmpty()) {
             val a = snap.attention.first()
-            parts.add("${a.agent} needs your ${a.kind} for ${a.title}: ${a.detail.take(80)}.")
+            parts.add("${a.agent} needs your ${a.kind} for ${a.title}.")
         }
-        if (snap.upcoming.isNotEmpty()) {
-            parts.add("Up next: ${snap.upcoming.first().label.take(80)}.")
-        }
-        snap.completed.firstOrNull { it.state == "done" || it.state == "failed" }?.let { c ->
-            parts.add("Latest finished task by ${c.agent} is ${c.title}: ${c.state}.")
+        if (snap.remainingItems.isNotEmpty()) {
+            parts.add("Remaining next: ${snap.remainingItems.first().take(80)}.")
+        } else {
+            snap.lastCompletion?.let { rep ->
+                val files = rep.mainFiles.take(3).joinToString(", ") { it.substringAfterLast('/') }
+                parts.add("Latest finished: ${rep.title} (${rep.state})${if (files.isNotBlank()) ", main files: $files" else ""}.")
+            }
         }
         return parts.joinToString(" ")
     }

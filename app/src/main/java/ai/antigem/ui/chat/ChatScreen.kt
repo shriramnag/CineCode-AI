@@ -2330,6 +2330,11 @@ fun ChatScreen(
                     .navigationBarsPadding()
                     .windowInsetsPadding(WindowInsets.imeAnimationTarget)
             ) {
+                if (!isInFloatingWindow) {
+                    ai.antigem.myraa.MyraaChatLiveBar(
+                        onOpenMyraa = { viewModel.requestViewMode("MYRAA") }
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)

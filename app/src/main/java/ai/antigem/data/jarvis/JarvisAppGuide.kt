@@ -17,10 +17,10 @@ object JarvisAppGuide {
 
     private val entries: List<Entry> by lazy {
         listOf(
-            Entry("overview", listOf("what is", "antigem", "app", "features", "can you", "overview"), """
-AntiGem runs two coding agents on the phone: Antigravity (agy, Google) and Claude Code (Anthropic's claude CLI), each in normal chats.
+            Entry("overview", listOf("what is", "antigem", "cinecode", "creator", "developer", "who made", "app", "features", "can you", "overview"), """
+CineCode-AI (created and developed by Shriram Nag, github.com/shriramnag/CineCode-AI) runs coding agents on the phone: Antigravity (agy, Google), Claude Code, OpenCode, and Codex, plus MYRAA 3D Assistant.
 It also has a Linux terminal, a code editor (IDE) with Git, an in-app browser, notes and to-dos, built-in MCP servers, and custom
-plugins. Screens: chat, ide, terminal, browser, notes (jarvis_open_screen). Settings: open the chat list (the side drawer of the
+plugins. Screens: chat, ide, terminal, browser, notes, myraa (jarvis_open_screen). Settings: open the chat list (the side drawer of the
 chat screen) and tap Settings at its bottom left, or ask Jarvis to open a settings page (jarvis_open_settings).
 """.trim()),
             Entry("settings", listOf("settings", "where", "find", "page", "menu", "option", "configure"), "Settings pages:\n" + settingsPages()),

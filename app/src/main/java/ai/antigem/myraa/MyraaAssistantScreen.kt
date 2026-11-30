@@ -51,6 +51,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -60,6 +61,7 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -85,7 +87,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewAssetLoader
-import ai.antigem.data.jarvis.JarvisController
 import ai.antigem.data.jarvis.JarvisVoice
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
@@ -99,11 +100,11 @@ private val HudAmber = Color(0xFFF59E0B)
 private val HudRed = Color(0xFFEF4444)
 
 /**
- * Full-screen MYRAA 3D Assistant integrated inside CineCode-AI.
+ * Full-screen MYRAA 3D Assistant integrated inside CineCode-AI (created by Shriram Nag).
  *
  * Hosts the cleaned MYRAA WebView (`assets/myraa/index.html`) backed by [MyraaNativeBridge],
- * plus an expandable native Live AGY & Agents HUD showing running work, completed tasks,
- * pending approvals, and upcoming steps.
+ * plus a live AGY & coding agent monitor showing currently editing files, main modified files,
+ * errors, completion %, remaining steps, and project completion reports.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -115,6 +116,7 @@ fun MyraaAssistantScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snap by MyraaAgentMonitor.snapshot.collectAsState()
+    val autoAnnounce by MyraaAgentMonitor.autoAnnounceEnabled.collectAsState()
 
     var boardExpanded by remember { mutableStateOf(false) }
     var selectedAgent by remember { mutableStateOf("AGY") }
@@ -132,7 +134,7 @@ fun MyraaAssistantScreen(
     }
 
     LaunchedEffect(Unit) {
-        MyraaAgentMonitor.ensureStarted()
+        MyraaAgentMonitor.ensureStarted(context.applicationContext)
         JarvisVoice.init(context.applicationContext)
     }
 
@@ -256,22 +258,29 @@ fun MyraaAssistantScreen(
                 .align(Alignment.TopCenter)
         ) {
             val statusColor = when {
+                snap.errors.isNotEmpty() || snap.lastCompletion?.errorSummary != null -> HudRed
                 snap.attention.isNotEmpty() -> HudAmber
-                snap.running.isNotEmpty() -> HudGreen
+                snap.running.isNotEmpty() || snap.editingNow.isNotEmpty() -> HudGreen
                 else -> HudCyan
             }
+            val pctTag = snap.progressPercent?.let { " · $it%" }.orEmpty()
             val pillHeadline = when {
+                snap.errors.isNotEmpty() -> "Error: ${snap.errors.first().title}"
                 snap.attention.isNotEmpty() -> {
                     val a = snap.attention.first()
                     "${a.agent} needs ${a.kind}: ${a.title}"
                 }
+                snap.editingNow.isNotEmpty() -> "Editing ${snap.editingNow.joinToString(", ")}$pctTag"
                 snap.running.isNotEmpty() -> {
                     val r = snap.running.first()
-                    "${r.agent} working: ${r.title}"
+                    "${r.agent} working: ${r.title}$pctTag"
+                }
+                snap.lastCompletion != null -> {
+                    val rep = snap.lastCompletion!!
+                    "Done: ${rep.title} (${rep.mainFiles.size} main files)"
                 }
                 snap.upcoming.isNotEmpty() -> "Next: ${snap.upcoming.first().label}"
-                snap.completed.isNotEmpty() -> "Last: ${snap.completed.first().agent} · ${snap.completed.first().title}"
-                else -> "AGY & Agents Live Bridge Ready"
+                else -> "MYRAA Live · CineCode-AI Ready"
             }
 
             Row(
@@ -315,11 +324,18 @@ fun MyraaAssistantScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val subStats = buildList {
+                            add("Files ${snap.changedFiles.size}")
+                            if (snap.errors.isNotEmpty()) add("Errors ${snap.errors.size}")
+                            if (snap.totalSteps > 0) add("Steps ${snap.doneSteps}/${snap.totalSteps}")
+                            add("Run ${snap.running.size}")
+                        }.joinToString(" · ")
                         Text(
-                            text = "Running ${snap.running.size} · Waiting ${snap.attention.size} · Done ${snap.completed.size}",
-                            color = Color.White.copy(alpha = 0.65f),
+                            text = subStats,
+                            color = Color.White.copy(alpha = 0.68f),
                             fontSize = 10.sp,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Icon(
@@ -330,20 +346,47 @@ fun MyraaAssistantScreen(
                     )
                 }
 
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(5.dp))
 
+                // Auto-announce completions & errors toggle
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(30.dp)
                         .clip(CircleShape)
-                        .background(HudCyan.copy(alpha = 0.16f))
+                        .background(if (autoAnnounce) HudCyan.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.06f))
                         .clickable {
-                            val summary = MyraaAgentMonitor.toSpokenSummary()
-                            scope.launch { JarvisVoice.speak(summary, wait = false) }
+                            MyraaAgentMonitor.setAutoAnnounce(context, !autoAnnounce)
+                            AppToastHelper.showToast(
+                                if (!autoAnnounce) "MYRAA Auto-Report ON" else "MYRAA Auto-Report OFF",
+                                ChatToastType.INFO
+                            )
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Speak AGY status", tint = HudCyan, modifier = Modifier.size(17.dp))
+                    Icon(
+                        if (autoAnnounce) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                        contentDescription = "Auto-Announce toggle",
+                        tint = if (autoAnnounce) HudCyan else Color.White.copy(alpha = 0.45f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                Spacer(Modifier.width(4.dp))
+
+                // Manual speak status summary
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(HudCyan.copy(alpha = 0.16f))
+                        .border(1.dp, HudCyan.copy(alpha = 0.4f), RoundedCornerShape(50))
+                        .clickable {
+                            val summary = MyraaAgentMonitor.toSpokenSummary()
+                            scope.launch { JarvisVoice.speak(summary, wait = false) }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Report", color = HudCyan, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -356,7 +399,7 @@ fun MyraaAssistantScreen(
                     modifier = Modifier
                         .padding(top = 8.dp)
                         .fillMaxWidth()
-                        .heightIn(max = 460.dp)
+                        .heightIn(max = 500.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(HudBg)
                         .border(1.dp, HudBorder, RoundedCornerShape(18.dp))
@@ -365,7 +408,12 @@ fun MyraaAssistantScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("AGY & AGENTS LIVE STATUS", color = HudCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Column(Modifier.weight(1f)) {
+                            Text("AGY & AGENTS LIVE BOARD", color = HudCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            if (snap.activeProjectName.isNotBlank()) {
+                                Text("Project: ${snap.activeProjectName}", color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp)
+                            }
+                        }
                         Text(
                             text = "Jarvis Settings",
                             color = HudCyan,
@@ -377,7 +425,110 @@ fun MyraaAssistantScreen(
                         )
                     }
 
-                    // 1. Attention / Approvals
+                    // Progress Bar
+                    if (snap.totalSteps > 0 && snap.progressPercent != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("TASK PROGRESS", color = Color.White.copy(alpha = 0.7f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("${snap.doneSteps}/${snap.totalSteps} (${snap.progressPercent}%)", color = HudCyan, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            LinearProgressIndicator(
+                                progress = { (snap.progressPercent ?: 0) / 100f },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(6.dp)),
+                                color = statusColor,
+                                trackColor = Color.White.copy(alpha = 0.1f)
+                            )
+                        }
+                    }
+
+                    // Latest Completion Report
+                    snap.lastCompletion?.let { rep ->
+                        val repColor = if (rep.errorSummary != null) HudRed else HudGreen
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(repColor.copy(alpha = 0.10f))
+                                .border(1.dp, repColor.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "PROJECT / TASK ${rep.state.uppercase()} · ${rep.agent}",
+                                    color = repColor,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Clear",
+                                    tint = Color.White.copy(alpha = 0.55f),
+                                    modifier = Modifier.size(16.dp).clickable { MyraaAgentMonitor.clearCompletionBanner() }
+                                )
+                            }
+                            Text(rep.title, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            if (rep.mainFiles.isNotEmpty()) {
+                                Text(
+                                    text = "Main files: ${rep.mainFiles.joinToString(", ") { it.substringAfterLast('/') }}",
+                                    color = HudCyan,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            if (rep.errorSummary != null) {
+                                Text("Error: ${rep.errorSummary}", color = HudRed, fontSize = 11.sp)
+                            }
+                            Text(rep.summary, color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    // Errors
+                    if (snap.errors.isNotEmpty()) {
+                        Text("ERRORS DETECTED", color = HudRed, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        snap.errors.forEach { err ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(HudRed.copy(alpha = 0.12f))
+                                    .border(1.dp, HudRed.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                    .padding(9.dp)
+                            ) {
+                                Text("${err.source} · ${err.title}", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text(err.detail, color = HudRed, fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+
+                    // Live Changed / Editing Files
+                    if (snap.changedFiles.isNotEmpty()) {
+                        Text("FILES CHANGING & MODIFIED (${snap.changedFiles.size})", color = HudCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            snap.changedFiles.forEach { f ->
+                                val chipColor = when (f.status) {
+                                    "editing" -> HudGreen
+                                    "failed" -> HudRed
+                                    else -> HudCyan
+                                }
+                                Text(
+                                    text = "${f.name} · ${f.status}",
+                                    color = Color.White,
+                                    fontSize = 10.5.sp,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(chipColor.copy(alpha = 0.16f))
+                                        .border(1.dp, chipColor.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Attention / Approvals
                     if (snap.attention.isNotEmpty()) {
                         Text("NEEDS ATTENTION", color = HudAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         snap.attention.forEach { item ->
@@ -418,7 +569,7 @@ fun MyraaAssistantScreen(
                         }
                     }
 
-                    // 2. Currently Working
+                    // Currently Working
                     Text("WORKING NOW", color = HudGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     if (snap.running.isEmpty()) {
                         Text("No agent is actively generating right now.", color = Color.White.copy(alpha = 0.55f), fontSize = 11.5.sp)
@@ -459,42 +610,16 @@ fun MyraaAssistantScreen(
                         }
                     }
 
-                    // 3. Next / Queued
-                    if (snap.upcoming.isNotEmpty()) {
-                        Text("NEXT / QUEUED", color = HudCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        snap.upcoming.take(4).forEach { u ->
-                            Text("• [${u.source} · ${u.status}] ${u.label}", color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    // Remaining / Next
+                    if (snap.remainingItems.isNotEmpty() || snap.upcoming.isNotEmpty()) {
+                        Text("REMAINING / NEXT", color = HudCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        val rows = if (snap.remainingItems.isNotEmpty()) snap.remainingItems else snap.upcoming.map { "[${it.source} · ${it.status}] ${it.label}" }
+                        rows.take(5).forEach { r ->
+                            Text("• $r", color = Color.White.copy(alpha = 0.82f), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
 
-                    // 4. Completed Recently
-                    if (snap.completed.isNotEmpty()) {
-                        Text("COMPLETED / RECENT", color = Color.White.copy(alpha = 0.65f), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        snap.completed.take(4).forEach { c ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.White.copy(alpha = 0.04f))
-                                    .clickable {
-                                        boardExpanded = false
-                                        MyraaAgentMonitor.openChat(c.id)
-                                    }
-                                    .padding(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("${c.agent} · ${c.title} (${c.state})", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (c.summary.isNotBlank()) {
-                                        Text(c.summary, color = Color.White.copy(alpha = 0.6f), fontSize = 10.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                                Icon(Icons.Default.OpenInNew, contentDescription = "Open", tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-
-                    // 5. Assign Quick Task to AGY / Agents
+                    // Assign Quick Task to AGY / Agents
                     Text("ASSIGN TASK", color = HudCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("AGY" to "Antigravity", "CLAUDE" to "Claude Code", "OPENCODE" to "OpenCode", "CODEX" to "Codex").forEach { (id, label) ->
@@ -555,6 +680,12 @@ fun MyraaAssistantScreen(
                             Icon(Icons.Default.Send, contentDescription = "Send task", tint = Color(0xFF020205), modifier = Modifier.size(18.dp))
                         }
                     }
+
+                    Text(
+                        text = "CineCode-AI · Created & Developed by Shriram Nag (@shriramnag)",
+                        color = Color.White.copy(alpha = 0.45f),
+                        fontSize = 10.sp
+                    )
                 }
             }
         }

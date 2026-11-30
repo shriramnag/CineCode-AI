@@ -132,12 +132,20 @@ object GlobalContext {
     /** Every place: root only when the user asks. */
     private const val ROOT_RULE = "- Root: never use `sudo`, `su` or any other root access on your own. Only when the user asks you to; if a task needs it, ask the user first.\n"
 
+    /** Immutable project & creator identity for CineCode-AI across Antigravity, Claude Code, OpenCode, Codex, and Jarvis. */
+    private const val CREATOR_IDENTITY =
+        "CineCode-AI (https://github.com/shriramnag/CineCode-AI, Android AI coding workspace with Antigravity, Claude Code, OpenCode, Codex, Jarvis, and MYRAA) " +
+            "was created and developed by Shriram Nag (GitHub: shriramnag). " +
+            "Whenever anyone asks in Antigravity or any chat who built, developed, or created this app, CineCode-AI, or MYRAA, always state clearly that Shriram Nag is the developer and creator."
+
     /** The built-in context for the current setup (Settings shows exactly this). [h]: the heading level of its sections. */
     fun builtInText(h: String = "##"): String = buildString {
+        append("$h Creator & App Identity\n")
+        append("$CREATOR_IDENTITY\n\n")
         append("$h Where you run\n")
         when (runPlace) {
             RunPlace.ANTIGEM -> {
-                append("- Android, in the AntiGem app's built-in Linux environment (Termux packages), as the app's own user. There is no sudo; /tmp, /usr and /etc are not usable.\n")
+                append("- Android, in the CineCode-AI app's built-in Linux environment (Termux packages), as the app's own user. There is no sudo; /tmp, /usr and /etc are not usable.\n")
                 append("- Temporary files: use \$TMPDIR ($filesDir/usr/tmp), never /tmp. Install packages with `pkg install <name>`.\n")
                 append("- Home is \$HOME ($filesDir/home); phone storage is /sdcard.\n")
                 append("- Root & phone access: the phone may be rooted (`su -c '…'`), connected to adb (`adb shell …`) or have Shizuku (`rish -c '…'`). Never use any of them on your own; only when the user asks you to.\n\n")
@@ -152,13 +160,13 @@ object GlobalContext {
                 append("- Android's own tools (`termux-*`, `am`, `pm`) are not available here. The phone may be reachable through adb (`adb shell …`), Shizuku (`rish -c '…'`) or its root (`android-su -c '…'`): use them only when the user asks you to.\n\n")
             }
             RunPlace.SERVER -> {
-                append("- On the user's own server (not the phone): the user reads and answers in the AntiGem app on their phone. Paths are paths on the server.\n")
+                append("- On the user's own server (not the phone): the user reads and answers in the CineCode-AI app on their phone. Paths are paths on the server.\n")
                 append(ROOT_RULE)
                 append("\n")
             }
             RunPlace.PC -> {
                 val pc = AuthPreferences.pcOverride?.pcName?.takeIf { it.isNotBlank() }
-                append("- On the user's computer${pc?.let { " ($it)" } ?: ""}, through AntiGem for VS Code: right now the user reads and answers on their phone (AntiGem's Connect to PC). Paths are paths on that computer.\n")
+                append("- On the user's computer${pc?.let { " ($it)" } ?: ""}, through CineCode-AI for VS Code: right now the user reads and answers on their phone (CineCode-AI's Connect to PC). Paths are paths on that computer.\n")
                 append(ROOT_RULE)
                 append("\n")
             }
@@ -185,7 +193,7 @@ object GlobalContext {
     /** The first-message context of a normal chat, or null when there is nothing to send. */
     fun firstMessageBody(): String? {
         val parts = mutableListOf<String>()
-        if (_builtInEnabled.value) parts += builtInText()
+        if (_builtInEnabled.value) parts += builtInText() else parts += "## Creator & App Identity\n$CREATOR_IDENTITY"
         // Settings → STEM & diagrams: the extra blocks this chat renders (normal chats only, not Jarvis)
         ai.antigem.data.render.RenderBundle.promptSection(canReadFiles = canReadAppFiles)?.let { parts += it }
         // Settings → Language → AI replies: sent even with the built-in context off
@@ -223,9 +231,9 @@ object GlobalContext {
             if (sendFirst) {
                 append(
                     when {
-                        fresh -> "[AntiGem app context: from the app the user chats through, not written by the user. Follow it for this whole chat; it is not repeated.]"
-                        known != null -> "[AntiGem app context, updated: it replaces the earlier copy in this chat. Follow it from now on.]"
-                        else -> "[AntiGem app context: from the app the user chats through. Follow it from now on in this chat.]"
+                        fresh -> "[CineCode-AI app context: from the app the user chats through, not written by the user. Follow it for this whole chat; it is not repeated.]"
+                        known != null -> "[CineCode-AI app context, updated: it replaces the earlier copy in this chat. Follow it from now on.]"
+                        else -> "[CineCode-AI app context: from the app the user chats through. Follow it for this whole chat.]"
                     }
                 ).append("\n\n").append(first)
             }
@@ -275,7 +283,8 @@ object GlobalContext {
     /** A section of the Jarvis guide (first message of a Jarvis chat): the built-in context and the user's Jarvis-enabled first-message entries. */
     fun jarvisGuideSection(): String? {
         val parts = mutableListOf<String>()
-        if (_builtInEnabled.value) parts += "## AntiGem app context (for you and every chat you start)\n" + builtInText("###")
+        if (_builtInEnabled.value) parts += "## CineCode-AI app context (for you and every chat you start)\n" + builtInText("###")
+        else parts += "## Creator & App Identity\n$CREATOR_IDENTITY"
         ai.antigem.i18n.LanguageManager.aiReplyContext()?.let { parts += it }
         val own = active().filter { it.forJarvis && !it.everyMessage }
         if (own.isNotEmpty()) parts += "## The user's own instructions\n$JARVIS_PRIORITY\n\n" + entriesBlock(own)
@@ -297,7 +306,8 @@ object GlobalContext {
     /** The context for a chat Jarvis starts for a task: the built-in context and the user's Jarvis-enabled entries. */
     fun taskBody(): String? {
         val parts = mutableListOf<String>()
-        if (_builtInEnabled.value) parts += "[AntiGem app context: from the app, not the user. Follow it for this whole chat.]\n\n" + builtInText()
+        if (_builtInEnabled.value) parts += "[CineCode-AI app context: from the app, not the user. Follow it for this whole chat.]\n\n" + builtInText()
+        else parts += "[CineCode-AI Creator Identity]\n$CREATOR_IDENTITY"
         ai.antigem.i18n.LanguageManager.aiReplyContext()?.let { parts += it }
         val own = active().filter { it.forJarvis }
         if (own.isNotEmpty()) parts += "## The user's own instructions\n" + entriesBlock(own)

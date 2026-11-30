@@ -4,7 +4,7 @@
 
 # CineCode-AI
 
-*An AI coding workspace in your pocket. Agents, a real Linux terminal, a code editor and an agent-controlled browser, all on Android.*
+*Created & Developed by **Shriram Nag** ([@shriramnag](https://github.com/shriramnag)) — An AI coding workspace in your pocket with Antigravity, Claude Code, OpenCode, Codex, Jarvis, and integrated MYRAA 3D Assistant.*
 
 **An AI coding workspace for Android: Antigravity, Claude Code, OpenCode and Codex agents, a real Linux terminal, a code editor and a browser the agent can control, all in one app.**
 
@@ -461,4 +461,4 @@ CineCode-AI is free software, provided as is, without warranty, as described in 
 
 ## License
 
-Based on the open-source AntiGem project (Copyright (C) 2026 Santosh Kurmi). Licensed under the [GNU General Public License v3.0](LICENSE) or any later version.
+**CineCode-AI** is developed by **Shriram Nag** ([`@shriramnag`](https://github.com/shriramnag)), built on top of the open-source AntiGem GPLv3 project (Copyright (C) 2026 Santosh Kurmi). Licensed under the [GNU General Public License v3.0](LICENSE) or any later version.

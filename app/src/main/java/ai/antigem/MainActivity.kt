@@ -95,6 +95,24 @@ class MainActivity : ComponentActivity() {
         ai.antigem.ui.jarvis.JarvisFloating.attach(this)
         ai.antigem.data.agent.ChatCompletionMonitor.start(application, chatViewModel)
         ai.antigem.data.memory.MemorySync.start(chatViewModel)
+        ai.antigem.data.jarvis.JarvisVoice.init(applicationContext)
+        ai.antigem.myraa.MyraaAgentMonitor.ensureStarted(applicationContext)
+        lifecycleScope.launch {
+            ai.antigem.myraa.MyraaAgentMonitor.liveEvents.collect { ev ->
+                val isAppStarted = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                val jarvisBusy = ai.antigem.data.jarvis.JarvisController.phase.value != ai.antigem.data.jarvis.JarvisController.Phase.OFF
+                val quiet = ai.antigem.data.jarvis.JarvisPreferences.quietMode.state.value
+                if (isAppStarted &&
+                    !jarvisBusy &&
+                    !quiet &&
+                    ai.antigem.myraa.MyraaAgentMonitor.autoAnnounceEnabled.value &&
+                    !ai.antigem.myraa.MyraaAgentMonitor.isGeminiLiveConnected &&
+                    (ev.kind == "completed" || ev.kind == "failed" || ev.kind == "error")
+                ) {
+                    ai.antigem.data.jarvis.JarvisVoice.speak(ev.spokenText, wait = false)
+                }
+            }
+        }
         handleIncomingFileIntent(intent)
         handleJarvisIntent(intent)
         handleVoiceCallIntent(intent)
