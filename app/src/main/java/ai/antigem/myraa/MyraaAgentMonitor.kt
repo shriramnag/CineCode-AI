@@ -235,7 +235,7 @@ object MyraaAgentMonitor {
                             agent = agentLabel(curConv?.agent),
                             title = curConv?.title ?: "Active Chat",
                             kind = "question",
-                            detail = qCall.questionnaire?.questions?.firstOrNull()?.question ?: "Waiting for your choice"
+                            detail = qCall.questionnaire?.questions?.firstOrNull()?.prompt ?: "Waiting for your choice"
                         )
                     )
                 }
