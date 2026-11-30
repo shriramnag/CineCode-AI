@@ -7,9 +7,10 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341172,
-    "version_name": "2.0.6-beta.5",
+    "version_code": 341173,
+    "version_name": "2.0.6-beta.6",
     "changelog": [
+      "feat(myraa): add live file/error/completion reporting and immutable creator identity",
       "fix(myraa): use ChoiceQuestion.prompt field in MyraaAgentMonitor",
       "chore(brand): replace remaining visible UI AntiGem labels (sidebar, service, widget, settings) with CineCode-AI",
       "fix(ports,links): isolate CineCode-AI ports (1240/1241/8769) and point GitHub/Updater links to shriramnag/CineCode-AI",
