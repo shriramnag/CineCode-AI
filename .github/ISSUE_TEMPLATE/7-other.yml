@@ -7,7 +7,6 @@ body:
       value: |
         ⚠️ **Use this only if you have no other choice.**
         Bug, crash, install problem, agent / model problem, improvement or new feature? Go back and pick that template instead: issues here that fit one of them will be **closed**.
-        Questions ("how do I…?") go to the [WhatsApp community](https://chat.whatsapp.com/IGQX8q9zSVV0RarG70sclV).
 
   - type: checkboxes
     id: checks
@@ -16,7 +15,7 @@ body:
       options:
         - label: I checked the other templates and none of them fits.
           required: true
-        - label: I searched the [existing issues](https://github.com/Santoshkurmi/antigem/issues?q=is%3Aissue) and this is not a duplicate.
+        - label: I searched the [existing issues](https://github.com/shriramnag/CineCode-AI/issues?q=is%3Aissue) and this is not a duplicate.
           required: true
 
   - type: textarea
@@ -39,4 +38,4 @@ body:
     attributes:
       label: App version
       description: "**Settings → About & Info**"
-      placeholder: "1.2.0 (129)"
+      placeholder: "2.0.6-beta.4 (341171)"

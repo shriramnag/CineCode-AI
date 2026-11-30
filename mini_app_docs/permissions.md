@@ -5,7 +5,7 @@ Mini apps work like small Android apps: an app can only use what its manifest de
 ## The model
 
 1. The app declares permissions in `manifest.json` ([manifest.md](manifest.md#permissions)).
-2. AntiGem turns each declaration into one or more named permissions: `network`, `storage:/sdcard/Download`, `mcp:notes_mcp`, … Entries it ignores, or that look like a mistake, are printed as warnings in the app's console ([manifest.md](manifest.md#manifest-warnings)).
+2. CineCode-AI turns each declaration into one or more named permissions: `network`, `storage:/sdcard/Download`, `mcp:notes_mcp`, … Entries it ignores, or that look like a mistake, are printed as warnings in the app's console ([manifest.md](manifest.md#manifest-warnings)).
 3. The user grants or denies each one: on the first launch, when the app asks, or in App info.
 4. A call that needs a permission that isn't granted rejects with a `DOMException` named `NotAllowedError`.
 
@@ -34,7 +34,7 @@ No permission is needed for the app's own things: its `data/` folder, `localStor
 | `clipboard` | `clipboard` | Read the clipboard (`AntiGem.device.paste()`) | **Clipboard** |
 | `camera` | `camera` | Camera through `getUserMedia`, and the camera app for `<input type="file" capture>` | **Camera** (warning) |
 | `microphone` | `microphone` | Microphone through `getUserMedia` | **Microphone** (warning) |
-| `mcp` | `mcp:<server>` (one per server) | `AntiGem.mcp.list` / `call` on that server | **AntiGem tools: <server>** |
+| `mcp` | `mcp:<server>` (one per server) | `AntiGem.mcp.list` / `call` on that server | **CineCode-AI tools: <server>** |
 
 ### network
 
@@ -47,7 +47,7 @@ No permission is needed for the app's own things: its `data/` folder, `localStor
 - Every redirect is checked again: a redirect to a host outside the list fails. A host outside the list is not even looked up (DNS).
 - The native network stack handles `http`, `https`, `ws` and `wss`. Addresses on your local network (`192.168.x.x`) are ordinary hosts: list them. The phone's own addresses are the exception: they also need `localhost` ([below](#localhost)).
 - The WebView itself may only talk to the app's own origin. All other traffic goes through native code, which is where the checks happen.
-- Opening a link outside the app (`AntiGem.device.openUrl`, or a tapped link that leaves the app) needs no permission when `network` is granted. Without it, AntiGem asks first: **Open link?** "<App> wants to open: <url>". Only `http(s)`, `mailto` and `tel` links open.
+- Opening a link outside the app (`AntiGem.device.openUrl`, or a tapped link that leaves the app) needs no permission when `network` is granted. Without it, CineCode-AI asks first: **Open link?** "<App> wants to open: <url>". Only `http(s)`, `mailto` and `tel` links open.
 
 ### localhost
 
@@ -59,11 +59,11 @@ No permission is needed for the app's own things: its `data/` folder, `localStor
 - The address is checked when the socket connects, for every connection: `fetch` and XHR, images and other subresources, WebSocket handshakes and every redirect.
 - The phone's own IP, or another name that points to the phone, is also a host for `network`: it must be in the `hosts` list too.
 - `ports` limits the ports; with no `ports` list, any port. An empty list allows no port (the manifest gets a warning).
-- **AntiGem's own ports are always refused**, even with this permission: the bridge, the hub and the phone-tools (MCP) server. In the `com.termux` build these are 1234, 1235, 8765 and 8865; in the `com.antigem` build 1236, 1237, 8767 and 8867. The error is "port <n> belongs to AntiGem".
+- **CineCode-AI's own ports are always refused**, even with this permission: the bridge, the hub and the phone-tools (MCP) server. In the `com.termux` build these are 1234, 1235, 8765 and 8865; in the `com.antigem` build 1236, 1237, 8767 and 8867. The error is "port <n> belongs to CineCode-AI".
 
 ### storage
 
-Files outside the app's own `data/` folder. Paths in the API are `data/…` (own folder, always allowed), `app:<id>/…` ([shared-data.md](shared-data.md)), `~/…` (AntiGem's home folder) or absolute (`/sdcard/…`).
+Files outside the app's own `data/` folder. Paths in the API are `data/…` (own folder, always allowed), `app:<id>/…` ([shared-data.md](shared-data.md)), `~/…` (CineCode-AI's home folder) or absolute (`/sdcard/…`).
 
 **Manifest folders.** Each folder in `storage.folders` is its own permission (`storage:<path>`), so the user can allow some folders and deny others. The access comes from the manifest; the user only allows or denies it:
 
@@ -77,7 +77,7 @@ Files outside the app's own `data/` folder. Paths in the API are `data/…` (own
 
 **All files.** `storage:all` grants the declared access to the whole home folder and the whole of shared storage (`/sdcard`), minus the protected places listed [below](#never-reachable).
 
-**Picked folders.** With `"pick"` in the manifest, `AntiGem.fs.pickFolder()` opens AntiGem's file explorer (**Give access to this folder**). The folder the user chooses gets the manifest's `pick` access. Picked folders are listed in App info under **Folders you picked** with **Remove**, and the app can give one back with `AntiGem.fs.forgetFolder()`. If the manifest later changes `pick`, each picked folder keeps the access it was picked with, but never more than the new `pick` allows: a change from `read` to `write` doesn't make a folder picked for reading writable. When the two have nothing in common (`read` and `write`), that folder no longer counts. Removing `pick` turns them all off. In Remote mode the folder must be on the phone, not on the PC or server.
+**Picked folders.** With `"pick"` in the manifest, `AntiGem.fs.pickFolder()` opens CineCode-AI's file explorer (**Give access to this folder**). The folder the user chooses gets the manifest's `pick` access. Picked folders are listed in App info under **Folders you picked** with **Remove**, and the app can give one back with `AntiGem.fs.forgetFolder()`. If the manifest later changes `pick`, each picked folder keeps the access it was picked with, but never more than the new `pick` allows: a change from `read` to `write` doesn't make a folder picked for reading writable. When the two have nothing in common (`read` and `write`), that folder no longer counts. Removing `pick` turns them all off. In Remote mode the folder must be on the phone, not on the PC or server.
 
 **Typed confirmation.** These need the user to type a phrase under a warning before they turn on:
 
@@ -85,7 +85,7 @@ Files outside the app's own `data/` folder. Paths in the API are `data/…` (own
 - a manifest folder that is, or contains, the home folder or the root of shared storage (`~/`, `/sdcard`, `/storage`, `/`), or a folder that can't be resolved;
 - picking such a folder;
 - a manifest folder in a hidden home folder (`~/.gemini`, `~/.ssh`, …), unless the app is an official one (installed
-  from a package signed with the key of the [AntiGem mini apps](https://github.com/Santoshkurmi/antigem_mini_apps)
+  from a package signed with the key of the [CineCode-AI mini apps](https://github.com/Santoshkurmi/antigem_mini_apps)
   repository): those get the normal switch.
 
 The dialog says **Give <App> access to <scope>?**, explains that the app could read, change or delete photos, documents and downloads and send them anywhere it can reach, and asks to `Type iknowiamstupid to confirm:` (case does not matter). The button is **Give access**. In the first-launch dialog these switches start off.
@@ -107,7 +107,7 @@ Errors you will see:
 
 ### notifications
 
-Needed to show a notification, create a channel and schedule a reminder. Listing, dismissing and cancelling don't need it. AntiGem's own notification switch in Android settings must be on too, otherwise calls fail with "Notifications are turned off for AntiGem in Android settings". See [notifications.md](notifications.md).
+Needed to show a notification, create a channel and schedule a reminder. Listing, dismissing and cancelling don't need it. CineCode-AI's own notification switch in Android settings must be on too, otherwise calls fail with "Notifications are turned off for CineCode-AI in Android settings". See [notifications.md](notifications.md).
 
 ### background
 
@@ -119,7 +119,7 @@ Reading only. Writing (`AntiGem.device.copy`) is always allowed.
 
 ### camera and microphone
 
-Used by `navigator.mediaDevices.getUserMedia`. The first time the page asks for a camera or microphone stream, AntiGem asks for the mini app permission and then, if needed, Android asks for AntiGem's own camera or microphone permission. Both must be allowed.
+Used by `navigator.mediaDevices.getUserMedia`. The first time the page asks for a camera or microphone stream, CineCode-AI asks for the mini app permission and then, if needed, Android asks for CineCode-AI's own camera or microphone permission. Both must be allowed.
 
 There is no location permission: `navigator.geolocation` is always refused.
 
@@ -182,11 +182,11 @@ Whatever is granted, a mini app can never reach:
 
 - **Other mini apps' code:** everything in `~/mini-apps/`, and installed apps' files.
 - **Other mini apps' data:** everything in `~/.antigem/mini-apps/`, except its own `data/` and the `data/` folders of its [shared group](shared-data.md).
-- **AntiGem's own folder:** everything in `~/.antigem/` (settings, the browser profile, uploads, every app's data).
+- **CineCode-AI's own folder:** everything in `~/.antigem/` (settings, the browser profile, uploads, every app's data).
 - **Other hidden folders in the home folder** (`~/.ssh`, `~/.codex`, `~/.claude`, every other folder starting with `.`),
   unless the manifest declares that folder (or a folder inside it) in `storage.folders` and the user grants it. `storage:all`
   and picked folders never open them. In the prompt such a folder is shown as **Hidden folder <path>** and always marked
   sensitive.
-- **Anything outside the home folder and shared storage:** AntiGem's private files, system folders, other storage volumes.
-- **AntiGem's own local ports** (bridge, hub, phone-tools server), even with `localhost`.
+- **Anything outside the home folder and shared storage:** CineCode-AI's private files, system folders, other storage volumes.
+- **CineCode-AI's own local ports** (bridge, hub, phone-tools server), even with `localhost`.
 - **Other origins from the WebView itself:** pages can't navigate away or open windows; links open outside.

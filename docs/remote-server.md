@@ -1,4 +1,4 @@
-# Running AntiGem on a server (Server mode)
+# Running CineCode-AI on a server (Server mode)
 
 In Server mode the IDE bridge, the Antigravity hub (`agy`) and Claude Code run on a server (a VPS, a home server, any
 Linux box) instead of on the phone. The phone only shows the UI: chats, the editor, the terminal. The agents, your
@@ -28,7 +28,7 @@ server runs*, pick one:
 
 ```
 SSH tunnel mode (recommended)
-phone (AntiGem app)                                   server
+phone (CineCode-AI app)                                   server
  └─ SSH (port 22)  ─────────────────────────────────►  sshd
       · phone 127.0.0.1:1234 ──(tunnel)──► bridge   (REST + WebSocket)  on the server's 127.0.0.1:1234
       · phone 127.0.0.1:1235 ──(tunnel)──► agy hub  (gRPC over HTTP/2)   on the server's 127.0.0.1:1235
@@ -38,7 +38,7 @@ phone (AntiGem app)                                   server
       · adb: the server's adb reaches the phone's adb (optional)
 
 Server mode (domain or open ports)
-phone (AntiGem app)                              server
+phone (CineCode-AI app)                              server
  ├─ https://bridge.example.com  ──────────────►  bridge   (REST + WebSocket)   :1234
  ├─ https://hub.example.com     ──────────────►  agy hub  (gRPC over HTTP/2)    :1235
  └─ SSH (port 22)               ──────────────►  sshd (start / stop, terminal, reverse tunnels, adb, as above)
@@ -131,7 +131,7 @@ Contents
 
 * Linux, x86_64 (most VPS) or aarch64 (ARM VPS, Raspberry Pi). Check with `uname -m`.
 * `sshd`, `tmux` (strongly recommended: the bridge keeps running when the SSH connection drops) and `git`.
-* A **normal user** for AntiGem, not root. The bridge can read and write everything that user can.
+* A **normal user** for CineCode-AI, not root. The bridge can read and write everything that user can.
 * About 1 GB of RAM free for the agents. Node.js 18 or newer only if you use browser plugins.
 
 **Reaching it from the phone: pick one**
@@ -148,7 +148,7 @@ See [Two ways to connect](#two-ways-to-connect-which-one-to-use) for the pros an
 > the path can read it, and with it read and write files and run commands on your server. Plain `http://` is fine on a
 > private network or a VPN (Tailscale, WireGuard).
 
-**Phone:** the AntiGem app. It needs internet access to the server while you use it.
+**Phone:** the CineCode-AI app. It needs internet access to the server while you use it.
 
 ---
 
@@ -185,8 +185,8 @@ it: you build it once and copy it to the server.
 You need Go. Use the version in `agy_ide_bridge/go.mod` (the `go` line) or newer: <https://go.dev/dl/>.
 
 ```bash
-git clone <this repository>
-cd antiGem/agy_ide_bridge
+git clone https://github.com/shriramnag/CineCode-AI.git
+cd CineCode-AI/agy_ide_bridge
 
 # 64-bit Intel/AMD server (x86_64), the usual VPS:
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o agy_ide_bridge_linux_amd64 .
@@ -255,7 +255,7 @@ bridge starts fine without `agy` for this reason.
 
 Check: `~/.local/bin/agy --version`.
 
-> **The `agy` file must be writable by the AntiGem user.** When the bridge starts the hub it writes the security token
+> **The `agy` file must be writable by the CineCode-AI user.** When the bridge starts the hub it writes the security token
 > into the `agy` binary (a small in-place patch). Keep it in your own home (`~/.local/bin`), not in `/usr/bin` as
 > root, or the hub will refuse to start with "Failed to patch AGY binary". If the installed `agy` is a small wrapper script,
 > the bridge patches the large `agy.va39` file next to it.
@@ -345,7 +345,7 @@ The rest of section 6 is about **Server mode**.
 | Bridge | **1234** | REST + WebSocket: files, git, chats relay, Claude, plugins |
 | Hub (`agy`) | **1235** | gRPC over HTTP/2: Antigravity chats |
 
-AntiGem (`ai.antigem`) uses **1236 / 1237** by default; the old `com.termux` build used 1234 / 1235. The app shows the numbers under the address boxes and as placeholders in *Ports on the
+CineCode-AI (`ai.cinecod`) uses **1240 / 1241** by default (`1242 / 1243` in debug `ai.cinedev`). The app shows the numbers under the address boxes and as placeholders in *Ports on the
 server*. Use those numbers wherever this guide says 1234 / 1235.
 
 How the app starts the services depends on the address you type:
@@ -564,7 +564,7 @@ On the server only these should be reachable from the internet:
 | **80** | certificate renewal and the redirect to https (can be closed if you renew another way) |
 | **22** (or your SSH port) | the app starts and stops the bridge, the terminal and the tunnels use SSH |
 
-Not **1234 / 1235** (or 1236 / 1237): in domain mode the bridge listens on `127.0.0.1` only, and the hub (`agy`) also
+Not **1234 / 1235** (or 1240 / 1241): in domain mode the bridge listens on `127.0.0.1` only, and the hub (`agy`) also
 listens on the loopback only, so nothing can reach them except the proxy and local processes. The SSH reverse tunnels
 (phone tools, adb) bind to the server's `127.0.0.1` too. Check, on the server:
 
@@ -820,7 +820,7 @@ Your chats and projects are not touched by any of this.
 
 ### 15.1 There is no guarantee
 
-* AntiGem's bridge gives whoever controls it **the same power as the server user**: read and write every file that user
+* CineCode-AI's bridge gives whoever controls it **the same power as the server user**: read and write every file that user
   can, run the agents (which run commands), use git, read the keys and logins in that home folder.
 * The software is young and **has not been independently audited**. It has had bugs in exactly this area (for example a
   version of the bridge once sent its secret token back in a response header; it is fixed, but that shows how things go
@@ -873,7 +873,7 @@ in your device settings and protect the phone with a lock screen.
 
 ### 15.4 Hardening checklist (do as much as you can)
 
-* A **dedicated VPS** and a **dedicated user without sudo** for AntiGem. Nothing else of value on that machine.
+* A **dedicated VPS** and a **dedicated user without sudo** for CineCode-AI. Nothing else of value on that machine.
 * **Updates:** keep the OS, nginx/Apache/Caddy and sshd updated; rebuild and replace the bridge when the app shows the
   "Update the IDE bridge" dialog (it contains fixes).
 * **Firewall:** allow only SSH, 80 and 443 (section 8b), for IPv4 **and** IPv6. Docker publishes ports around `ufw`.
@@ -969,7 +969,7 @@ nmap -Pn -p- SERVER_IP            # from another machine; also try nmap -6 for I
 sudo ss -ltnp                     # on the server: every listener, and who owns it
 sudo ufw status verbose           # or your provider's firewall panel
 ```
-Only your SSH port, 80 and 443 should answer from outside. **1234, 1235, 1236, 1237, 15555 and anything else must not.**
+Only your SSH port, 80 and 443 should answer from outside. **1234, 1235, 1240, 1241, 15555 and anything else must not.**
 In `ss`, the bridge and the hub should show `127.0.0.1`, not `0.0.0.0` or `[::]`.
 
 **12. TLS is valid**: `curl -v https://bridge.example.com/api/health` works **without** `-k`. A browser or an online

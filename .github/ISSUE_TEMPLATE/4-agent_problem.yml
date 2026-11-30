@@ -6,15 +6,15 @@ body:
   - type: markdown
     attributes:
       value: |
-        Many agent problems come from the provider, not from AntiGem (an expired key, no quota, a model the provider removed, a region block).
-        Please check that your account / key works **outside AntiGem** first, and tell us below.
+        Many agent problems come from the provider, not from CineCode-AI (an expired key, no quota, a model the provider removed, a region block).
+        Please check that your account / key works **outside CineCode-AI** first, and tell us below.
 
   - type: checkboxes
     id: checks
     attributes:
       label: Before you start
       options:
-        - label: I searched the [existing issues](https://github.com/Santoshkurmi/antigem/issues?q=is%3Aissue) and this is not a duplicate.
+        - label: I searched the [existing issues](https://github.com/shriramnag/CineCode-AI/issues?q=is%3Aissue) and this is not a duplicate.
           required: true
         - label: I removed every API key, token and password from what I paste here.
           required: true
@@ -45,7 +45,7 @@ body:
     attributes:
       label: App version
       description: "**Settings → About & Info**"
-      placeholder: "1.2.0 (129)"
+      placeholder: "2.0.6-beta.4 (341171)"
     validations:
       required: true
 
@@ -82,19 +82,19 @@ body:
       options:
         - On this phone (default)
         - Server mode (SSH tunnel or domain)
-        - Connected to a PC (AntiGem for VS Code)
+        - Connected to a PC (VS Code extension)
     validations:
       required: true
 
   - type: dropdown
     id: works_elsewhere
     attributes:
-      label: Does the same account / key / model work outside AntiGem?
+      label: Does the same account / key / model work outside CineCode-AI?
       description: For example the same CLI on a PC, the provider's website, or a curl request.
       options:
-        - Yes, it works on PC / elsewhere, only AntiGem fails
+        - Yes, it works on PC / elsewhere, only CineCode-AI fails
         - No, it fails there too
-        - I haven't tested it outside AntiGem
+        - I haven't tested it outside CineCode-AI
     validations:
       required: true
 
