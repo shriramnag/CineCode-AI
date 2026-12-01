@@ -7,15 +7,15 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341173,
-    "version_name": "2.0.6-beta.6",
+    "version_code": 341174,
+    "version_name": "2.0.6-beta.7",
     "changelog": [
+      "chore(rebrand): use CineCode-AI paths and shriramnag/cinecode_plugins for checkpoints, plugins, and backups",
       "feat(myraa): add live file/error/completion reporting and immutable creator identity",
       "fix(myraa): use ChoiceQuestion.prompt field in MyraaAgentMonitor",
       "chore(brand): replace remaining visible UI AntiGem labels (sidebar, service, widget, settings) with CineCode-AI",
       "fix(ports,links): isolate CineCode-AI ports (1240/1241/8769) and point GitHub/Updater links to shriramnag/CineCode-AI",
-      "fix(icon): replace unsupported XML inset foreground with PNG for Compose painterResource",
-      "CineCode-AI clean build: unmodified AntiGem 2.0.5 code with CineCode-AI app name, logo, and ai.cinecod package ID"
+      "fix(icon): replace unsupported XML inset foreground with PNG for Compose painterResource"
     ]
   }
 }
