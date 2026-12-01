@@ -4997,7 +4997,7 @@ private fun BackupsSubScreen(
             title = L.settings.dialog.linuxEnvironment,
             subtitle = L.settings.dialog.installedPackagesBinariesAndYourHome,
             description = L.settings.dialog.aFullPortableCopyOfThe,
-            savesTo = "Download/Antigem/backups/bootrapz_<time>.zip",
+            savesTo = "Download/CineCode-AI/backups/bootrapz_<time>.zip",
             cardBg = cardBg,
             cardBorder = cardBorder
         ) {
@@ -5020,7 +5020,7 @@ private fun BackupsSubScreen(
             title = L.settings.dialog.chatsCredentials,
             subtitle = L.settings.dialog.conversationsTranscriptsSkillsAndLogin,
             description = L.settings.dialog.archivesYourGeminiFolderChatHistory,
-            savesTo = "Download/Antigem/backups/agy_chats_backup_<time>.zip",
+            savesTo = "Download/CineCode-AI/backups/agy_chats_backup_<time>.zip",
             note = L.settings.dialog.includesYourLoginTokenDontShare,
             cardBg = cardBg,
             cardBorder = cardBorder
@@ -6155,7 +6155,7 @@ private fun ProjectsBackupRestoreDialog(
                                 inspectArchive(it.trim())
                             },
                             label = { Text(L.settings.dialog.projectsArchiveFilePath) },
-                            placeholder = { Text("/sdcard/Download/Antigem/backups/projects_backup_....zip") },
+                            placeholder = { Text("/sdcard/Download/CineCode-AI/backups/projects_backup_....zip") },
                             singleLine = true,
                             trailingIcon = {
                                 IconButton(onClick = { filePickerLauncher.launch("*/*") }) {

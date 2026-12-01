@@ -1,7 +1,7 @@
 // Package checkpoint keeps "before this message" copies of a project's files for every chat agent (Claude Code,
 // Codex, OpenCode, Antigravity) and puts them back on request.
 //
-// Each project gets its own hidden git repository under ~/.antigem_bridge/checkpoints/projects/<key>/git, with the
+// Each project gets its own hidden git repository under ~/.cinecode_bridge/checkpoints/projects/<key>/git, with the
 // project as its work tree. The user's own .git (and every nested repository's) is only ever read: no branch, commit,
 // stash, ref or index of theirs changes. A checkpoint is a set of trees (the project, and each nested git repository
 // inside it on its own), each kept alive by a ref of its own, with no parent: deleting an old one never touches newer
@@ -143,8 +143,19 @@ type gitCacheEntry struct {
 }
 
 func NewManager(homeDir string) *Manager {
+	newRoot := filepath.Join(homeDir, ".cinecode_bridge", "checkpoints")
+	legacyRoot := filepath.Join(homeDir, ".antigem_bridge", "checkpoints")
+	root := newRoot
+	if _, err := os.Stat(newRoot); os.IsNotExist(err) {
+		if _, legErr := os.Stat(legacyRoot); legErr == nil {
+			_ = os.MkdirAll(filepath.Dir(newRoot), 0o755)
+			if renameErr := os.Rename(legacyRoot, newRoot); renameErr != nil {
+				root = legacyRoot
+			}
+		}
+	}
 	m := &Manager{
-		root:     filepath.Join(homeDir, ".antigem_bridge", "checkpoints"),
+		root:     root,
 		projects: map[string]*project{},
 		gitCache: map[string]gitCacheEntry{},
 	}

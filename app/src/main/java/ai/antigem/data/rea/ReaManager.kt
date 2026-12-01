@@ -51,7 +51,7 @@ object ReaManager {
     private const val PREFS = "rea_settings"
 
     /** Where the setup files and the skill plugin come from (owner/repo@branch). */
-    const val DEFAULT_SOURCE = "Santoshkurmi/antigem_plugins@main"
+    const val DEFAULT_SOURCE = "shriramnag/cinecode_plugins@main"
     private const val SCRIPTS_PATH = "rea/skills/rea/scripts"
     const val PLUGIN_ID = "rea"
     const val CONTAINER = "ubuntu"
@@ -255,7 +255,15 @@ object ReaManager {
     fun init(context: Context) {
         if (::appContext.isInitialized) return
         appContext = context.applicationContext
-        _state.update { it.copy(source = prefs.getString("source", null) ?: DEFAULT_SOURCE, webEnabled = prefs.getBoolean(WEB_PREF, false)) }
+        var saved = prefs.getString("source", null)
+        if (!prefs.getBoolean("migrated_cinecode_source", false)) {
+            if (saved.equals("Santoshkurmi/antigem_plugins@main", ignoreCase = true)) {
+                prefs.edit().putString("source", DEFAULT_SOURCE).apply()
+                saved = DEFAULT_SOURCE
+            }
+            prefs.edit().putBoolean("migrated_cinecode_source", true).apply()
+        }
+        _state.update { it.copy(source = saved ?: DEFAULT_SOURCE, webEnabled = prefs.getBoolean(WEB_PREF, false)) }
     }
 
     fun clearMessage() = _state.update { it.copy(message = null, isError = false) }

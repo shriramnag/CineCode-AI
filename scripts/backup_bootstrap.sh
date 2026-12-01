@@ -17,7 +17,7 @@ fi
 #   --include-secrets  also back up SSH keys, sign-ins (agent and GitHub logins) and shell history
 #
 # The zip is written as <output>.partial, tested entry by entry (unzip -t), and only then renamed to <output>:
-# a file named *.zip in the backups folder is always a complete, readable backup. Restore it in AntiGem's
+# a file named *.zip in the backups folder is always a complete, readable backup. Restore it in CineCode-AI's
 # installer ("From a ZIP file"); a backup made in the com.termux app is rewritten for ai.antigem there.
 # Works in both apps: paths come from $PREFIX/$HOME, else from where this script is installed.
 # ==============================================================================
@@ -38,7 +38,7 @@ for arg in "$@"; do
     esac
 done
 
-BACKUP_DIR="/sdcard/Download/Antigem/backups"
+BACKUP_DIR="/sdcard/Download/CineCode-AI/backups"
 TIMESTAMP="$(date +"%Y-%m-%d-%H-%M-%S")"
 OUTPUT_ZIP="${OUTPUT_ZIP:-${BACKUP_DIR}/bootrapz_${TIMESTAMP}.zip}"
 PARTIAL_ZIP="${OUTPUT_ZIP}.partial"

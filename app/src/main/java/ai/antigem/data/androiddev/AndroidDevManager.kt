@@ -194,7 +194,15 @@ object AndroidDevManager {
     fun init(context: Context) {
         if (::appContext.isInitialized) return
         appContext = context.applicationContext
-        _state.update { it.copy(source = prefs.getString("source", null) ?: DEFAULT_SOURCE) }
+        var saved = prefs.getString("source", null)
+        if (!prefs.getBoolean("migrated_cinecode_source", false)) {
+            if (saved.equals("Santoshkurmi/antigem_plugins@main", ignoreCase = true)) {
+                prefs.edit().putString("source", DEFAULT_SOURCE).apply()
+                saved = DEFAULT_SOURCE
+            }
+            prefs.edit().putBoolean("migrated_cinecode_source", true).apply()
+        }
+        _state.update { it.copy(source = saved ?: DEFAULT_SOURCE) }
     }
 
     fun clearMessage() = _state.update { it.copy(message = null, isError = false) }

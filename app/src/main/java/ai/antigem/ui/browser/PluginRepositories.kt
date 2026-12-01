@@ -60,6 +60,7 @@ object PluginRepositories {
      * repository added later still reaches users who already got the earlier ones. A removed one stays removed.
      */
     private val DEFAULT_REPOS = listOf(
+        "shriramnag/cinecode_plugins" to "default_repo_added_cinecode",
         "dipeshkrydv/antigem_plugins" to "default_repo_added",
         "Santoshkurmi/antigem_plugins" to "default_repo_added_santoshkurmi"
     )
