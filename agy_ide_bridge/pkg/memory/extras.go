@@ -105,7 +105,7 @@ func (m *Manager) ExportZip() ([]byte, int, error) {
 				return err
 			}
 			rel = filepath.ToSlash(rel)
-			if !strings.HasSuffix(strings.ToLower(rel), ".md") {
+			if rel == "INDEX.md" || !strings.HasSuffix(strings.ToLower(rel), ".md") {
 				return nil
 			}
 			info, err := d.Info()
@@ -156,7 +156,7 @@ func (m *Manager) ImportZip(raw []byte) (imported int, skipped int, err error) {
 	var total int64
 	for _, f := range zr.File {
 		name := filepath.ToSlash(strings.TrimPrefix(strings.ReplaceAll(f.Name, "\\", "/"), "./"))
-		if f.FileInfo().IsDir() || f.Mode()&fs.ModeSymlink != 0 {
+		if f.FileInfo().IsDir() || f.Mode()&fs.ModeSymlink != 0 || name == "INDEX.md" {
 			continue
 		}
 		if !isSafeMemoryZipEntry(name) {
