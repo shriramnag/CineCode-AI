@@ -276,10 +276,13 @@ class MainActivity : ComponentActivity() {
             val updateManager = remember { ai.antigem.data.updater.AppUpdateManager(this@MainActivity) }
 
             var appUpdateCheckDone by remember { mutableStateOf(false) }
+            var lastUpdateCheckMs by remember { mutableStateOf(0L) }
+            val foregroundScope = rememberCoroutineScope()
             // beta updates turned off by themselves with this stable version: told once, after the app's update dialog
             var showBetaOffNotice by remember { mutableStateOf(ai.antigem.data.updater.BetaUpdates.offNoticeDue(this@MainActivity)) }
 
             LaunchedEffect(Unit) {
+                lastUpdateCheckMs = System.currentTimeMillis()
                 updateManager.checkForUpdates().onSuccess { info ->
                     pendingUpdateInfo = info
                 }
@@ -291,6 +294,15 @@ class MainActivity : ComponentActivity() {
             // closed (one dialog at a time)
             androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) {
                 ai.antigem.i18n.LanguageUpdateCheck.start(this@MainActivity)
+                val now = System.currentTimeMillis()
+                if (appUpdateCheckDone && pendingUpdateInfo == null && now - lastUpdateCheckMs > 5 * 60_000L) {
+                    lastUpdateCheckMs = now
+                    foregroundScope.launch {
+                        updateManager.checkForUpdates().onSuccess { info ->
+                            if (info != null) pendingUpdateInfo = info
+                        }
+                    }
+                }
             }
             val languageUpdateOffer = ai.antigem.i18n.LanguageUpdateCheck.offer
             var languageUpdateTurn by remember { mutableStateOf(false) }

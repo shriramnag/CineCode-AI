@@ -19,7 +19,9 @@ import java.util.concurrent.TimeUnit
 import ai.antigem.i18n.L
 
 private const val TAG = "AppUpdateManager"
-private const val DEFAULT_VERSION_URL = "https://raw.githubusercontent.com/shriramnag/CineCode-AI/feature/cinecode-clean/version.json"
+private const val MAIN_VERSION_URL = "https://raw.githubusercontent.com/shriramnag/CineCode-AI/main/version.json"
+private const val BETA_VERSION_URL = "https://raw.githubusercontent.com/shriramnag/CineCode-AI/feature/myraa-integration/version.json"
+private const val DEFAULT_VERSION_URL = BETA_VERSION_URL
 // the updater's prefs (UpdateCheckWorker keeps its "last notified" version there too)
 private const val UPDATE_PREFS = "app_update_prefs"
 // the version_code beta updates were turned on at (on a beta build: the beta's own, kept up to date by offNoticeDue)
@@ -104,6 +106,8 @@ class AppUpdateManager(private val context: Context) {
 
     /**
      * Checks if a new version is available by fetching centralized version.json from GitHub.
+     * Queries both the active beta branch (when beta updates are enabled) and `main`, picking
+     * the highest published version_code newer than this build.
      */
     suspend fun checkForUpdates(
         versionJsonUrl: String = DEFAULT_VERSION_URL,
@@ -112,63 +116,86 @@ class AppUpdateManager(private val context: Context) {
         // a debug build is its own app (ai.cinedev, debug key): a release APK can't install over it, so it never checks
         if (BuildConfig.DEBUG) return@withContext Result.failure(Exception("Update checks are off in debug builds."))
         try {
-            val request = Request.Builder()
-                .url(versionJsonUrl)
-                .header("User-Agent", "CineCode-AI-Updater/${BuildConfig.VERSION_NAME}")
-                .header("Cache-Control", "no-cache")
-                .build()
-
-            val response = httpClient.newCall(request).execute()
-            if (!response.isSuccessful) {
-                val errorMsg = when (response.code) {
-                    404 -> L.updater.appUpdateManager.versionJsonNotFoundOnGithub
-                    403 -> L.updater.appUpdateManager.githubRateLimitExceededOrAccess
-                    else -> "Failed to fetch version info: HTTP ${response.code} (${response.message})"
-                }
-                response.close()
-                return@withContext Result.failure(Exception(errorMsg))
-            }
-
-            val rawJson = response.body?.string() ?: return@withContext Result.failure(Exception("Empty version response from server"))
-
-            val json = JSONObject(rawJson)
-            val release = releaseFor(json)
-            val remoteVersionCode = release.code
-            val remoteVersionName = release.name
-            val minSupportedCode = json.optInt("min_supported_version_code", 0)
-            val changelog = release.changelog
-            val isCritical = json.optBoolean("is_critical", false) || (BuildConfig.VERSION_CODE < minSupportedCode)
-
-            // each release (tag v<version>) has the app as AntiGem-v<version>.apk, the chroot build as
-            // AntiGem-v<version>-chroot.apk and the x86_64 build as AntiGem-v<version>-x86_64.apk
-            // (scripts/build_all_apks.sh): an install keeps getting its own kind
-            val downloadUrl = apkUrl(remoteVersionName, BuildConfig.APK_SUFFIX)
-
-            if (remoteVersionCode > BuildConfig.VERSION_CODE && downloadUrl.isNotBlank()) {
-                // Verify that the APK asset is actually published and downloadable on GitHub
-                if (!isPublished(downloadUrl)) {
-                    // Release is not yet fully published or APK is still building on CI
-                    return@withContext Result.success(null)
-                }
-
-                Result.success(
-                    AppUpdateInfo(
-                        versionCode = remoteVersionCode,
-                        versionName = remoteVersionName,
-                        currentVersionCode = BuildConfig.VERSION_CODE,
-                        currentVersionName = BuildConfig.VERSION_NAME,
-                        downloadUrl = downloadUrl,
-                        changelog = changelog,
-                        isCritical = isCritical
-                    )
-                )
+            val urls = if (versionJsonUrl == DEFAULT_VERSION_URL) {
+                if (BetaUpdates.isEnabled(context)) listOf(BETA_VERSION_URL, MAIN_VERSION_URL).distinct()
+                else listOf(MAIN_VERSION_URL)
             } else {
-                Result.success(null)
+                listOf(versionJsonUrl)
             }
+
+            var lastError: Exception? = null
+            var anySuccess = false
+            val candidates = ArrayList<Pair<ReleaseCandidate, String>>()
+
+            for (url in urls) {
+                val fetched = fetchVersionManifest(url)
+                if (fetched.isFailure) {
+                    lastError = fetched.exceptionOrNull() as? Exception
+                    continue
+                }
+                anySuccess = true
+                val json = fetched.getOrThrow()
+                val release = releaseFor(json)
+                val minSupportedCode = json.optInt("min_supported_version_code", 0)
+                val isCritical = json.optBoolean("is_critical", false) || (BuildConfig.VERSION_CODE < minSupportedCode)
+                val downloadUrl = apkUrl(release.name, BuildConfig.APK_SUFFIX)
+                if (release.code > BuildConfig.VERSION_CODE && downloadUrl.isNotBlank()) {
+                    candidates.add(ReleaseCandidate(release.code, release.name, release.changelog, isCritical) to downloadUrl)
+                }
+            }
+
+            if (!anySuccess && lastError != null) {
+                return@withContext Result.failure(lastError)
+            }
+
+            for ((candidate, downloadUrl) in candidates.sortedByDescending { it.first.code }) {
+                if (isPublished(downloadUrl)) {
+                    return@withContext Result.success(
+                        AppUpdateInfo(
+                            versionCode = candidate.code,
+                            versionName = candidate.name,
+                            currentVersionCode = BuildConfig.VERSION_CODE,
+                            currentVersionName = BuildConfig.VERSION_NAME,
+                            downloadUrl = downloadUrl,
+                            changelog = candidate.changelog,
+                            isCritical = candidate.isCritical
+                        )
+                    )
+                }
+            }
+            Result.success(null)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to check for updates: ${e.message}", e)
             Result.failure(e)
         }
+    }
+
+    private data class ReleaseCandidate(val code: Int, val name: String, val changelog: List<String>, val isCritical: Boolean)
+
+    private fun fetchVersionManifest(url: String): Result<JSONObject> = try {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "CineCode-AI-Updater/${BuildConfig.VERSION_NAME}")
+            .header("Cache-Control", "no-cache")
+            .build()
+
+        val response = httpClient.newCall(request).execute()
+        if (!response.isSuccessful) {
+            val errorMsg = when (response.code) {
+                404 -> L.updater.appUpdateManager.versionJsonNotFoundOnGithub
+                403 -> L.updater.appUpdateManager.githubRateLimitExceededOrAccess
+                else -> "Failed to fetch version info: HTTP ${response.code} (${response.message})"
+            }
+            response.close()
+            Result.failure(Exception(errorMsg))
+        } else {
+            val rawJson = response.body?.string() ?: ""
+            response.close()
+            if (rawJson.isBlank()) Result.failure(Exception("Empty version response from server"))
+            else Result.success(JSONObject(rawJson))
+        }
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     /** One release in version.json: the stable one (top level) or the beta ("beta" block). */
@@ -217,20 +244,20 @@ class AppUpdateManager(private val context: Context) {
      */
     suspend fun findChrootBuild(versionJsonUrl: String = DEFAULT_VERSION_URL): Result<String> = withContext(Dispatchers.IO) {
         try {
-            val latest = runCatching {
-                val request = Request.Builder()
-                    .url(versionJsonUrl)
-                    .header("User-Agent", "CineCode-AI-Updater/${BuildConfig.VERSION_NAME}")
-                    .header("Cache-Control", "no-cache")
-                    .build()
-                httpClient.newCall(request).execute().use { r ->
-                    if (!r.isSuccessful) null else releaseFor(JSONObject(r.body?.string().orEmpty())).let { it.code to it.name }
+            val urls = if (versionJsonUrl == DEFAULT_VERSION_URL) {
+                if (BetaUpdates.isEnabled(context)) listOf(BETA_VERSION_URL, MAIN_VERSION_URL).distinct()
+                else listOf(MAIN_VERSION_URL)
+            } else {
+                listOf(versionJsonUrl)
+            }
+            val latestVersions = urls.mapNotNull { url ->
+                fetchVersionManifest(url).getOrNull()?.let { json ->
+                    releaseFor(json).let { it.code to it.name }
                 }
-            }.getOrNull()
-            val versions = buildList {
-                if (latest != null && latest.first >= BuildConfig.VERSION_CODE && latest.second.isNotBlank()) add(latest.second)
-                add(BuildConfig.VERSION_NAME)
-            }.distinct()
+            }.filter { it.first >= BuildConfig.VERSION_CODE && it.second.isNotBlank() }
+                .sortedByDescending { it.first }
+                .map { it.second }
+            val versions = (latestVersions + BuildConfig.VERSION_NAME).distinct()
             val url = versions.map { apkUrl(it, "-chroot") }.firstOrNull { isPublished(it) }
             if (url != null) Result.success(url)
             else Result.failure(Exception("The chroot build of CineCode-AI ${versions.first()} is not on GitHub yet. Try again later, or open the releases page."))

@@ -75,6 +75,8 @@ internal fun UpdateSettingsScreen(cardBg: Color, cardBorder: BorderStroke) {
     // turned off by themselves when this stable version was installed (until the user turns them on or off here)
     var betaTurnedOff by remember { mutableStateOf(BetaUpdates.turnedOffByStable(context)) }
     var showBetaConfirm by remember { mutableStateOf(false) }
+    var checkingNow by remember { mutableStateOf(false) }
+    var checkStatusText by remember { mutableStateOf<String?>(null) }
 
     val saved = remember { BackgroundUpdateCheck.get(context) }
     var backgroundOn by remember { mutableStateOf(saved.enabled) }
@@ -132,6 +134,38 @@ internal fun UpdateSettingsScreen(cardBg: Color, cardBorder: BorderStroke) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        UpdatesCard(cardBg, cardBorder) {
+            CardTitle(Icons.Outlined.NewReleases, "CineCode-AI v${BuildConfig.VERSION_NAME}")
+            Button(
+                onClick = {
+                    checkingNow = true
+                    checkStatusText = null
+                    scope.launch {
+                        AppUpdateManager(context).checkForUpdates(forceCheck = true)
+                            .onSuccess { info ->
+                                if (info != null) {
+                                    updateInfo = info
+                                    checkStatusText = null
+                                } else {
+                                    checkStatusText = "CineCode-AI v${BuildConfig.VERSION_NAME} is up to date."
+                                }
+                            }
+                            .onFailure { e ->
+                                checkStatusText = e.message ?: "Update check failed."
+                            }
+                        checkingNow = false
+                    }
+                },
+                enabled = !checkingNow,
+                colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta)
+            ) {
+                Text(if (checkingNow) "Checking..." else "Check for updates now", fontWeight = FontWeight.SemiBold)
+            }
+            checkStatusText?.let { msg ->
+                Text(msg, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
         // Beta updates
         UpdatesCard(cardBg, cardBorder) {
             CardTitle(Icons.Outlined.NewReleases, L.settings.updateSettings.betaUpdates)

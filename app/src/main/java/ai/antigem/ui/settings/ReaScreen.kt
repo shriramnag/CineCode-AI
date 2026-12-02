@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.rea.ReaManager
 import ai.antigem.data.rea.ReaManager.Component
+import ai.antigem.data.rea.ReaVideoManager
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.mergedIntoRow
@@ -64,24 +65,28 @@ fun ReaScreen(
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         ReaManager.init(context)
+        ReaVideoManager.init(context)
         AdbConnectManager.init(context)
         AdbConnectManager.refresh(quiet = true)
         ReaManager.refresh()
+        ReaVideoManager.refresh()
         ReaManager.checkForUpdate()
         // The terminal and other screens change things while the user is away; keep the page live
         while (true) {
             delay(2000)
             if (!ReaManager.state.value.busy) ReaManager.refresh()
+            if (!ReaVideoManager.state.value.busy) ReaVideoManager.refresh()
         }
     }
     val state by ReaManager.state.collectAsState()
+    val videoState by ReaVideoManager.state.collectAsState()
     val adb by AdbConnectManager.state.collectAsState()
     val busy = state.busy
 
     // Installs take minutes: keep the screen on while one runs (the manager also holds a wake lock)
     val view = LocalView.current
-    DisposableEffect(busy) {
-        view.keepScreenOn = busy
+    DisposableEffect(busy || videoState.busy) {
+        view.keepScreenOn = busy || videoState.busy
         onDispose { view.keepScreenOn = false }
     }
 
@@ -191,6 +196,8 @@ fun ReaScreen(
         }
 
         SkillPluginCard(state, busy, cardBg, cardBorder, onOpenPlugins)
+
+        ReaVideoCard(state, videoState, cardBg, cardBorder, onOpenPlugins)
 
         // Optional: adb to this phone, for REA's device tools
         InfoCard(L.settings.rea.phoneAccessOptional, cardBg, cardBorder, pill = if (adb.connectedDevice != null) L.settings.rea.connected to QuotaGreen else L.common.optional to MaterialTheme.colorScheme.primary) {
@@ -478,6 +485,89 @@ private fun SkillPluginCard(
         ReaTaskOutput(state, "plugin")
         if (state.pluginInstalled) {
             Hint(L.settings.rea.toGiveAnAgentTheSkill)
+        }
+    }
+}
+
+@Composable
+private fun ReaVideoCard(
+    reaState: ReaManager.State,
+    state: ReaVideoManager.State,
+    cardBg: Color,
+    cardBorder: BorderStroke,
+    onOpenPlugins: () -> Unit
+) {
+    val anyBusy = reaState.busy || state.busy
+    val pill = when {
+        state.usable && state.skillInstalled -> "Ready" to QuotaGreen
+        state.usable -> "CLI Ready" to QuotaGreen
+        state.cliReady || state.skillInstalled -> "Partial" to Amber
+        else -> L.common.optional to MaterialTheme.colorScheme.primary
+    }
+    InfoCard("REA Video · Reverse-Engineer Videos", cardBg, cardBorder, pill = pill) {
+        Hint(
+            "Analyzes MP4/MOV/MKV/WebM videos into structured Markdown specs (keyframes, scene changes, " +
+                "subtitle/text extraction & AI breakdown) via rea-video + ffmpeg."
+        )
+        Mono(
+            "CLI: ${if (state.cliReady) "installed" else "not installed"}  •  " +
+                "ffmpeg: ${if (state.ffmpegReady) "installed" else "not installed"}  •  " +
+                "Skill: ${if (state.skillInstalled) "v${state.skillVersion ?: "?"}" else "not installed"}"
+        )
+        state.message?.let { msg ->
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = (if (state.isError) MaterialTheme.colorScheme.error else QuotaGreen).copy(alpha = 0.1f)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        msg,
+                        fontSize = 12.sp,
+                        color = if (state.isError) MaterialTheme.colorScheme.error else QuotaGreen,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = ReaVideoManager::clearMessage) {
+                        Icon(Icons.Default.Close, L.common.dismiss, Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(enabled = !anyBusy, onClick = ReaVideoManager::installSkillPlugin) {
+                Icon(Icons.Outlined.Extension, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                Text(if (state.skillInstalled) "Update Skill" else "Install Skill")
+            }
+            TextButton(onClick = onOpenPlugins) { Text(L.common.plugins) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(enabled = !anyBusy, onClick = ReaVideoManager::installTools) {
+                Icon(Icons.Outlined.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                Text(if (state.usable) "Reinstall CLI + ffmpeg" else "Install CLI + ffmpeg")
+            }
+        }
+        if (!state.ubuntuReady && !state.chroot) {
+            Hint("Tip: Install Ubuntu in step 2 above first if needed so rea-video can run with ffmpeg & Python.")
+        }
+        if (state.busy) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().clip(CircleShape))
+            Hint(state.progress ?: state.log.lastOrNull { !it.startsWith("$") } ?: L.common.starting)
+            OutlinedButton(
+                onClick = ReaVideoManager::stop,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) {
+                Icon(Icons.Outlined.StopCircle, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                Text(L.common.stop)
+            }
+        }
+        if (state.log.isNotEmpty()) LogBox(state.log)
+        if (state.usable) {
+            CopyLine("rea-video --help", mono = true)
+        }
+        if (state.skillInstalled || state.usable) {
+            Hint("Use /plu:rea-video in chat, or ask your agent to inspect a video file with rea-video.")
         }
     }
 }

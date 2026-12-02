@@ -3,6 +3,7 @@ name: Build & Publish CineCode-AI APK
 on:
   push:
     branches:
+      - main
       - feature/cinecode-clean
       - feature/myraa-integration
   workflow_dispatch:
