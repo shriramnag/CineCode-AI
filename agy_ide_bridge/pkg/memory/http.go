@@ -101,6 +101,12 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case route == "history/clear" && r.Method == http.MethodPost:
 		n, err := m.ClearHistory()
 		reply(w, map[string]interface{}{"removed": n}, err)
+	case route == "rules":
+		m.handleRules(w, r)
+	case route == "export":
+		m.handleExport(w, r)
+	case route == "import":
+		m.handleImport(w, r)
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]interface{}{"success": false, "error": "unknown memory call: " + route})
 	}

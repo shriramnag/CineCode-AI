@@ -46,6 +46,9 @@ jobs:
         with:
           go-version-file: 'agy_ide_bridge/go.mod'
 
+      - name: Test Go Memory Package
+        run: cd agy_ide_bridge && go test ./pkg/memory/...
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 

@@ -96,6 +96,7 @@ type state struct {
 
 // Manager serves /api/memory/.
 type Manager struct {
+	homeDir   string
 	root      string // ~/.antigem/memory
 	statePath string // ~/.antigem_bridge/memory/state.json
 
@@ -105,6 +106,7 @@ type Manager struct {
 
 func NewManager(homeDir string) *Manager {
 	return &Manager{
+		homeDir:   homeDir,
 		root:      filepath.Join(homeDir, ".antigem", "memory"),
 		statePath: filepath.Join(homeDir, ".antigem_bridge", "memory", "state.json"),
 	}
@@ -531,6 +533,7 @@ type SaveRequest struct {
 	Mode        string `json:"mode"`
 	Description string `json:"description"`
 	Text        string `json:"text"`
+	Upsert      bool   `json:"upsert"`
 }
 
 // Save writes a memory from the settings screen (moving it when its name or scope changed).
@@ -568,8 +571,10 @@ func (m *Manager) Save(req SaveRequest) (*Memory, error) {
 			return nil, fmt.Errorf("bad memory id %q", req.ID)
 		}
 		old = m.readLocked(req.ID)
+	} else if req.Upsert {
+		old = m.readLocked(id)
 	}
-	if req.ID != id && m.readLocked(id) != nil {
+	if !req.Upsert && req.ID != id && m.readLocked(id) != nil {
 		return nil, fmt.Errorf("a memory named %s already exists there", file)
 	}
 	mem := &Memory{

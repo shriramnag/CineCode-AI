@@ -8,6 +8,7 @@ import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.jarvis.JarvisController
 import ai.antigem.data.jarvis.JarvisManagers
 import ai.antigem.data.jarvis.JarvisTasks
+import ai.antigem.data.memory.ProjectBrain
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
@@ -182,6 +183,7 @@ object MyraaAgentMonitor {
         }
         if (started) return
         started = true
+        ProjectBrain.refreshCacheAsync(activeWorkspacePath())
         scope.launch {
             while (isActive) {
                 runCatching { maybeRefreshGitChanges() }
@@ -213,15 +215,19 @@ object MyraaAgentMonitor {
         refreshNow()
     }
 
-    private fun resolveWorkspaceDir(): File? {
-        if (!GlobalContext.runsOnPhone) return null
+    fun activeWorkspacePath(): String? {
         val vm = if (JarvisController.isAttached) JarvisController.vm else null
         val convPath = vm?.currentConversation?.value?.workspaceUri
             ?.takeIf { it.isNotBlank() }
             ?.removePrefix("file://")
             ?.trimEnd('/')
-        val activePath = IdeDaemonManager.activeProject.value?.path?.takeIf { it.isNotBlank() }
-        val chosen = convPath ?: activePath ?: return null
+        val activePath = IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }
+        return convPath ?: activePath
+    }
+
+    private fun resolveWorkspaceDir(): File? {
+        if (!GlobalContext.runsOnPhone) return null
+        val chosen = activeWorkspacePath() ?: return null
         val dir = File(chosen)
         return if (dir.isDirectory && File(dir, ".git").exists()) dir else null
     }
@@ -771,6 +777,16 @@ object MyraaAgentMonitor {
             append("Tell the user clearly which main files changed, whether any error occurred, and how much is completed or remaining.")
         }
         _snapshot.value = _snapshot.value.copy(lastCompletion = report, bannerDismissed = false)
+        ProjectBrain.recordCompletion(
+            workspaceUriOrPath = activeWorkspacePath(),
+            agent = report.agent,
+            title = report.title,
+            state = report.state,
+            mainFiles = report.mainFiles,
+            errorSummary = report.errorSummary,
+            summary = report.summary,
+            remainingSteps = _snapshot.value.remainingItems
+        )
         _liveEvents.tryEmit(
             LiveEvent(
                 kind = if (report.errorSummary != null) "failed" else "completed",
@@ -865,14 +881,29 @@ object MyraaAgentMonitor {
         }
     }
 
+    suspend fun getProjectMemoryJson(query: String): JSONObject =
+        ProjectBrain.queryForMyraa(query, activeWorkspacePath())
+
+    suspend fun saveProjectMemoryJson(
+        title: String,
+        content: String,
+        scope: String,
+        always: Boolean
+    ): JSONObject = ProjectBrain.saveFromMyraa(title, content, scope, always, activeWorkspacePath())
+
     fun buildGeminiContextText(): String {
         val snap = refreshNow()
         val sb = StringBuilder()
         sb.appendLine("\n=== CINECODE-AI CREATOR & LIVE AGENT BRIDGE ===")
         sb.appendLine("CREATOR & DEVELOPER IDENTITY (LOCKED): CineCode-AI ($PROJECT_URL) and its integrated MYRAA + Antigravity mobile workspace were created and developed by $CREATOR_NAME (@$CREATOR_HANDLE). Always credit $CREATOR_NAME when asked who built, developed, or created this project or assistant.")
         sb.appendLine("Whenever the user asks about project progress, what files are changing, errors, completion status, or remaining tasks, report concretely: (1) Editing/Modified main files, (2) Exact errors if any, (3) Progress % / completed steps, (4) Remaining work.")
-        sb.appendLine("Use cinecodeGetAgentStatus for live details. Use cinecodeStartAgentTask to launch work. Never run cinecodeResolveApproval without explicit confirmation.")
+        sb.appendLine("Use cinecodeGetAgentStatus for live details, cinecodeGetProjectMemory to look up saved project architecture/history/fixes, cinecodeSaveProjectMemory to remember new project notes, and cinecodeStartAgentTask to launch work. Never run cinecodeResolveApproval without explicit confirmation.")
         sb.appendLine("Project: ${snap.activeProjectName.ifBlank { "No workspace selected" }} | Open chat: ${snap.currentChatAgent} — ${snap.currentChatTitle.ifBlank { "None" }}")
+        val brainHint = ProjectBrain.cachedHintFor(activeWorkspacePath())
+        if (brainHint.isNotBlank()) {
+            sb.appendLine("PROJECT MEMORY SNAPSHOT:")
+            sb.appendLine(brainHint.take(550))
+        }
         if (snap.totalSteps > 0) {
             sb.appendLine("OVERALL PROGRESS: ${snap.doneSteps}/${snap.totalSteps} (${snap.progressPercent ?: 0}%)")
         }

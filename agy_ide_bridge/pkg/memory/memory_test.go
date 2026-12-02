@@ -390,3 +390,64 @@ func TestHistoryNotesShowUndo(t *testing.T) {
 		t.Fatalf("new rules missing:\n%s", text)
 	}
 }
+
+func TestUpsertIntentRankingRulesAndBackup(t *testing.T) {
+	m, project := setup(t)
+	if _, err := m.Save(SaveRequest{File: "project-brain", Scope: "project", Project: project, Mode: "passive", Upsert: true, Text: "Version 1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Save(SaveRequest{File: "project-brain", Scope: "project", Project: project, Mode: "passive", Upsert: true, Text: "Version 2"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Save(SaveRequest{File: "known-fixes", Scope: "project", Project: project, Mode: "passive", Upsert: true, Text: "Null pointer resolved"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Save(SaveRequest{File: "unrelated", Scope: "global", Mode: "passive", Upsert: true, Text: "Random note"}); err != nil {
+		t.Fatal(err)
+	}
+
+	ctxErr := m.Context(ContextRequest{Project: project, Message: "error bug dikkat aa rahi hai", Limit: 1})
+	if !strings.Contains(ctxErr.Text, "known-fixes.md") {
+		t.Fatalf("expected intent boost for known-fixes:\n%s", ctxErr.Text)
+	}
+
+	srv := httptest.NewServer(m)
+	defer srv.Close()
+
+	// Rules PUT + GET (project + reject unsupported file name)
+	putReq, _ := http.NewRequest(http.MethodPut, srv.URL+"/api/memory/rules?scope=project&file=GEMINI.md&cwd="+project, strings.NewReader(`{"content":"# Project Gemini Rules"}`))
+	putResp, err := http.DefaultClient.Do(putReq)
+	if err != nil || putResp.StatusCode != http.StatusOK {
+		t.Fatalf("rules put failed: %v %v", putResp, err)
+	}
+	putResp.Body.Close()
+
+	getResp, err := http.Get(srv.URL + "/api/memory/rules?scope=project&file=GEMINI.md&cwd=" + project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer getResp.Body.Close()
+	var rulesOut struct {
+		Success bool   `json:"success"`
+		Exists  bool   `json:"exists"`
+		Content string `json:"content"`
+	}
+	_ = json.NewDecoder(getResp.Body).Decode(&rulesOut)
+	if !rulesOut.Success || !rulesOut.Exists || rulesOut.Content != "# Project Gemini Rules" {
+		t.Fatalf("bad rules get: %+v", rulesOut)
+	}
+
+	// Backup Export + Import round-trip into a fresh manager
+	zipBytes, cnt, err := m.ExportZip()
+	if err != nil || cnt < 3 || len(zipBytes) == 0 {
+		t.Fatalf("bad export: cnt=%d len=%d err=%v", cnt, len(zipBytes), err)
+	}
+	m2, _ := setup(t)
+	imported, skipped, err := m2.ImportZip(zipBytes)
+	if err != nil || imported < 3 || skipped != 0 {
+		t.Fatalf("bad import: imported=%d skipped=%d err=%v", imported, skipped, err)
+	}
+	if len(m2.List()) != 3 {
+		t.Fatalf("expected 3 restored memories, got %d", len(m2.List()))
+	}
+}

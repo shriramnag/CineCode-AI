@@ -108,6 +108,8 @@ class MyraaNativeBridge(
 
         private val CINECODE_TOOL_NAMES = setOf(
             "cinecodeGetAgentStatus",
+            "cinecodeGetProjectMemory",
+            "cinecodeSaveProjectMemory",
             "cinecodeStartAgentTask",
             "cinecodeSendToTask",
             "cinecodeResolveApproval",
@@ -521,6 +523,15 @@ class MyraaNativeBridge(
         scope.launch {
             val output = when (fnName) {
                 "cinecodeGetAgentStatus" -> MyraaAgentMonitor.toStatusJson()
+                "cinecodeGetProjectMemory" -> MyraaAgentMonitor.getProjectMemoryJson(
+                    query = fnArgs.optString("query", "")
+                )
+                "cinecodeSaveProjectMemory" -> MyraaAgentMonitor.saveProjectMemoryJson(
+                    title = fnArgs.optString("title", "project-note"),
+                    content = fnArgs.optString("content", ""),
+                    scope = fnArgs.optString("scope", "project"),
+                    always = fnArgs.optBoolean("always", false)
+                )
                 "cinecodeStartAgentTask" -> MyraaAgentMonitor.startTask(
                     agentName = fnArgs.optString("agent", "AGY"),
                     goal = fnArgs.optString("goal", ""),
@@ -573,6 +584,25 @@ class MyraaNativeBridge(
             }
         }
         decls.put(toolSchema("cinecodeGetAgentStatus", "Get live status of Antigravity (AGY), Claude Code, OpenCode, and Codex including editingNow files, changedFiles, errors, progressPercent, remaining steps, lastCompletionReport, and locked creator identity (Shriram Nag).", emptyList()))
+        decls.put(
+            toolSchema(
+                "cinecodeGetProjectMemory",
+                "Read saved Agent Memory (Project Brain, recent changes, known errors/fixes, and past chat history) for the active project or search by query.",
+                emptyList(),
+                "query" to prop("STRING", "Optional keyword to search memories and past chats")
+            )
+        )
+        decls.put(
+            toolSchema(
+                "cinecodeSaveProjectMemory",
+                "Save an important project decision, architecture note, user rule, or next step into Agent Memory shared with Antigravity.",
+                listOf("title", "content"),
+                "title" to prop("STRING", "Short topic title (used as filename)"),
+                "content" to prop("STRING", "Clear fact, decision, or next step to remember"),
+                "scope" to prop("STRING", "project (default for active project) or global"),
+                "always" to prop("BOOLEAN", "true to inject in every chat's first message")
+            )
+        )
         decls.put(
             toolSchema(
                 "cinecodeStartAgentTask",

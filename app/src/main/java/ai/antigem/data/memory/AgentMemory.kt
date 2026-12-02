@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.update
  *   history file.
  */
 object AgentMemory {
-    const val DEFAULT_LIST_LIMIT = 10
+    const val DEFAULT_LIST_LIMIT = 15
     const val MAX_LIST_LIMIT = 30
     private const val MAX_RESEND = 600
 
@@ -39,8 +39,8 @@ object AgentMemory {
     /** How many memories a new chat gets listed by name, besides the "always" ones. */
     val listLimit: StateFlow<Int> = _listLimit.asStateFlow()
 
-    private val _saveHistory = MutableStateFlow(false)
-    /** Keep a cleaned copy of every chat (the user's messages and the replies) the agents can look up. Off by default. */
+    private val _saveHistory = MutableStateFlow(true)
+    /** Keep a cleaned copy of every chat (the user's messages and the replies) the agents can look up. */
     val saveHistory: StateFlow<Boolean> = _saveHistory.asStateFlow()
 
     private val _changes = MutableStateFlow(0)
@@ -58,8 +58,7 @@ object AgentMemory {
             _agents.value = names.mapNotNull { n -> AgentKind.entries.firstOrNull { it.name == n } }.toSet()
         }
         _listLimit.value = p.getInt("list_limit", DEFAULT_LIST_LIMIT).coerceIn(0, MAX_LIST_LIMIT)
-        // off unless the user turns it on; someone who turned memory on before it was on by default had history with it
-        _saveHistory.value = if (p.contains("save_history")) p.getBoolean("save_history", false) else p.getBoolean("enabled", false)
+        _saveHistory.value = if (p.contains("save_history")) p.getBoolean("save_history", true) else _enabled.value
         synchronized(resend) { p.getStringSet("resend", emptySet())?.let { resend.addAll(it) } }
         sp = p
     }

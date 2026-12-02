@@ -125,6 +125,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     AGY_CLI({ L.common.accountCli }, { L.settings.dialog.googleSignInAgyVersionAnd }),
     AGY_CLOUD({ L.settings.dialog.cloudAgents }, { L.settings.dialog.antigravityChatsOnAGoogleCloud }),
     AGY_VOICE({ L.settings.dialog.voiceCalls }, { L.settings.dialog.theVoiceCallTileAndShortcut }),
+    AGY_MEMORY({ "Project Rules & Memory" }, { "Edit AGENTS.md / GEMINI.md and Project Brain for Antigravity" }),
     CLAUDE({ L.common.claudeCode }, { L.settings.dialog.accountModelsPermissionsMcpPluginsMemory }),
     /** One Claude Code page (which one: the dialog's claudePage); not a page of its own for Jarvis. */
     CLAUDE_PAGE({ L.common.claudeCode }, { L.settings.dialog.accountModelsPermissionsMcpPluginsMemory }),
@@ -185,7 +186,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
 
     /** Where Back goes from this section. */
     val parent: SettingsSection get() = when (this) {
-        AGY_CLI, AGY_CLOUD, AGY_VOICE, MCP, SKILLS_PLUGINS, COMMANDS -> ANTIGRAVITY
+        AGY_CLI, AGY_CLOUD, AGY_VOICE, AGY_MEMORY, MCP, SKILLS_PLUGINS, COMMANDS -> ANTIGRAVITY
         CLAUDE_PAGE -> CLAUDE
         OPENCODE_PAGE -> OPENCODE
         CODEX_PAGE -> CODEX
@@ -828,6 +829,11 @@ fun SettingsDialog(
                     ) {
                         ai.antigem.ui.voice.AgyVoiceCallSettingsCard()
                     }
+                    SettingsSection.AGY_MEMORY -> AgyProjectMemoryScreen(
+                        cardBg = cardBg,
+                        cardBorder = cardBorder,
+                        onOpenAgentMemory = { currentSection = SettingsSection.AGENT_MEMORY }
+                    )
                     SettingsSection.HOME_SCREEN -> Column(
                         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp)
                     ) {
@@ -1181,6 +1187,7 @@ private fun AntigravitySettingsMenu(
                     if (voiceBubbleOn) L.settings.dialog.floatingOn else null, if (voiceBubbleOn) QuotaGreen else null) { onNavigate(SettingsSection.AGY_VOICE) }
             ),
             listOf(
+                SettingsRowItem(Icons.Outlined.Description, GeminiBlue, SettingsSection.AGY_MEMORY.title, "AGENTS.md / Brain", null) { onNavigate(SettingsSection.AGY_MEMORY) },
                 SettingsRowItem(Icons.Outlined.Hub, GeminiBlue, SettingsSection.MCP.title, mcpValue, mcpColor) { onNavigate(SettingsSection.MCP) },
                 SettingsRowItem(Icons.Outlined.AutoAwesome, c.accentAlt, SettingsSection.SKILLS_PLUGINS.title,
                     L.settings.dialog.allskillscountSkills(allSkills.size, installedPlugins.size)) { onNavigate(SettingsSection.SKILLS_PLUGINS) },

@@ -150,10 +150,14 @@ func (m *Manager) Context(req ContextRequest) ContextResult {
 	return res
 }
 
-// rank orders memories for a message: word matches first (in the name or description count more than in the text),
+// rank orders memories for a message: word matches + intent/project-brain boosts first,
 // this project's before global ones, then the newest.
 func rank(list []*Memory, message string) []*Memory {
 	words := tokens(message)
+	wantErr := hasAnyToken(words, "error", "err", "bug", "crash", "fail", "failed", "fix", "fixed", "issue", "dikkat", "exception", "compile")
+	wantNext := hasAnyToken(words, "next", "pend", "pending", "todo", "remain", "continu", "continue", "baki", "aage", "plan", "task")
+	wantArch := hasAnyToken(words, "arch", "architectur", "project", "structur", "structure", "file", "setup", "overview", "samajh", "samjho")
+
 	type scored struct {
 		mem   *Memory
 		score int
@@ -161,6 +165,22 @@ func rank(list []*Memory, message string) []*Memory {
 	out := make([]scored, 0, len(list))
 	for _, mem := range list {
 		s := 0
+		base := strings.TrimSuffix(strings.ToLower(mem.File), ".md")
+		if mem.Scope == ScopeProject {
+			s += 1
+			if isBrainCategory(base) {
+				s += 1
+			}
+		}
+		if wantErr && (strings.Contains(base, "error") || strings.Contains(base, "fix")) {
+			s += 3
+		}
+		if wantNext && (strings.Contains(base, "next") || strings.Contains(base, "pending") || base == "project-brain") {
+			s += 3
+		}
+		if wantArch && (base == "project-brain" || strings.Contains(base, "arch")) {
+			s += 3
+		}
 		if len(words) > 0 {
 			head := tokens(strings.TrimSuffix(mem.File, ".md") + " " + mem.Description)
 			body := tokens(mem.Text)
@@ -189,6 +209,24 @@ func rank(list []*Memory, message string) []*Memory {
 		res[i] = s.mem
 	}
 	return res
+}
+
+func hasAnyToken(words map[string]bool, candidates ...string) bool {
+	for _, c := range candidates {
+		if words[c] || words[stem(c)] {
+			return true
+		}
+	}
+	return false
+}
+
+func isBrainCategory(name string) bool {
+	switch name {
+	case "project-brain", "architecture", "errors", "known-fixes", "next-steps", "pending-tasks":
+		return true
+	default:
+		return false
+	}
 }
 
 // tokens: the distinct words of 3+ letters, lower case, without common words, roughly stemmed.

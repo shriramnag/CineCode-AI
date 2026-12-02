@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -11,14 +13,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -33,13 +38,16 @@ import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.memory.AgentMemory
 import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.label
 import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.components.toggleRowSemantics
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,12 +95,82 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
     val saveHistory by AgentMemory.saveHistory.collectAsState()
     val changes by AgentMemory.changes.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     var reload by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var root by remember { mutableStateOf("") }
     var memories by remember { mutableStateOf<List<MemoryBridgeClient.Memory>>(emptyList()) }
+
+    var backupBusy by remember { mutableStateOf(false) }
+    var backupMessage by remember { mutableStateOf<String?>(null) }
+    var backupError by remember { mutableStateOf(false) }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        backupBusy = true
+        backupMessage = null
+        backupError = false
+        scope.launch {
+            MemoryBridgeClient.exportZipBytes().fold(
+                onSuccess = { bytes ->
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                                ?: error("Could not open output file")
+                        }
+                    }.onSuccess {
+                        backupMessage = "Memory backup exported (${bytes.size / 1024} KB)."
+                    }.onFailure { e ->
+                        backupError = true
+                        backupMessage = e.message ?: "Failed saving backup ZIP."
+                    }
+                },
+                onFailure = { e ->
+                    backupError = true
+                    backupMessage = e.message ?: "Export failed."
+                }
+            )
+            backupBusy = false
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        backupBusy = true
+        backupMessage = null
+        backupError = false
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: error("Could not read selected archive")
+                }
+            }.fold(
+                onSuccess = { bytes ->
+                    MemoryBridgeClient.importZipBytes(bytes).onSuccess { (imported, skipped) ->
+                        AgentMemory.changed()
+                        reload++
+                        backupMessage = if (skipped > 0) {
+                            "Restored $imported memory files ($skipped skipped)."
+                        } else {
+                            "Restored $imported memory files."
+                        }
+                    }.onFailure { e ->
+                        backupError = true
+                        backupMessage = e.message ?: "Import failed."
+                    }
+                },
+                onFailure = { e ->
+                    backupError = true
+                    backupMessage = e.message ?: "Could not open selected archive."
+                }
+            )
+            backupBusy = false
+        }
+    }
 
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
@@ -233,6 +311,48 @@ fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null) {
                         }
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = muted)
                     }
+                }
+            }
+        }
+
+        // ----- backup & restore -----
+        Spacer(Modifier.height(14.dp))
+        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp)) {
+                Text("Backup & Restore", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Export all global/project memories and saved chats as a ZIP file, or restore a backup on a new install.",
+                    fontSize = 12.sp, lineHeight = 16.sp, color = muted
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        enabled = !backupBusy,
+                        onClick = {
+                            val dayStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                            exportLauncher.launch("cinecode-memory-$dayStamp.zip")
+                        }
+                    ) {
+                        Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Export ZIP")
+                    }
+                    OutlinedButton(
+                        enabled = !backupBusy,
+                        onClick = { importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+                    ) {
+                        Icon(Icons.Outlined.Upload, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Import ZIP")
+                    }
+                }
+                backupMessage?.let { msg ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        msg,
+                        fontSize = 12.sp,
+                        color = if (backupError) MaterialTheme.colorScheme.error else QuotaGreen
+                    )
                 }
             }
         }

@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
@@ -206,10 +207,27 @@ object MemoryBridgeClient {
         (it["root"]?.jsonPrimitive?.contentOrNull.orEmpty()) to it.field<List<Memory>>("memories").orEmpty()
     }
 
-    suspend fun save(id: String?, file: String, scope: String, project: String?, mode: String, description: String, text: String): Result<Memory> {
+    @Serializable
+    data class RulesFile(
+        val path: String = "",
+        val exists: Boolean = false,
+        val content: String = "",
+        @SerialName("project_dir") val projectDir: String = ""
+    )
+
+    suspend fun save(
+        id: String?,
+        file: String,
+        scope: String,
+        project: String?,
+        mode: String,
+        description: String,
+        text: String,
+        upsert: Boolean = false
+    ): Result<Memory> {
         val body = JSONObject()
             .put("id", id.orEmpty()).put("file", file).put("scope", scope).put("project", project.orEmpty())
-            .put("mode", mode).put("description", description).put("text", text)
+            .put("mode", mode).put("description", description).put("text", text).put("upsert", upsert)
         return post("/save", body).mapCatching { it.field<Memory>("memory") ?: error("The bridge sent no memory back") }
     }
 
@@ -219,4 +237,53 @@ object MemoryBridgeClient {
         get("/search?q=${enc(query)}" + (project?.let { "&project=${enc(it)}" } ?: "")).mapCatching {
             SearchResult(it.field<List<Memory>>("memories").orEmpty(), it.field<List<HistoryHit>>("history").orEmpty())
         }
+
+    suspend fun rulesGet(scope: String, file: String, cwd: String?): Result<RulesFile> {
+        val q = "/rules?scope=${enc(scope)}&file=${enc(file)}" + (cwd?.takeIf { it.isNotBlank() }?.let { "&cwd=${enc(it)}" } ?: "")
+        return get(q).mapCatching {
+            RulesFile(
+                path = it["path"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                exists = it["exists"]?.jsonPrimitive?.booleanOrNull == true,
+                content = it["content"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                projectDir = it["project_dir"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            )
+        }
+    }
+
+    suspend fun rulesSave(scope: String, file: String, cwd: String?, content: String): Result<RulesFile> {
+        val q = "/rules?scope=${enc(scope)}&file=${enc(file)}" + (cwd?.takeIf { it.isNotBlank() }?.let { "&cwd=${enc(it)}" } ?: "")
+        val req = Request.Builder()
+            .url(baseUrl + q)
+            .put(JSONObject().put("content", content).toString().toRequestBody(jsonType))
+            .build()
+        return call(req, syncClient).mapCatching {
+            RulesFile(
+                path = it["path"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                exists = it["exists"]?.jsonPrimitive?.booleanOrNull ?: true,
+                content = content
+            )
+        }
+    }
+
+    suspend fun exportZipBytes(): Result<ByteArray> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder().url("$baseUrl/export").get().build()
+            syncClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("Export failed: HTTP ${resp.code}")
+                resp.body?.bytes() ?: error("Empty export archive")
+            }
+        }
+    }
+
+    suspend fun importZipBytes(bytes: ByteArray): Result<Pair<Int, Int>> {
+        val req = Request.Builder()
+            .url("$baseUrl/import")
+            .post(bytes.toRequestBody("application/zip".toMediaType()))
+            .build()
+        return call(req, syncClient).mapCatching {
+            val imported = it["imported"]?.jsonPrimitive?.intOrNull ?: 0
+            val skipped = it["skipped"]?.jsonPrimitive?.intOrNull ?: 0
+            imported to skipped
+        }
+    }
 }
