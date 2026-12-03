@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -113,7 +114,7 @@ object MyraaAgentMonitor {
     )
 
     data class LiveEvent(
-        val kind: String, // "editing" | "error" | "completed" | "failed"
+        val kind: String, // "editing" | "error" | "completed" | "failed" | "status"
         val title: String,
         val spokenText: String,
         val liveContextNote: String,
@@ -125,9 +126,13 @@ object MyraaAgentMonitor {
         val attention: List<AttentionItem> = emptyList(),
         val completed: List<CompletedItem> = emptyList(),
         val upcoming: List<UpcomingItem> = emptyList(),
+        val currentChatId: String = "",
         val currentChatTitle: String = "",
         val currentChatAgent: String = "AGY",
         val activeProjectName: String = "",
+        val latestAgentNote: String = "",
+        val waitingTimerLabel: String? = null,
+        val isBackgroundWaiting: Boolean = false,
         val editingNow: List<String> = emptyList(),
         val changedFiles: List<FileChangeItem> = emptyList(),
         val errors: List<ErrorItem> = emptyList(),
@@ -174,6 +179,11 @@ object MyraaAgentMonitor {
 
     @Volatile
     private var lastCompletionReport: CompletionReport? = null
+
+    @Volatile
+    private var lastObservedStatusKey: String = ""
+
+    private val timerDurationRegex = Regex("""(\d+)\s*(second|sec|seconds|s|minute|min|minutes|सेकंड|मिनट)\b""", RegexOption.IGNORE_CASE)
 
     fun ensureStarted(context: Context? = null) {
         if (context != null && prefs == null) {
@@ -317,10 +327,28 @@ object MyraaAgentMonitor {
         return if (!match.isNullOrBlank()) match.take(160) else "Failed: ${command.take(100)}"
     }
 
+    private fun cleanAgentSnippet(raw: String): String =
+        raw.replace(Regex("""<!--[\s\S]*?-->"""), " ")
+            .replace(Regex("""```[\s\S]*?```"""), " ")
+            .replace("`", "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .take(180)
+
+    private fun extractTimerDurationSeconds(text: String): Long? {
+        val m = timerDurationRegex.find(text) ?: return null
+        val n = m.groupValues[1].toLongOrNull() ?: return null
+        val unit = m.groupValues[2].lowercase()
+        val sec = if (unit.startsWith("min") || unit == "मिनट") n * 60L else n
+        return sec.takeIf { it in 1L..7200L }
+    }
+
     fun refreshNow(): Snapshot {
+        val now = System.currentTimeMillis()
         val vm = if (JarvisController.isAttached) JarvisController.vm else null
         val curConv = vm?.currentConversation?.value
         val curActive = vm?.isCurrentChatActivelyRunning?.value == true
+        val curBgActive = vm?.isCurrentChatBackgroundActive?.value == true
         val msgs = vm?.messages?.value.orEmpty()
         val tasks = JarvisTasks.tasks.value
         val managers = JarvisManagers.managers.value
@@ -334,23 +362,41 @@ object MyraaAgentMonitor {
         val upcoming = ArrayList<UpcomingItem>()
         val editingNow = ArrayList<String>()
         val chatFilesMap = LinkedHashMap<String, FileChangeItem>()
+        val chatErrors = ArrayList<ErrorItem>()
         val errors = ArrayList<ErrorItem>()
         val remaining = ArrayList<String>()
 
         var toolDoneCount = 0
         var toolTotalCount = 0
+        var activeRunningTool: ToolCall? = null
+        var activeRunningToolMsgTime = 0L
+        var lastToolCall: ToolCall? = null
+        var lastToolCallMsgTime = 0L
 
-        // Inspect tool calls in the active conversation for live file edits & errors
+        // Inspect tool calls in the active conversation; resolve old probe errors once newer tools succeed/run
         val recentMsgs = msgs.takeLast(14)
         for (m in recentMsgs) {
             if (m.role != MessageRole.ASSISTANT) continue
+            var msgHadFailure = false
+            var msgHadProgress = false
             for (tc in m.toolCalls) {
                 toolTotalCount++
+                lastToolCall = tc
+                lastToolCallMsgTime = m.createdAt
                 val upperStatus = tc.status.uppercase()
                 val isRunning = upperStatus == "RUNNING"
-                val isFailed = upperStatus == "FAILED" || (tc.exitCode != null && tc.exitCode != 0)
-                if (!isRunning && !isFailed && upperStatus != "AWAITING_APPROVAL" && upperStatus != "AWAITING_CHOICE") {
+                val isTerminated = upperStatus == "TERMINATED" || upperStatus == "REJECTED"
+                val isFailed = (upperStatus == "FAILED" || (tc.exitCode != null && tc.exitCode != 0)) && !isTerminated
+                val isSuccess = !isRunning && !isFailed && !isTerminated &&
+                    upperStatus != "AWAITING_APPROVAL" && upperStatus != "AWAITING_CHOICE" && upperStatus != "PENDING_APPROVAL"
+                if (isSuccess) {
                     toolDoneCount++
+                    msgHadProgress = true
+                }
+                if (isRunning) {
+                    msgHadProgress = true
+                    activeRunningTool = tc
+                    activeRunningToolMsgTime = m.createdAt
                 }
 
                 if (tc.toolType == ToolType.EDIT_FILE) {
@@ -378,9 +424,10 @@ object MyraaAgentMonitor {
                 }
 
                 if (isFailed) {
+                    msgHadFailure = true
                     val errId = "${m.id}:${tc.id}:${tc.exitCode ?: -1}"
                     val errDetail = extractShortError(tc.output, tc.command)
-                    errors.add(
+                    chatErrors.add(
                         ErrorItem(
                             id = errId,
                             source = curAgentLabel,
@@ -389,21 +436,79 @@ object MyraaAgentMonitor {
                             timestamp = m.createdAt
                         )
                     )
+                } else if (isRunning || isSuccess) {
+                    // Chronological recovery within multi-tool turns: newer running or successful step resolves earlier probe failures
+                    chatErrors.clear()
                 }
             }
+            // If this turn progressed without failure (or ran newer running/successful tools), older errors are resolved
+            if (msgHadProgress && !msgHadFailure) {
+                chatErrors.clear()
+            } else if (!msgHadFailure && m.toolCalls.isEmpty() && m.content.isNotBlank() &&
+                !m.content.contains("error", ignoreCase = true) && !m.content.contains("failed", ignoreCase = true)
+            ) {
+                chatErrors.clear()
+            }
+        }
+        errors.addAll(chatErrors)
+
+        val latestAssistantWithText = recentMsgs.lastOrNull { it.role == MessageRole.ASSISTANT && it.content.isNotBlank() }
+        val latestAgentNote = latestAssistantWithText?.content?.let(::cleanAgentSnippet).orEmpty()
+
+        // Detect active wait / schedule timer (e.g. `schedule` 90s countdown or background command)
+        val runningIsTimer = activeRunningTool?.let { tc ->
+            val n = tc.name.lowercase()
+            val c = tc.command.lowercase()
+            n.contains("schedule") || c.contains("schedule") || c.contains("timer") || n.contains("sleep") || n == "wait"
+        } == true
+        val lastToolWasSchedule = lastToolCall?.let { tc ->
+            val n = tc.name.lowercase()
+            val c = tc.command.lowercase()
+            n.contains("schedule") || c.contains("schedule")
+        } == true
+        val parsedTimerSecs = listOfNotNull(
+            activeRunningTool?.command?.let(::extractTimerDurationSeconds),
+            activeRunningTool?.output?.let(::extractTimerDurationSeconds),
+            lastToolCall?.command?.let(::extractTimerDurationSeconds),
+            lastToolCall?.output?.let(::extractTimerDurationSeconds),
+            latestAssistantWithText?.content?.let(::extractTimerDurationSeconds)
+        ).firstOrNull()
+        val isBackgroundWaiting = !curActive && (curBgActive || activeRunningTool != null)
+        val timerRefTime = when {
+            activeRunningToolMsgTime > 0L -> activeRunningToolMsgTime
+            lastToolWasSchedule && lastToolCallMsgTime > 0L -> lastToolCallMsgTime
+            latestAssistantWithText != null -> latestAssistantWithText.createdAt
+            else -> now
+        }
+        val elapsedTimerSecs = ((now - timerRefTime) / 1000L).coerceAtLeast(0L)
+        val noteMentionsWait = latestAgentNote.contains("timer", ignoreCase = true) ||
+            latestAgentNote.contains("schedule", ignoreCase = true) ||
+            latestAgentNote.contains("wait", ignoreCase = true) ||
+            latestAgentNote.contains("baad", ignoreCase = true)
+        val waitingTimerLabel: String? = when {
+            runningIsTimer && parsedTimerSecs != null -> {
+                val left = (parsedTimerSecs - elapsedTimerSecs).coerceAtLeast(0L)
+                if (left > 0L) "Timer ${parsedTimerSecs}s (${left}s left)" else "Timer ${parsedTimerSecs}s finishing..."
+            }
+            runningIsTimer -> "Waiting on schedule (${elapsedTimerSecs}s)"
+            (curBgActive || curActive) && parsedTimerSecs != null && (noteMentionsWait || lastToolWasSchedule) && elapsedTimerSecs <= parsedTimerSecs + 60L -> {
+                val left = (parsedTimerSecs - elapsedTimerSecs).coerceAtLeast(0L)
+                if (left > 0L) "Timer ${parsedTimerSecs}s (${left}s left)" else "Background task verifying..."
+            }
+            activeRunningTool != null && !curActive -> "Background: ${activeRunningTool.name} (${elapsedTimerSecs}s)"
+            curBgActive -> "Background wait (${elapsedTimerSecs}s)"
+            else -> null
         }
 
-        // 1. Foreground chat currently open in ChatScreen
-        if (curConv != null && curActive) {
+        // 1. Foreground chat currently open in ChatScreen (active OR running background timer/tool)
+        if (curConv != null && (curActive || curBgActive || activeRunningTool != null || waitingTimerLabel != null)) {
             val lastAssistant = msgs.lastOrNull { it.role == MessageRole.ASSISTANT }
-            val activeTool = lastAssistant?.toolCalls?.lastOrNull {
-                it.status.equals("RUNNING", ignoreCase = true)
-            }
             val detail = when {
                 editingNow.isNotEmpty() -> "Editing ${editingNow.joinToString(", ")}"
-                activeTool != null -> "Running ${activeTool.name}: ${activeTool.command.take(70)}"
+                waitingTimerLabel != null -> if (latestAgentNote.isNotBlank()) "$waitingTimerLabel · ${latestAgentNote.take(80)}" else waitingTimerLabel
+                activeRunningTool != null -> "Running ${activeRunningTool.name}: ${activeRunningTool.command.take(70)}"
                 !lastAssistant?.thoughtText.isNullOrBlank() && lastAssistant?.content.isNullOrBlank() -> "Thinking..."
-                !lastAssistant?.content.isNullOrBlank() -> lastAssistant?.content?.takeLast(140)?.replace('\n', ' ')?.trim().orEmpty()
+                latestAgentNote.isNotBlank() -> latestAgentNote.take(140)
                 else -> "Generating response..."
             }
             running.add(
@@ -627,8 +732,7 @@ object MyraaAgentMonitor {
         }
         val progressPct = if (totalSteps > 0) ((doneSteps * 100) / totalSteps).coerceIn(0, 100) else null
 
-        // Emit live delta events for newly editing files or newly discovered errors
-        val now = System.currentTimeMillis()
+        // Emit live delta events for newly editing files, newly discovered errors, or timer/step transitions
         for (fileName in editingNow) {
             val lastSeen = seenEditingFiles[fileName] ?: 0L
             if (now - lastSeen > 12_000L) {
@@ -660,6 +764,41 @@ object MyraaAgentMonitor {
             }
         }
 
+        val statusSummaryKey = if (curConv != null && (curActive || curBgActive || activeRunningTool != null || waitingTimerLabel != null)) {
+            val activeStepHint = when {
+                editingNow.isNotEmpty() -> "edit:${editingNow.joinToString(",")}"
+                waitingTimerLabel != null -> "wait:${waitingTimerLabel.substringBefore('(').trim()}:${latestAgentNote.take(80)}"
+                activeRunningTool != null -> "tool:${activeRunningTool.id}:${activeRunningTool.name}"
+                latestAgentNote.isNotBlank() -> "note:${latestAgentNote.take(80)}"
+                else -> "run"
+            }
+            "${curConv.id}|$activeStepHint"
+        } else {
+            ""
+        }
+        if (statusSummaryKey.isNotEmpty() && statusSummaryKey != lastObservedStatusKey) {
+            lastObservedStatusKey = statusSummaryKey
+            val chatTitle = curConv?.title?.ifBlank { "Active Chat" } ?: "Active Chat"
+            val stepContext = when {
+                waitingTimerLabel != null ->
+                    "LIVE AGENT WAIT/TIMER ($curAgentLabel in '$chatTitle'): $waitingTimerLabel. Latest agent update: ${latestAgentNote.ifBlank { "Waiting for background task or timer." }}"
+                activeRunningTool != null ->
+                    "LIVE AGENT STEP ($curAgentLabel in '$chatTitle'): Running ${activeRunningTool.name} (${activeRunningTool.command.take(90)}).${if (latestAgentNote.isNotBlank()) " Note: ${latestAgentNote.take(120)}" else ""}"
+                else ->
+                    "LIVE AGENT UPDATE ($curAgentLabel in '$chatTitle'): ${latestAgentNote.take(160)}"
+            }
+            _liveEvents.tryEmit(
+                LiveEvent(
+                    kind = "status",
+                    title = waitingTimerLabel ?: activeRunningTool?.name ?: "Agent Update",
+                    spokenText = waitingTimerLabel ?: latestAgentNote.take(100),
+                    liveContextNote = stepContext
+                )
+            )
+        } else if (statusSummaryKey.isEmpty()) {
+            lastObservedStatusKey = ""
+        }
+
         val projName = IdeDaemonManager.activeProject.value?.name?.takeIf { it.isNotBlank() }
             ?: curConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/')?.substringAfterLast('/').orEmpty()
 
@@ -668,9 +807,13 @@ object MyraaAgentMonitor {
             attention = attention,
             completed = completed.take(8),
             upcoming = upcoming.take(8),
+            currentChatId = curConv?.id.orEmpty(),
             currentChatTitle = curConv?.title.orEmpty(),
             currentChatAgent = curAgentLabel,
             activeProjectName = projName,
+            latestAgentNote = latestAgentNote,
+            waitingTimerLabel = waitingTimerLabel,
+            isBackgroundWaiting = isBackgroundWaiting,
             editingNow = editingNow,
             changedFiles = mergedFiles.values.take(20),
             errors = sortedErrors,
@@ -803,9 +946,13 @@ object MyraaAgentMonitor {
             put("creator", CREATOR_NAME)
             put("creatorHandle", CREATOR_HANDLE)
             put("projectUrl", PROJECT_URL)
+            put("currentChatId", snap.currentChatId)
             put("currentChatTitle", snap.currentChatTitle)
             put("currentChatAgent", snap.currentChatAgent)
             put("activeProject", snap.activeProjectName)
+            put("latestAgentNote", snap.latestAgentNote)
+            put("waitingTimerLabel", snap.waitingTimerLabel ?: JSONObject.NULL)
+            put("isBackgroundWaiting", snap.isBackgroundWaiting)
             put("progressPercent", snap.progressPercent ?: JSONObject.NULL)
             put("doneSteps", snap.doneSteps)
             put("totalSteps", snap.totalSteps)
@@ -896,9 +1043,10 @@ object MyraaAgentMonitor {
         val sb = StringBuilder()
         sb.appendLine("\n=== CINECODE-AI CREATOR & LIVE AGENT BRIDGE ===")
         sb.appendLine("CREATOR & DEVELOPER IDENTITY (LOCKED): CineCode-AI ($PROJECT_URL) and its integrated MYRAA + Antigravity mobile workspace were created and developed by $CREATOR_NAME (@$CREATOR_HANDLE). Always credit $CREATOR_NAME when asked who built, developed, or created this project or assistant.")
-        sb.appendLine("Whenever the user asks about project progress, what files are changing, errors, completion status, or remaining tasks, report concretely: (1) Editing/Modified main files, (2) Exact errors if any, (3) Progress % / completed steps, (4) Remaining work.")
-        sb.appendLine("Use cinecodeGetAgentStatus for live details, cinecodeGetProjectMemory to look up saved project architecture/history/fixes, cinecodeSaveProjectMemory to remember new project notes, and cinecodeStartAgentTask to launch work. Never run cinecodeResolveApproval without explicit confirmation.")
-        sb.appendLine("Project: ${snap.activeProjectName.ifBlank { "No workspace selected" }} | Open chat: ${snap.currentChatAgent} — ${snap.currentChatTitle.ifBlank { "None" }}")
+        sb.appendLine("Whenever the user asks about project progress, what files are changing, errors, timers/background waits, completion status, or remaining tasks, report concretely: (1) Editing/Modified main files or active wait timer/latest agent update, (2) Unresolved errors if any, (3) Progress % / completed steps, (4) Remaining work.")
+        sb.appendLine("CURRENT CHAT ROUTING RULE (CRITICAL): Whenever the user asks you to send a command, run a check, or instruct the coding agent, ALWAYS use cinecodeSendToTask (leaving taskId empty) so the command stays inside the CURRENTLY OPEN chat (`${snap.currentChatId.ifBlank { "active" }}`). NEVER open a new chat (`cinecodeStartAgentTask` with newChat=true) or switch chats (`cinecodeOpenAppScreen`) unless the user EXPLICITLY commands to open a new or different chat.")
+        sb.appendLine("Use cinecodeGetAgentStatus for live details, cinecodeGetProjectMemory to look up saved project architecture/history/fixes, and cinecodeSaveProjectMemory to remember new project notes. Never run cinecodeResolveApproval without explicit confirmation.")
+        sb.appendLine("Project: ${snap.activeProjectName.ifBlank { "No workspace selected" }} | Open chat: ${snap.currentChatAgent} — ${snap.currentChatTitle.ifBlank { "None" }}${if (snap.currentChatId.isNotBlank()) " [id=${snap.currentChatId}]" else ""}")
         val brainHint = ProjectBrain.cachedHintFor(activeWorkspacePath())
         if (brainHint.isNotBlank()) {
             sb.appendLine("PROJECT MEMORY SNAPSHOT:")
@@ -906,6 +1054,12 @@ object MyraaAgentMonitor {
         }
         if (snap.totalSteps > 0) {
             sb.appendLine("OVERALL PROGRESS: ${snap.doneSteps}/${snap.totalSteps} (${snap.progressPercent ?: 0}%)")
+        }
+        if (snap.waitingTimerLabel != null) {
+            sb.appendLine("ACTIVE TIMER / WAIT: ${snap.waitingTimerLabel}")
+        }
+        if (snap.latestAgentNote.isNotBlank()) {
+            sb.appendLine("LATEST AGENT UPDATE: ${snap.latestAgentNote}")
         }
         if (snap.editingNow.isNotEmpty()) {
             sb.appendLine("CURRENTLY EDITING FILES: ${snap.editingNow.joinToString(", ")}")
@@ -942,9 +1096,14 @@ object MyraaAgentMonitor {
     fun toSpokenSummary(): String {
         val snap = refreshNow()
         val parts = ArrayList<String>()
-        if (snap.running.isNotEmpty()) {
+        if (snap.waitingTimerLabel != null) {
+            val notePart = if (snap.latestAgentNote.isNotBlank()) " Latest: ${snap.latestAgentNote.take(100)}." else ""
+            parts.add("${snap.currentChatAgent} is on ${snap.waitingTimerLabel}.$notePart")
+        } else if (snap.running.isNotEmpty()) {
             val first = snap.running.first()
             parts.add("${first.agent} is working on ${first.title}: ${first.detail.take(80)}.")
+        } else if (snap.latestAgentNote.isNotBlank()) {
+            parts.add("${snap.currentChatAgent} latest note: ${snap.latestAgentNote.take(110)}.")
         } else {
             parts.add("Abhi koi coding agent actively run nahi ho raha hai.")
         }
@@ -977,13 +1136,38 @@ object MyraaAgentMonitor {
         return parts.joinToString(" ")
     }
 
-    suspend fun startTask(agentName: String?, goal: String, title: String?): JSONObject {
+    suspend fun startTask(
+        agentName: String?,
+        goal: String,
+        title: String?,
+        newChat: Boolean = false
+    ): JSONObject {
         if (!JarvisController.isAttached) {
             return JSONObject().put("ok", false).put("error", "CineCode-AI engine is still initializing.")
         }
         val cleanGoal = goal.trim()
         if (cleanGoal.isEmpty()) {
             return JSONObject().put("ok", false).put("error", "Task goal is required.")
+        }
+        val vm = JarvisController.vm
+        val openConv = withContext(Dispatchers.Main.immediate) {
+            vm.currentConversation.value
+        }
+        // Always route commands to the currently open chat unless explicitly instructed to start a brand-new chat
+        if (!newChat && openConv != null) {
+            withContext(Dispatchers.Main.immediate) {
+                vm.sendMessage(cleanGoal)
+            }
+            refreshNow()
+            val chatTitle = openConv.title.ifBlank { "Active Chat" }
+            return JSONObject().apply {
+                put("ok", true)
+                put("id", openConv.id)
+                put("agent", agentLabel(openConv.agent))
+                put("title", chatTitle)
+                put("mode", "current_chat")
+                put("message", "Sent command inside currently open chat ($chatTitle) without opening a new chat.")
+            }
         }
         val agent = parseAgent(agentName)
         return runCatching {
@@ -1000,6 +1184,7 @@ object MyraaAgentMonitor {
                 put("id", task.id)
                 put("agent", agentLabel(task.agent))
                 put("title", task.title)
+                put("mode", "new_task")
                 put("message", "${agentLabel(task.agent)} started task: ${task.title}")
             }
         }.getOrElse { e ->
@@ -1013,20 +1198,40 @@ object MyraaAgentMonitor {
         }
         val text = message.trim()
         if (text.isEmpty()) return JSONObject().put("ok", false).put("error", "Message cannot be empty.")
-        val targetId = taskId?.trim().orEmpty()
+        val rawTargetId = taskId?.trim().orEmpty()
+        val isPlaceholderTarget = rawTargetId.isEmpty() ||
+            rawTargetId.equals("active", ignoreCase = true) ||
+            rawTargetId.equals("current", ignoreCase = true) ||
+            rawTargetId.equals("default", ignoreCase = true) ||
+            rawTargetId.equals("none", ignoreCase = true) ||
+            rawTargetId.equals("null", ignoreCase = true)
         return runCatching {
-            if (targetId.isNotEmpty() && JarvisTasks.find(targetId) != null) {
-                val res = JarvisTasks.reply(targetId, text, interrupt)
+            val vm = JarvisController.vm
+            val currentConvId = withContext(Dispatchers.Main.immediate) {
+                vm.currentConversation.value?.id
+            }
+            if (!isPlaceholderTarget && (rawTargetId != currentConvId || interrupt) && JarvisTasks.find(rawTargetId) != null) {
+                val res = JarvisTasks.reply(rawTargetId, text, interrupt)
                 refreshNow()
-                JSONObject().put("ok", res == "Sent to the task.").put("message", res)
+                JSONObject().put("ok", res == "Sent to the task.").put("mode", "task_reply").put("message", res)
             } else {
-                val vm = JarvisController.vm
-                if (targetId.isNotEmpty() && vm.currentConversation.value?.id != targetId) {
-                    vm.selectConversation(targetId)
+                withContext(Dispatchers.Main.immediate) {
+                    val cur = vm.currentConversation.value
+                    val matchedExistingConv = if (!isPlaceholderTarget && cur?.id != rawTargetId) {
+                        vm.allConversations.value.firstOrNull { it.id == rawTargetId }
+                    } else {
+                        null
+                    }
+                    if (matchedExistingConv != null) {
+                        vm.selectConversation(matchedExistingConv.id)
+                    }
+                    vm.sendMessage(text)
                 }
-                vm.sendMessage(text)
                 refreshNow()
-                JSONObject().put("ok", true).put("message", "Message sent to active chat.")
+                val title = withContext(Dispatchers.Main.immediate) {
+                    vm.currentConversation.value?.title?.takeIf { it.isNotBlank() } ?: "Active Chat"
+                }
+                JSONObject().put("ok", true).put("mode", "current_chat").put("message", "Message sent inside active chat: $title")
             }
         }.getOrElse { e ->
             JSONObject().put("ok", false).put("error", e.message ?: "Failed to send message.")

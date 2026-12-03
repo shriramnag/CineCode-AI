@@ -74,6 +74,8 @@ fun MyraaChatLiveBar(
 
     val hasContent = snap.running.isNotEmpty() ||
         snap.editingNow.isNotEmpty() ||
+        snap.waitingTimerLabel != null ||
+        snap.isBackgroundWaiting ||
         snap.errors.isNotEmpty() ||
         snap.attention.isNotEmpty() ||
         snap.lastCompletion != null
@@ -82,24 +84,30 @@ fun MyraaChatLiveBar(
 
     val completion = snap.lastCompletion
     val accent = when {
-        snap.errors.isNotEmpty() || completion?.errorSummary != null -> BarRed
         snap.attention.isNotEmpty() -> BarAmber
-        snap.running.isNotEmpty() || snap.editingNow.isNotEmpty() -> BarGreen
+        snap.editingNow.isNotEmpty() -> BarGreen
+        snap.waitingTimerLabel != null || snap.isBackgroundWaiting -> BarCyan
+        snap.running.isNotEmpty() -> BarGreen
+        snap.errors.isNotEmpty() || completion?.errorSummary != null -> BarRed
         else -> BarCyan
     }
 
     val headline = when {
-        snap.errors.isNotEmpty() -> "MYRAA · Error: ${snap.errors.first().detail}"
+        snap.attention.isNotEmpty() -> "MYRAA · Needs ${snap.attention.first().kind}: ${snap.attention.first().title}"
         snap.editingNow.isNotEmpty() -> {
             val pct = snap.progressPercent?.let { " · $it%" }.orEmpty()
             "MYRAA · Editing ${snap.editingNow.joinToString(", ")}$pct"
+        }
+        snap.waitingTimerLabel != null -> {
+            val pct = snap.progressPercent?.let { " ($it%)" }.orEmpty()
+            "MYRAA · ${snap.currentChatAgent}: ${snap.waitingTimerLabel}$pct"
         }
         snap.running.isNotEmpty() -> {
             val r = snap.running.first()
             val pct = snap.progressPercent?.let { " ($it%)" }.orEmpty()
             "MYRAA · ${r.agent}: ${r.detail}$pct"
         }
-        snap.attention.isNotEmpty() -> "MYRAA · Needs ${snap.attention.first().kind}: ${snap.attention.first().title}"
+        snap.errors.isNotEmpty() -> "MYRAA · Error: ${snap.errors.first().detail}"
         completion != null -> {
             val fCount = completion.mainFiles.size
             "MYRAA · Finished ${completion.title} (${if (fCount > 0) "$fCount main files" else completion.state})"
@@ -227,6 +235,27 @@ fun MyraaChatLiveBar(
                             .clip(RoundedCornerShape(4.dp)),
                         color = accent,
                         trackColor = Color.White.copy(alpha = 0.12f)
+                    )
+                }
+
+                if (snap.waitingTimerLabel != null) {
+                    Text(
+                        text = "Wait / Timer: ${snap.waitingTimerLabel}",
+                        color = BarCyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (snap.latestAgentNote.isNotBlank()) {
+                    Text(
+                        text = "Latest: ${snap.latestAgentNote}",
+                        color = Color.White.copy(alpha = 0.88f),
+                        fontSize = 10.5.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
