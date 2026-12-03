@@ -1,8 +1,10 @@
 package ai.antigem.myraa
 
 import android.content.Context
+import ai.antigem.data.automation.AndroidAutomation
 import ai.antigem.data.context.GlobalContext
 import ai.antigem.data.daemon.FileReadOutcome
+import ai.antigem.data.daemon.FileSaveResult
 import ai.antigem.data.daemon.GitApiClient
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.IdeDaemonManager
@@ -10,10 +12,16 @@ import ai.antigem.data.jarvis.JarvisController
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.LocalTerminalBridge
 import ai.antigem.data.preferences.AuthPreferences
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -56,6 +64,17 @@ object MyraaDevTools {
 
     private val _latestBuildStatus = MutableStateFlow<BuildStatusSummary?>(null)
     val latestBuildStatus: StateFlow<BuildStatusSummary?> = _latestBuildStatus.asStateFlow()
+
+    private val _buildWatcherEnabled = MutableStateFlow(true)
+    val buildWatcherEnabled: StateFlow<Boolean> = _buildWatcherEnabled.asStateFlow()
+
+    private val watchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var buildWatchJob: Job? = null
+
+    @Volatile
+    private var watchedRunId: Long = 0L
 
     private val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -503,18 +522,26 @@ object MyraaDevTools {
 
         val head = parsedRuns.firstOrNull()
         if (head != null) {
+            val headStatus = head.optString("status")
+            val headRunId = head.optLong("id")
             _latestBuildStatus.value = BuildStatusSummary(
                 repo = ref.fullName,
-                status = head.optString("status"),
+                status = headStatus,
                 conclusion = head.optString("conclusion"),
                 title = head.optString("title"),
                 branch = head.optString("branch"),
-                runId = head.optLong("id"),
+                runId = headRunId,
                 htmlUrl = head.optString("url"),
                 latestReleaseTag = relTag,
                 latestReleaseUrl = relUrl,
                 activeOrFailedStep = activeOrFailedStep
             )
+            if (_buildWatcherEnabled.value &&
+                headRunId > 0L &&
+                headStatus.lowercase(Locale.ROOT) in setOf("in_progress", "queued", "requested")
+            ) {
+                startBuildWatcher(ref, headRunId, head.optString("title"))
+            }
         }
 
         JSONObject().apply {
@@ -522,10 +549,265 @@ object MyraaDevTools {
             put("repo", ref.fullName)
             put("latestRun", head ?: JSONObject.NULL)
             put("activeOrFailedStep", activeOrFailedStep)
+            put("watchingBuild", buildWatchJob?.isActive == true)
             put("latestReleaseTag", relTag)
             put("latestReleaseUrl", relUrl)
             put("latestReleaseAssets", relAssets)
             put("runs", JSONArray(parsedRuns))
+        }
+    }
+
+    fun setBuildWatcherEnabled(enabled: Boolean) {
+        _buildWatcherEnabled.value = enabled
+        if (!enabled) {
+            buildWatchJob?.cancel()
+            buildWatchJob = null
+            watchedRunId = 0L
+        }
+    }
+
+    private fun startBuildWatcher(ref: GitHubRepoRef, runId: Long, title: String) {
+        if (runId <= 0L || (watchedRunId == runId && buildWatchJob?.isActive == true)) return
+        watchedRunId = runId
+        buildWatchJob?.cancel()
+        buildWatchJob = watchScope.launch {
+            repeat(45) {
+                if (!isActive || !_buildWatcherEnabled.value) return@launch
+                delay(25_000L)
+                val runJson = fetchGitHubJson("https://api.github.com/repos/${ref.fullName}/actions/runs/$runId") ?: continue
+                val status = runJson.optString("status", "")
+                val conclusion = runJson.optString("conclusion", "")
+                if (status.equals("completed", ignoreCase = true) || conclusion.isNotBlank()) {
+                    _latestBuildStatus.value = _latestBuildStatus.value?.copy(
+                        status = status,
+                        conclusion = conclusion,
+                        checkedAt = System.currentTimeMillis()
+                    )
+                    val passed = conclusion.equals("success", ignoreCase = true)
+                    MyraaAgentMonitor.publishLiveEvent(
+                        kind = if (passed) "completed" else "failed",
+                        title = "CI ${conclusion.ifBlank { status }} · ${ref.repo}",
+                        spokenText = if (passed) {
+                            "${ref.repo} ka GitHub build pass ho gaya aur release ready hai."
+                        } else {
+                            "${ref.repo} ka GitHub build ${conclusion.ifBlank { "fail" }} ho gaya."
+                        },
+                        liveContextNote = "GITHUB CI FINISHED: ${ref.fullName} run #$runId ($title) -> $status ($conclusion)."
+                    )
+                    watchedRunId = 0L
+                    return@launch
+                }
+            }
+            watchedRunId = 0L
+        }
+    }
+
+    /**
+     * Classifies Android Accessibility UI actions so inspection reads immediately while
+     * taps, text entry, scrolling, or app launches require explicit confirmation.
+     */
+    fun classifyUiActionRisk(action: String?): ShellRisk {
+        return when (action?.trim()?.lowercase(Locale.ROOT).orEmpty()) {
+            "inspect", "read", "status", "get_ui_tree", "get_status", "screenshot" -> ShellRisk.READ_ONLY
+            else -> ShellRisk.MUTATING
+        }
+    }
+
+    suspend fun inspectScreenJson(filter: String? = null, maxElements: Int = 80): JSONObject = withContext(Dispatchers.IO) {
+        val ctx = appContext()
+            ?: return@withContext JSONObject().put("ok", false).put("error", "App UI context is not attached.")
+        if (!AndroidAutomation.isServiceRunning()) {
+            return@withContext JSONObject().apply {
+                put("ok", false)
+                put("accessibilityEnabled", false)
+                put("error", AndroidAutomation.notReadyMessage(ctx) ?: "Accessibility service is not running. Ask user to enable it in Android Settings.")
+            }
+        }
+        val statusRes = AndroidAutomation.call(ctx, "android_get_status", JSONObject())
+        val treeArgs = JSONObject().apply {
+            if (!filter.isNullOrBlank()) put("filter", filter.trim())
+            put("max_elements", maxElements.coerceIn(10, 200))
+        }
+        val treeRes = AndroidAutomation.call(ctx, "android_get_ui_tree", treeArgs)
+        val statusText = statusRes.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty()
+        val treeText = treeRes.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty()
+        val isErr = treeRes.optBoolean("isError", false)
+        JSONObject().apply {
+            put("ok", !isErr)
+            put("accessibilityEnabled", true)
+            put("phoneState", statusText.take(600))
+            put("uiTree", treeText.take(MAX_TEXT_CHARS))
+        }
+    }
+
+    suspend fun controlPhoneUiJson(
+        action: String,
+        elementId: String? = null,
+        x: Int? = null,
+        y: Int? = null,
+        text: String? = null,
+        direction: String? = null,
+        globalAction: String? = null,
+        appName: String? = null,
+        confirmed: Boolean = false
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val ctx = appContext()
+            ?: return@withContext JSONObject().put("ok", false).put("error", "App UI context is not attached.")
+        val norm = action.trim().lowercase(Locale.ROOT)
+        if (classifyUiActionRisk(norm) == ShellRisk.MUTATING && !confirmed) {
+            return@withContext JSONObject().apply {
+                put("ok", false)
+                put("needsConfirmation", true)
+                put("action", norm)
+                put("error", "Phone UI action '$norm' interacts with the screen. Ask the user to confirm, then call again with confirmed=true.")
+            }
+        }
+        if (!AndroidAutomation.isServiceRunning()) {
+            return@withContext JSONObject().apply {
+                put("ok", false)
+                put("accessibilityEnabled", false)
+                put("error", AndroidAutomation.notReadyMessage(ctx) ?: "Accessibility service not running.")
+            }
+        }
+
+        val (toolName, args) = when (norm) {
+            "tap", "click", "long_press" -> "android_tap" to JSONObject().apply {
+                if (!elementId.isNullOrBlank()) put("element_id", elementId.trim())
+                if (x != null && y != null) {
+                    put("x", x)
+                    put("y", y)
+                }
+                if (norm == "long_press") put("long_press", true)
+            }
+            "type", "type_text", "input" -> "android_type_text" to JSONObject().apply {
+                put("text", text.orEmpty())
+                if (!elementId.isNullOrBlank()) put("element_id", elementId.trim())
+            }
+            "scroll" -> "android_scroll" to JSONObject().apply {
+                put("direction", direction?.ifBlank { "down" } ?: "down")
+                if (!elementId.isNullOrBlank()) put("element_id", elementId.trim())
+            }
+            "back", "home", "recents", "notifications", "quick_settings", "global_action" ->
+                "android_global_action" to JSONObject().put("action", globalAction?.ifBlank { null } ?: if (norm == "global_action") "back" else norm)
+            "launch_app", "open_app" -> "android_launch_app" to JSONObject().apply {
+                if (!appName.isNullOrBlank()) put("name", appName.trim())
+            }
+            else -> return@withContext JSONObject().put("ok", false).put("error", "Unsupported phone UI action: $action")
+        }
+
+        val res = AndroidAutomation.call(ctx, toolName, args)
+        val outText = res.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty()
+        JSONObject().apply {
+            put("ok", !res.optBoolean("isError", false))
+            put("tool", toolName)
+            put("result", outText.take(MAX_TEXT_CHARS))
+        }
+    }
+
+    suspend fun writeFileJson(
+        path: String?,
+        content: String?,
+        startLine: Int? = null,
+        endLine: Int? = null,
+        confirmed: Boolean = false
+    ): JSONObject = withContext(Dispatchers.IO) {
+        if (!confirmed) {
+            return@withContext JSONObject().apply {
+                put("ok", false)
+                put("needsConfirmation", true)
+                put("path", path.orEmpty())
+                put("error", "Modifying or creating files requires explicit confirmation. Ask the user, then call again with confirmed=true.")
+            }
+        }
+        val resolved = resolvePath(path)
+            ?: return@withContext JSONObject().put("ok", false).put("error", "No file path provided.")
+        val newText = content
+            ?: return@withContext JSONObject().put("ok", false).put("error", "Content cannot be null.")
+
+        if (startLine != null && endLine != null && startLine >= 1 && endLine >= startLine) {
+            if (GlobalContext.runsOnPhone && !AuthPreferences.currentRemoteMode && File(resolved).exists()) {
+                val origLines = File(resolved).readText().lines().toMutableList()
+                val sIdx = (startLine - 1).coerceIn(0, origLines.size)
+                val eIdx = endLine.coerceIn(sIdx, origLines.size)
+                val rebuilt = buildList {
+                    addAll(origLines.subList(0, sIdx))
+                    addAll(newText.lines())
+                    addAll(origLines.subList(eIdx, origLines.size))
+                }.joinToString("\n")
+                File(resolved).writeText(rebuilt)
+                return@withContext JSONObject().apply {
+                    put("ok", true)
+                    put("mode", "patch_local")
+                    put("path", resolved)
+                    put("bytes", rebuilt.length)
+                }
+            }
+            val patched = IdeApiClient.patchFile(resolved, startLine, endLine, newText)
+            return@withContext JSONObject().apply {
+                put("ok", patched)
+                put("mode", "patch_ide")
+                put("path", resolved)
+            }
+        }
+
+        if (GlobalContext.runsOnPhone && !AuthPreferences.currentRemoteMode) {
+            val f = File(resolved)
+            f.parentFile?.mkdirs()
+            f.writeText(newText)
+            return@withContext JSONObject().apply {
+                put("ok", true)
+                put("mode", "write_local")
+                put("path", resolved)
+                put("bytes", newText.length)
+            }
+        }
+
+        when (val save = IdeApiClient.saveFileDetailed(resolved, newText, force = true)) {
+            is FileSaveResult.Success -> JSONObject().put("ok", true).put("mode", "write_ide").put("path", save.path)
+            is FileSaveResult.Conflict -> JSONObject().put("ok", false).put("error", save.message)
+            is FileSaveResult.Error -> JSONObject().put("ok", false).put("error", save.message)
+        }
+    }
+
+    suspend fun gitCommitPushJson(
+        commitMessage: String,
+        push: Boolean = true,
+        files: String? = null,
+        branch: String? = null,
+        confirmed: Boolean = false
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val msg = commitMessage.trim()
+        if (msg.isEmpty()) {
+            return@withContext JSONObject().put("ok", false).put("error", "Commit message cannot be empty.")
+        }
+        if (!confirmed) {
+            return@withContext JSONObject().apply {
+                put("ok", false)
+                put("needsConfirmation", true)
+                put("message", msg)
+                put("push", push)
+                put("error", "Git commit/push modifies repository history and triggers CI. Ask user first, then call with confirmed=true.")
+            }
+        }
+        val proj = resolveWorkspace()
+            ?: return@withContext JSONObject().put("ok", false).put("error", "No active git workspace selected.")
+        val ctx = appContext()
+        val safeStage = files?.trim()?.takeIf { it.isNotEmpty() && !it.contains(';') && !it.contains('&') } ?: "-A"
+        val qMsg = "'" + msg.replace("'", "'\\''") + "'"
+        val targetBranch = branch?.trim()?.takeIf { it.isNotEmpty() && it.matches(Regex("""[A-Za-z0-9._/\-]+""")) }
+        val cmd = buildString {
+            append("git add ").append(safeStage)
+            append(" && git commit -m ").append(qMsg)
+            if (push) {
+                append(" && git push origin ").append(targetBranch ?: "HEAD")
+            }
+        }
+        val res = LocalEnvironmentManager.executeCommand(cmd, context = ctx, workingDir = proj, timeoutSeconds = 60)
+        JSONObject().apply {
+            put("ok", res.exitCode == 0)
+            put("project", proj)
+            put("pushed", push && res.exitCode == 0)
+            put("output", res.output.take(MAX_TEXT_CHARS))
         }
     }
 

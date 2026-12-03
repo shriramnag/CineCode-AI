@@ -101,4 +101,85 @@ class MyraaEnhancementsTest {
         val (miss, _) = MyraaBackgroundService.matchMyraaWakePhrase("open terminal now please")
         assertFalse(miss)
     }
+
+    @Test
+    fun videoAspectFormatAndFilterSupportShortsAndLongCleanFrames() {
+        val shorts = MyraaVideoTools.VideoAspectFormat.parse("shorts")
+        assertEquals(MyraaVideoTools.VideoAspectFormat.SHORTS_9_16, shorts)
+        assertEquals(1080, shorts.width)
+        assertEquals(1920, shorts.height)
+
+        val longVid = MyraaVideoTools.VideoAspectFormat.parse("16:9")
+        assertEquals(MyraaVideoTools.VideoAspectFormat.LONG_16_9, longVid)
+        assertEquals(1920, longVid.width)
+        assertEquals(1080, longVid.height)
+        assertEquals(854, longVid.draftWidth)
+        assertEquals(480, longVid.draftHeight)
+
+        // Portrait source into 16:9 Long Video should auto-use blur_pad without subtitles
+        val filterBlur = MyraaVideoTools.buildDirectFfmpegFilter(
+            format = longVid,
+            cropMode = "auto",
+            draft = false,
+            speed = 1.0f,
+            srcWidth = 1080,
+            srcHeight = 1920
+        )
+        assertTrue(filterBlur.contains("boxblur=20:5"))
+        assertTrue(filterBlur.contains("scale=1920:1080"))
+        assertFalse(filterBlur.contains("subtitles"))
+        assertFalse(filterBlur.contains("drawtext"))
+
+        val cmd = MyraaVideoTools.buildDirectFfmpegCommand(
+            inputPath = "/sdcard/raw.mp4",
+            outputPath = "/sdcard/final.mp4",
+            format = longVid,
+            draft = true,
+            trimStart = 1.5,
+            trimEnd = 8.0,
+            speed = 1.15f,
+            voiceoverPath = "/sdcard/vo.mp3",
+            bgmPath = "/sdcard/bgm.mp3",
+            srcWidth = 1920,
+            srcHeight = 1080
+        )
+        val joined = cmd.joinToString(" ")
+        assertTrue(joined.contains("-ss 1.500"))
+        assertTrue(joined.contains("-t 6.500"))
+        assertTrue(joined.contains("sidechaincompress"))
+        assertTrue(joined.contains("loudnorm=I=-14"))
+        assertTrue(joined.contains("-preset ultrafast"))
+    }
+
+    @Test
+    fun uiActionRiskClassifiesInspectionAsReadOnlyAndControlAsMutating() {
+        assertEquals(MyraaDevTools.ShellRisk.READ_ONLY, MyraaDevTools.classifyUiActionRisk("inspect"))
+        assertEquals(MyraaDevTools.ShellRisk.READ_ONLY, MyraaDevTools.classifyUiActionRisk("get_ui_tree"))
+        assertEquals(MyraaDevTools.ShellRisk.READ_ONLY, MyraaDevTools.classifyUiActionRisk("screenshot"))
+
+        assertEquals(MyraaDevTools.ShellRisk.MUTATING, MyraaDevTools.classifyUiActionRisk("tap"))
+        assertEquals(MyraaDevTools.ShellRisk.MUTATING, MyraaDevTools.classifyUiActionRisk("type_text"))
+        assertEquals(MyraaDevTools.ShellRisk.MUTATING, MyraaDevTools.classifyUiActionRisk("scroll"))
+        assertEquals(MyraaDevTools.ShellRisk.MUTATING, MyraaDevTools.classifyUiActionRisk("launch_app"))
+    }
+
+    @Test
+    fun voiceOptionsTtsRateAndTranscriptHistoryAreBoundedAndClean() {
+        assertEquals(MyraaAgentMonitor.VoiceOption.PUCK, MyraaAgentMonitor.VoiceOption.fromApiName("puck"))
+        assertEquals(MyraaAgentMonitor.VoiceOption.AOEDE, MyraaAgentMonitor.VoiceOption.fromApiName("unknown"))
+
+        assertEquals(0.65f, MyraaAgentMonitor.clampTtsRate(0.1f), 0.001f)
+        assertEquals(1.6f, MyraaAgentMonitor.clampTtsRate(3.0f), 0.001f)
+        assertEquals(1.1f, MyraaAgentMonitor.clampTtsRate(1.1f), 0.001f)
+
+        MyraaAgentMonitor.clearTranscript()
+        MyraaAgentMonitor.appendTranscript("user", "  Check   build status  ", nowMs = 1000L)
+        MyraaAgentMonitor.appendTranscript("model", "Build pass ho gaya!", nowMs = 1500L)
+        val entries = MyraaAgentMonitor.transcriptHistory.value
+        assertEquals(2, entries.size)
+        assertEquals("Check build status", entries[0].text)
+        assertEquals("Build pass ho gaya!", entries[1].text)
+        MyraaAgentMonitor.clearTranscript()
+        assertTrue(MyraaAgentMonitor.transcriptHistory.value.isEmpty())
+    }
 }

@@ -9,6 +9,7 @@ import ai.antigem.data.context.GlobalContext
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.jarvis.JarvisController
 import ai.antigem.data.jarvis.JarvisManagers
+import ai.antigem.data.jarvis.JarvisPreferences
 import ai.antigem.data.jarvis.JarvisTasks
 import ai.antigem.data.memory.ProjectBrain
 import ai.antigem.data.remote.dto.AskQuestionOptionDto
@@ -60,7 +61,30 @@ object MyraaAgentMonitor {
     private const val PREF_BACKGROUND_MODE = "background_mode_enabled"
     private const val PREF_FLOATING_BUBBLE = "floating_bubble_enabled"
     private const val PREF_WAKE_PHRASE = "wake_phrase"
+    private const val PREF_VOICE_NAME = "voice_name"
+    private const val PREF_TTS_RATE = "tts_rate"
+    private const val PREF_VIDEO_FORMAT = "video_format"
+    private const val MAX_TRANSCRIPT_ENTRIES = 60
     const val DEFAULT_WAKE_PHRASES = "hey myraa, हे मायरा, myraa"
+
+    enum class VoiceOption(val apiName: String, val label: String) {
+        AOEDE("Aoede", "Aoede"),
+        PUCK("Puck", "Puck"),
+        CHARON("Charon", "Charon"),
+        KORE("Kore", "Kore"),
+        FENRIR("Fenrir", "Fenrir");
+
+        companion object {
+            fun fromApiName(raw: String?): VoiceOption =
+                entries.firstOrNull { it.apiName.equals(raw, ignoreCase = true) } ?: AOEDE
+        }
+    }
+
+    data class TranscriptEntry(
+        val role: String, // "user" | "model" | "system"
+        val text: String,
+        val timestamp: Long = System.currentTimeMillis()
+    )
 
     enum class SpeakFilterMode(val id: String, val label: String) {
         IMPORTANT("important", "Imp"),
@@ -211,6 +235,18 @@ object MyraaAgentMonitor {
     private val _wakePhrase = MutableStateFlow(DEFAULT_WAKE_PHRASES)
     val wakePhrase: StateFlow<String> = _wakePhrase.asStateFlow()
 
+    private val _voiceOption = MutableStateFlow(VoiceOption.AOEDE)
+    val voiceOption: StateFlow<VoiceOption> = _voiceOption.asStateFlow()
+
+    private val _ttsRate = MutableStateFlow(1.0f)
+    val ttsRate: StateFlow<Float> = _ttsRate.asStateFlow()
+
+    private val _videoFormatPref = MutableStateFlow(MyraaVideoTools.VideoAspectFormat.SHORTS_9_16)
+    val videoFormatPref: StateFlow<MyraaVideoTools.VideoAspectFormat> = _videoFormatPref.asStateFlow()
+
+    private val _transcriptHistory = MutableStateFlow<List<TranscriptEntry>>(emptyList())
+    val transcriptHistory: StateFlow<List<TranscriptEntry>> = _transcriptHistory.asStateFlow()
+
     @Volatile
     var isGeminiLiveConnected: Boolean = false
 
@@ -262,6 +298,14 @@ object MyraaAgentMonitor {
             _floatingBubbleEnabled.value = sp.getBoolean(PREF_FLOATING_BUBBLE, false)
             _wakePhrase.value = sp.getString(PREF_WAKE_PHRASE, DEFAULT_WAKE_PHRASES)
                 ?.takeIf { it.isNotBlank() } ?: DEFAULT_WAKE_PHRASES
+            _voiceOption.value = VoiceOption.fromApiName(sp.getString(PREF_VOICE_NAME, VoiceOption.AOEDE.apiName))
+            val savedRate = clampTtsRate(sp.getFloat(PREF_TTS_RATE, 1.0f))
+            _ttsRate.value = savedRate
+            JarvisPreferences.init(context.applicationContext)
+            if (sp.contains(PREF_TTS_RATE)) JarvisPreferences.ttsRate.set(savedRate)
+            _videoFormatPref.value = MyraaVideoTools.VideoAspectFormat.parse(
+                sp.getString(PREF_VIDEO_FORMAT, MyraaVideoTools.VideoAspectFormat.SHORTS_9_16.id)
+            )
         }
         if (started) return
         started = true
@@ -333,6 +377,61 @@ object MyraaAgentMonitor {
 
     fun setFloatingTemporarilyHidden(hidden: Boolean) {
         _floatingTemporarilyHidden.value = hidden
+    }
+
+    fun clampTtsRate(rate: Float): Float = rate.coerceIn(0.65f, 1.6f)
+
+    fun setVoiceOption(context: Context, option: VoiceOption) {
+        obtainPrefs(context).edit().putString(PREF_VOICE_NAME, option.apiName).apply()
+        _voiceOption.value = option
+    }
+
+    fun setTtsRate(context: Context, rate: Float) {
+        val clamped = clampTtsRate(rate)
+        obtainPrefs(context).edit().putFloat(PREF_TTS_RATE, clamped).apply()
+        _ttsRate.value = clamped
+        JarvisPreferences.init(context.applicationContext)
+        JarvisPreferences.ttsRate.set(clamped)
+    }
+
+    fun setVideoFormatPref(context: Context, format: MyraaVideoTools.VideoAspectFormat) {
+        obtainPrefs(context).edit().putString(PREF_VIDEO_FORMAT, format.id).apply()
+        _videoFormatPref.value = format
+    }
+
+    fun appendTranscript(role: String, rawText: String, nowMs: Long = System.currentTimeMillis()) {
+        val clean = rawText.replace(Regex("""\s+"""), " ").trim()
+        if (clean.isEmpty()) return
+        synchronized(this) {
+            val cur = _transcriptHistory.value.toMutableList()
+            val last = cur.lastOrNull()
+            if (last != null && last.role == role && (nowMs - last.timestamp) <= 2200L && last.text.length < 400) {
+                val merged = if (clean.startsWith(last.text)) clean else "${last.text} $clean"
+                cur[cur.lastIndex] = last.copy(text = merged.take(600), timestamp = nowMs)
+            } else {
+                cur.add(TranscriptEntry(role = role, text = clean.take(600), timestamp = nowMs))
+            }
+            _transcriptHistory.value = if (cur.size > MAX_TRANSCRIPT_ENTRIES) {
+                cur.takeLast(MAX_TRANSCRIPT_ENTRIES)
+            } else {
+                cur
+            }
+        }
+    }
+
+    fun clearTranscript() {
+        _transcriptHistory.value = emptyList()
+    }
+
+    fun publishLiveEvent(kind: String, title: String, spokenText: String, liveContextNote: String) {
+        _liveEvents.tryEmit(
+            LiveEvent(
+                kind = kind,
+                title = title,
+                spokenText = spokenText,
+                liveContextNote = liveContextNote
+            )
+        )
     }
 
     fun shouldAutoSpeakEvent(kind: String): Boolean {
@@ -1251,7 +1350,7 @@ object MyraaAgentMonitor {
         sb.appendLine("LANGUAGE & VOICE PREFERENCE: $langRule")
         sb.appendLine("Whenever the user asks about project progress, what files are changing, errors, timers/background waits, completion status, or remaining tasks, report concretely: (1) Editing/Modified main files or active wait timer/latest agent update, (2) Unresolved errors if any, (3) Progress % / completed steps, (4) Remaining work.")
         sb.appendLine("CURRENT CHAT ROUTING RULE (CRITICAL): Whenever the user asks you to send a command, run a check, or instruct the coding agent, ALWAYS use cinecodeSendToTask (leaving taskId empty) so the command stays inside the CURRENTLY OPEN chat (`${snap.currentChatId.ifBlank { "active" }}`). NEVER open a new chat (`cinecodeStartAgentTask` with newChat=true) or switch chats (`cinecodeOpenAppScreen`) unless the user EXPLICITLY commands to open a new or different chat.")
-        sb.appendLine("AVAILABLE CINECODE TOOLS: cinecodeGetAgentStatus (live board), cinecodeReadChatMessages (full recent replies/outputs), cinecodeAnswerQuestion (reply to ASK_CHOICE questions by voice), cinecodeReadFile / cinecodeGitDiff / cinecodeReadTerminalOutput / cinecodeRunTermuxCommand (inspect files, diffs, terminal, or run safe read-only checks — mutating commands require confirmation), cinecodeCheckBuildStatus (GitHub Actions CI & releases), cinecodeListChats (search chats), cinecodeGetProjectMemory / cinecodeSaveProjectMemory, cinecodeSendToTask, cinecodeResolveApproval, cinecodeStopTask. Never run cinecodeResolveApproval or mutating Termux commands without explicit user confirmation.")
+        sb.appendLine("AVAILABLE CINECODE TOOLS: cinecodeGetAgentStatus (live board), cinecodeReadChatMessages (full recent replies/outputs), cinecodeAnswerQuestion (reply to ASK_CHOICE questions by voice), cinecodeReadFile / cinecodeWriteFile / cinecodeGitDiff / cinecodeGitCommitPush / cinecodeReadTerminalOutput / cinecodeRunTermuxCommand (read/write code, commit/push, run checks — mutating actions require confirmed=true), cinecodeInspectScreen / cinecodeControlPhoneUi (Accessibility screen UI inspection & tap/type/scroll), cinecodeCheckBuildStatus (GitHub Actions CI + proactive completion watcher), cinecodeListVideos / cinecodeInspectVideo / cinecodeBuildVideoEditPlan / cinecodeRenderVideo / cinecodePreviewVideo (complete AI video editor for clean-frame 9:16 Shorts 1080x1920 & 16:9 Long Video 1920x1080 using Shriram's cloned voice sample), cinecodeListChats, cinecodeGetProjectMemory / cinecodeSaveProjectMemory, cinecodeSendToTask, cinecodeResolveApproval, cinecodeStopTask. Keep visual video frames clean (burn_subtitles=false). Never run approvals, file writes, git push, phone UI clicks, or mutating Termux commands without explicit user confirmation.")
         sb.appendLine("Project: ${snap.activeProjectName.ifBlank { "No workspace selected" }} | Open chat: ${snap.currentChatAgent} — ${snap.currentChatTitle.ifBlank { "None" }}${if (snap.currentChatId.isNotBlank()) " [id=${snap.currentChatId}]" else ""}")
         val brainHint = ProjectBrain.cachedHintFor(activeWorkspacePath())
         if (brainHint.isNotBlank()) {

@@ -507,6 +507,7 @@ class MyraaBackgroundService : Service() {
             _voiceState.value = VoiceState.THINKING
             JarvisVoice.init(context)
             MyraaAgentMonitor.ensureStarted(context)
+            MyraaAgentMonitor.appendTranscript("user", userText)
 
             try {
                 val apiKey = MyraaNativeBridge.readSavedGeminiKey(context)
@@ -588,11 +589,13 @@ class MyraaBackgroundService : Service() {
 
                 val spoken = finalReply.ifBlank { MyraaAgentMonitor.toSpokenSummary() }
                 _lastReply.value = spoken
+                MyraaAgentMonitor.appendTranscript("model", spoken)
                 JarvisVoice.speak(spoken, wait = false)
             } catch (e: Exception) {
                 Log.w(TAG, "Background Gemini turn failed: ${e.message}")
                 val fallback = MyraaAgentMonitor.toSpokenSummary()
                 _lastReply.value = fallback
+                MyraaAgentMonitor.appendTranscript("model", fallback)
                 JarvisVoice.speak(fallback, wait = false)
             } finally {
                 _voiceState.value = VoiceState.IDLE

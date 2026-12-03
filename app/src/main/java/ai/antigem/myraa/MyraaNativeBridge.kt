@@ -122,7 +122,16 @@ class MyraaNativeBridge(
             "cinecodeSendToTask",
             "cinecodeResolveApproval",
             "cinecodeStopTask",
-            "cinecodeOpenAppScreen"
+            "cinecodeOpenAppScreen",
+            "cinecodeInspectScreen",
+            "cinecodeControlPhoneUi",
+            "cinecodeWriteFile",
+            "cinecodeGitCommitPush",
+            "cinecodeListVideos",
+            "cinecodeInspectVideo",
+            "cinecodeBuildVideoEditPlan",
+            "cinecodeRenderVideo",
+            "cinecodePreviewVideo"
         )
 
         private const val CREATOR_LOCK_INSTRUCTION =
@@ -309,6 +318,117 @@ class MyraaNativeBridge(
                     "chatId" to prop("STRING", "Optional chat id to open in CHAT")
                 )
             )
+            decls.put(
+                toolSchema(
+                    "cinecodeInspectScreen",
+                    "Read what is currently on the phone screen via Accessibility UI tree (element ids, labels, clickable/editable buttons, and frontmost app).",
+                    emptyList(),
+                    "filter" to prop("STRING", "Optional text/id filter for on-screen elements"),
+                    "maxElements" to prop("INTEGER", "Max UI elements to list (default 80)")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeControlPhoneUi",
+                    "Perform an Accessibility UI action on the phone screen (tap elementId or x/y, type text, scroll, back, home, recents, launch_app). Requires confirmed=true after user confirms.",
+                    listOf("action"),
+                    "action" to prop("STRING", "tap, long_press, type_text, scroll, back, home, recents, notifications, launch_app"),
+                    "elementId" to prop("STRING", "Element id such as e12 returned by cinecodeInspectScreen"),
+                    "x" to prop("INTEGER", "Pixel X coordinate when no elementId"),
+                    "y" to prop("INTEGER", "Pixel Y coordinate when no elementId"),
+                    "text" to prop("STRING", "Text to type when action is type_text"),
+                    "direction" to prop("STRING", "Scroll direction: up, down, left, right"),
+                    "appName" to prop("STRING", "App name when action is launch_app"),
+                    "confirmed" to prop("BOOLEAN", "Must stay false until user explicitly approves UI interaction")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeWriteFile",
+                    "Create, overwrite, or line-patch a workspace file or ~/.antigem file. Always ask user before calling with confirmed=true.",
+                    listOf("path", "content"),
+                    "path" to prop("STRING", "File path relative to workspace, ~/..., absolute, or 'active'"),
+                    "content" to prop("STRING", "Full file content, or replacement lines when startLine/endLine are given"),
+                    "startLine" to prop("INTEGER", "Optional 1-based start line for line-range patch"),
+                    "endLine" to prop("INTEGER", "Optional 1-based end line for line-range patch"),
+                    "confirmed" to prop("BOOLEAN", "Must stay false unless user explicitly approved writing the file")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeGitCommitPush",
+                    "Stage changes, create a git commit, and optionally push to origin in the active workspace. Always require confirmed=true after user confirms.",
+                    listOf("commitMessage"),
+                    "commitMessage" to prop("STRING", "Clear git commit message"),
+                    "push" to prop("BOOLEAN", "True to push to origin after committing (default true)"),
+                    "files" to prop("STRING", "Specific file path(s) to stage, or leave blank for -A"),
+                    "branch" to prop("STRING", "Optional branch name (defaults to HEAD)"),
+                    "confirmed" to prop("BOOLEAN", "Must stay false unless user explicitly approved commit/push")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeListVideos",
+                    "List available videos in the active project, ~/projects, Movies, DCIM, and Downloads, plus latest rendered video path.",
+                    emptyList(),
+                    "dir" to prop("STRING", "Optional specific folder path to scan"),
+                    "limit" to prop("INTEGER", "Max video files to return (default 20)")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeInspectVideo",
+                    "Probe a video file's exact resolution, aspect ratio, duration, fps, codecs, audio presence, and file size.",
+                    listOf("videoPath"),
+                    "videoPath" to prop("STRING", "Path to video file")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeBuildVideoEditPlan",
+                    "Create or update a complete AI video edit_plan.json supporting 9:16 Shorts (1080x1920) AND 16:9 Long Video (1920x1080) with clean visual frames (no burned subtitles), automatic silence trimming, scene trim/speed/zoom/crop_mode/reorder/delete, voiceover audio sync (Shriram's cloned voice), and BGM ducking.",
+                    emptyList(),
+                    "sources" to prop("STRING", "Comma-separated input clip paths when creating a new plan"),
+                    "planPath" to prop("STRING", "Optional edit_plan.json path (leave blank to use workspace default)"),
+                    "format" to prop("STRING", "9:16 (YouTube Shorts 1080x1920), 16:9 (Long Video 1920x1080), or 1:1"),
+                    "title" to prop("STRING", "Edit title"),
+                    "goal" to prop("STRING", "User's editing goal"),
+                    "trimSilence" to prop("BOOLEAN", "Auto-detect and cut silent pauses (default true)"),
+                    "cropMode" to prop("STRING", "crop or blur_pad (auto smart default handles 9:16 <-> 16:9 conversion)"),
+                    "bgmPath" to prop("STRING", "Optional background music audio path"),
+                    "action" to prop("STRING", "update_scene, delete_scene, reorder_scenes, or append_scene when updating existing plan"),
+                    "sceneIndex" to prop("INTEGER", "1-based scene number to edit/delete"),
+                    "trimStart" to prop("NUMBER", "Scene trim start in seconds"),
+                    "trimEnd" to prop("NUMBER", "Scene trim end in seconds"),
+                    "speed" to prop("NUMBER", "Playback speed (e.g. 1.0, 1.25)"),
+                    "zoom" to prop("NUMBER", "Zoom multiplier (e.g. 1.0, 1.15)"),
+                    "muteOriginal" to prop("BOOLEAN", "Mute clip's original audio"),
+                    "voiceoverPath" to prop("STRING", "Optional cloned voiceover audio file for this scene"),
+                    "appendSource" to prop("STRING", "Clip path when action is append_scene"),
+                    "order" to prop("STRING", "Comma-separated 1-based scene indices for reorder_scenes")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeRenderVideo",
+                    "Render the edit_plan.json (or a quick single clip) into a clean-frame MP4 via rea-video edit / FFmpeg. Supports fast preview draft=true or full 1080p final draft=false for both 9:16 Shorts and 16:9 Long Video.",
+                    emptyList(),
+                    "planPath" to prop("STRING", "Optional path to edit_plan.json"),
+                    "videoPath" to prop("STRING", "Optional direct source video if no plan exists yet"),
+                    "outputPath" to prop("STRING", "Optional output MP4 path"),
+                    "format" to prop("STRING", "9:16 or 16:9"),
+                    "draft" to prop("BOOLEAN", "true for fast draft preview (480p ultrafast), false for full 1080p clean final render")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodePreviewVideo",
+                    "Open and play the rendered (or specified) MP4 video inside CineCode-AI's built-in fullscreen video player.",
+                    emptyList(),
+                    "path" to prop("STRING", "Video path to play; leave blank for the most recently rendered video"),
+                    "title" to prop("STRING", "Optional player title")
+                )
+            )
             return decls
         }
 
@@ -382,6 +502,82 @@ class MyraaNativeBridge(
                     if (chatId.isNotBlank()) MyraaAgentMonitor.openChat(chatId)
                     else MyraaAgentMonitor.openScreen(fnArgs.optString("screen", "CHAT"))
                 }
+                "cinecodeInspectScreen" -> MyraaDevTools.inspectScreenJson(
+                    filter = fnArgs.optString("filter", "").takeIf { it.isNotBlank() },
+                    maxElements = fnArgs.optInt("maxElements", 80)
+                )
+                "cinecodeControlPhoneUi" -> MyraaDevTools.controlPhoneUiJson(
+                    action = fnArgs.optString("action", ""),
+                    elementId = fnArgs.optString("elementId", "").takeIf { it.isNotBlank() },
+                    x = if (fnArgs.has("x")) fnArgs.optInt("x") else null,
+                    y = if (fnArgs.has("y")) fnArgs.optInt("y") else null,
+                    text = fnArgs.optString("text", "").takeIf { fnArgs.has("text") },
+                    direction = fnArgs.optString("direction", "").takeIf { it.isNotBlank() },
+                    appName = fnArgs.optString("appName", "").takeIf { it.isNotBlank() },
+                    confirmed = fnArgs.optBoolean("confirmed", false)
+                )
+                "cinecodeWriteFile" -> MyraaDevTools.writeFileJson(
+                    path = fnArgs.optString("path", "").takeIf { it.isNotBlank() },
+                    content = if (fnArgs.has("content")) fnArgs.optString("content") else null,
+                    startLine = fnArgs.optInt("startLine", 0).takeIf { it > 0 },
+                    endLine = fnArgs.optInt("endLine", 0).takeIf { it > 0 },
+                    confirmed = fnArgs.optBoolean("confirmed", false)
+                )
+                "cinecodeGitCommitPush" -> MyraaDevTools.gitCommitPushJson(
+                    commitMessage = fnArgs.optString("commitMessage", ""),
+                    push = fnArgs.optBoolean("push", true),
+                    files = fnArgs.optString("files", "").takeIf { it.isNotBlank() },
+                    branch = fnArgs.optString("branch", "").takeIf { it.isNotBlank() },
+                    confirmed = fnArgs.optBoolean("confirmed", false)
+                )
+                "cinecodeListVideos" -> MyraaVideoTools.listVideosJson(
+                    dir = fnArgs.optString("dir", "").takeIf { it.isNotBlank() },
+                    limit = fnArgs.optInt("limit", 20)
+                )
+                "cinecodeInspectVideo" -> MyraaVideoTools.inspectVideoJson(
+                    videoPath = fnArgs.optString("videoPath", "")
+                )
+                "cinecodeBuildVideoEditPlan" -> {
+                    val rawSources = fnArgs.optString("sources", "")
+                        .split(',')
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                    val rawOrder = fnArgs.optString("order", "")
+                        .split(',')
+                        .mapNotNull { it.trim().toIntOrNull() }
+                        .takeIf { it.isNotEmpty() }
+                    MyraaVideoTools.buildVideoEditPlanJson(
+                        sources = rawSources,
+                        planPath = fnArgs.optString("planPath", "").takeIf { it.isNotBlank() },
+                        format = fnArgs.optString("format", "").takeIf { it.isNotBlank() },
+                        title = fnArgs.optString("title", "").takeIf { it.isNotBlank() },
+                        goal = fnArgs.optString("goal", "").takeIf { it.isNotBlank() },
+                        trimSilence = fnArgs.optBoolean("trimSilence", true),
+                        cropMode = fnArgs.optString("cropMode", "").takeIf { it.isNotBlank() },
+                        bgmPath = fnArgs.optString("bgmPath", "").takeIf { it.isNotBlank() },
+                        action = fnArgs.optString("action", "").takeIf { it.isNotBlank() },
+                        sceneIndex = fnArgs.optInt("sceneIndex", 0).takeIf { it > 0 },
+                        trimStart = if (fnArgs.has("trimStart")) fnArgs.optDouble("trimStart") else null,
+                        trimEnd = if (fnArgs.has("trimEnd")) fnArgs.optDouble("trimEnd") else null,
+                        speed = if (fnArgs.has("speed")) fnArgs.optDouble("speed") else null,
+                        zoom = if (fnArgs.has("zoom")) fnArgs.optDouble("zoom") else null,
+                        muteOriginal = if (fnArgs.has("muteOriginal")) fnArgs.optBoolean("muteOriginal") else null,
+                        voiceoverPath = fnArgs.optString("voiceoverPath", "").takeIf { it.isNotBlank() },
+                        appendSource = fnArgs.optString("appendSource", "").takeIf { it.isNotBlank() },
+                        order = rawOrder
+                    )
+                }
+                "cinecodeRenderVideo" -> MyraaVideoTools.renderVideoJson(
+                    planPath = fnArgs.optString("planPath", "").takeIf { it.isNotBlank() },
+                    videoPath = fnArgs.optString("videoPath", "").takeIf { it.isNotBlank() },
+                    outputPath = fnArgs.optString("outputPath", "").takeIf { it.isNotBlank() },
+                    format = fnArgs.optString("format", "").takeIf { it.isNotBlank() },
+                    draft = fnArgs.optBoolean("draft", false)
+                )
+                "cinecodePreviewVideo" -> MyraaVideoTools.previewVideoJson(
+                    path = fnArgs.optString("path", "").takeIf { it.isNotBlank() },
+                    title = fnArgs.optString("title", "").takeIf { it.isNotBlank() }
+                )
                 else -> JSONObject().put("ok", false).put("error", "Unknown tool $fnName")
             }
         }
@@ -608,7 +804,10 @@ class MyraaNativeBridge(
                     "speechConfig",
                     JSONObject().put(
                         "voiceConfig",
-                        JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", "Aoede"))
+                        JSONObject().put(
+                            "prebuiltVoiceConfig",
+                            JSONObject().put("voiceName", MyraaAgentMonitor.voiceOption.value.apiName)
+                        )
                     )
                 )
             val setup = JSONObject()
@@ -1377,8 +1576,10 @@ class MyraaNativeBridge(
     private fun emitStatus(status: String) =
         emitEvent("geminiMessage", JSONObject().put("type", "status").put("status", status))
 
-    private fun emitTranscription(role: String, text: String) =
+    private fun emitTranscription(role: String, text: String) {
+        MyraaAgentMonitor.appendTranscript(role, text)
         emitEvent("geminiMessage", JSONObject().put("type", "transcription").put("role", role).put("text", text))
+    }
 
     private fun emitError(message: String, code: String) =
         emitEvent("geminiMessage", JSONObject().put("type", "error").put("error", message).put("code", code))

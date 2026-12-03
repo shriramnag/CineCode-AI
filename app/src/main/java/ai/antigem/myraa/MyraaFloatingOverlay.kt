@@ -596,6 +596,56 @@ private fun MyraaQuickFloatingCard(
             }
         }
 
+        // Quick 1-tap Presets across screens
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            listOf(
+                "Status" to {
+                    val txt = MyraaAgentMonitor.toSpokenSummary()
+                    scope.launch { JarvisVoice.speak(txt, wait = false) }
+                },
+                "Build" to {
+                    scope.launch {
+                        val res = MyraaDevTools.checkBuildStatusJson()
+                        val run = res.optJSONObject("latestRun")
+                        AppToastHelper.showToast(
+                            if (res.optBoolean("ok")) "CI: ${run?.optString("status")} ${run?.optString("conclusion")}" else "CI check failed",
+                            ChatToastType.INFO
+                        )
+                    }
+                },
+                "Screen" to {
+                    scope.launch {
+                        val res = MyraaDevTools.inspectScreenJson()
+                        AppToastHelper.showToast(
+                            if (res.optBoolean("ok")) res.optString("phoneState").take(90) else res.optString("error", "Accessibility off"),
+                            ChatToastType.INFO
+                        )
+                    }
+                },
+                "9:16" to {
+                    MyraaAgentMonitor.setVideoFormatPref(context, MyraaVideoTools.VideoAspectFormat.SHORTS_9_16)
+                    AppToastHelper.showToast("Video Preset: 9:16 Shorts", ChatToastType.INFO)
+                },
+                "16:9" to {
+                    MyraaAgentMonitor.setVideoFormatPref(context, MyraaVideoTools.VideoAspectFormat.LONG_16_9)
+                    AppToastHelper.showToast("Video Preset: 16:9 Long Video", ChatToastType.INFO)
+                }
+            ).forEach { (label, onTap) ->
+                Text(
+                    text = label,
+                    color = MyraaCyan,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(MyraaCyan.copy(alpha = 0.14f))
+                        .border(1.dp, MyraaCyan.copy(alpha = 0.35f), RoundedCornerShape(50))
+                        .clickable { onTap() }
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
+
         if (allowTextInput) {
             val sendText = {
                 val txt = cmdInput.trim()

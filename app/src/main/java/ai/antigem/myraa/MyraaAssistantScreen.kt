@@ -59,10 +59,13 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -123,6 +126,12 @@ fun MyraaAssistantScreen(
     val languageMode by MyraaAgentMonitor.languageMode.collectAsState()
     val backgroundEnabled by MyraaAgentMonitor.backgroundModeEnabled.collectAsState()
     val floatingEnabled by MyraaAgentMonitor.floatingBubbleEnabled.collectAsState()
+    val voiceOption by MyraaAgentMonitor.voiceOption.collectAsState()
+    val ttsRate by MyraaAgentMonitor.ttsRate.collectAsState()
+    val videoFormatPref by MyraaAgentMonitor.videoFormatPref.collectAsState()
+    val buildWatcherEnabled by MyraaDevTools.buildWatcherEnabled.collectAsState()
+    val videoRenderState by MyraaVideoTools.renderState.collectAsState()
+    val transcriptHistory by MyraaAgentMonitor.transcriptHistory.collectAsState()
     val buildSummary by MyraaDevTools.latestBuildStatus.collectAsState()
 
     var boardExpanded by remember { mutableStateOf(false) }
@@ -130,6 +139,7 @@ fun MyraaAssistantScreen(
     var quickGoal by remember { mutableStateOf("") }
     var quickMemoryNote by remember { mutableStateOf("") }
     var checkingBuild by remember { mutableStateOf(false) }
+    var selectedVideoSource by remember { mutableStateOf("") }
     var pendingPermCallback by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var pendingWebPermRequest by remember { mutableStateOf<PermissionRequest?>(null) }
 
@@ -534,6 +544,87 @@ fun MyraaAssistantScreen(
                         }
                     }
 
+                    // Voice Personality & Speech Rate Controls
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("VOICE:", color = Color.White.copy(alpha = 0.55f), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                        MyraaAgentMonitor.VoiceOption.entries.forEach { vo ->
+                            val picked = voiceOption == vo
+                            Text(
+                                text = vo.label,
+                                color = if (picked) Color(0xFF020205) else Color.White,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (picked) HudCyan else Color.White.copy(alpha = 0.08f))
+                                    .clickable {
+                                        MyraaAgentMonitor.setVoiceOption(context, vo)
+                                        AppToastHelper.showToast("MYRAA Voice: ${vo.label} (next Live connect)", ChatToastType.INFO)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        listOf(0.9f to "0.9x", 1.0f to "1.0x", 1.2f to "1.2x").forEach { (r, lbl) ->
+                            val picked = kotlin.math.abs(ttsRate - r) < 0.04f
+                            Text(
+                                text = lbl,
+                                color = if (picked) Color(0xFF020205) else HudCyan,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (picked) HudGreen else HudCyan.copy(alpha = 0.12f))
+                                    .clickable {
+                                        MyraaAgentMonitor.setTtsRate(context, r)
+                                        AppToastHelper.showToast("Speech Speed: $lbl", ChatToastType.INFO)
+                                    }
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    // Quick Action Preset Chips
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MiniActionButton("Status", HudCyan, Icons.AutoMirrored.Filled.VolumeUp) {
+                            val summary = MyraaAgentMonitor.toSpokenSummary()
+                            scope.launch { JarvisVoice.speak(summary, wait = false) }
+                        }
+                        MiniActionButton("Git Diff", HudGreen, Icons.Default.Refresh) {
+                            scope.launch {
+                                val res = MyraaDevTools.gitStatusDiffJson()
+                                val msg = if (res.optBoolean("ok")) {
+                                    "Branch ${res.optString("branch")} · ${res.optInt("unstagedCount")} changed"
+                                } else {
+                                    res.optString("error", "Git check failed")
+                                }
+                                AppToastHelper.showToast(msg, ChatToastType.INFO)
+                            }
+                        }
+                        MiniActionButton(
+                            label = if (buildWatcherEnabled) "CI Watch: ON" else "CI Watch: OFF",
+                            color = if (buildWatcherEnabled) HudGreen else HudAmber,
+                            icon = Icons.Default.Refresh
+                        ) {
+                            val next = !buildWatcherEnabled
+                            MyraaDevTools.setBuildWatcherEnabled(next)
+                            if (next) {
+                                scope.launch { MyraaDevTools.checkBuildStatusJson() }
+                            }
+                            AppToastHelper.showToast("Auto CI Watcher ${if (next) "ON" else "OFF"}", ChatToastType.INFO)
+                        }
+                        MiniActionButton("Read Screen", HudAmber, Icons.Default.Visibility) {
+                            scope.launch {
+                                val res = MyraaDevTools.inspectScreenJson()
+                                val msg = if (res.optBoolean("ok")) {
+                                    res.optString("phoneState").ifBlank { "Screen UI captured" }
+                                } else {
+                                    res.optString("error", "Accessibility unavailable")
+                                }
+                                AppToastHelper.showToast(msg.take(120), ChatToastType.INFO)
+                            }
+                        }
+                    }
+
                     // Timer / Waiting Update
                     if (snap.waitingTimerLabel != null || snap.latestAgentNote.isNotBlank()) {
                         Column(
@@ -819,6 +910,153 @@ fun MyraaAssistantScreen(
                             }
                             if (b.latestReleaseTag.isNotBlank()) {
                                 Text("Latest Release: ${b.latestReleaseTag}", color = HudCyan, fontSize = 10.5.sp)
+                            }
+                        }
+                    }
+
+                    // Complete AI Video Editing Studio Card (9:16 Shorts & 16:9 Long Video, clean frames)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.04f))
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Movie, contentDescription = null, tint = HudCyan, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("AI VIDEO STUDIO (CLEAN FRAMES)", color = HudCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text("Shriram Voice", color = HudGreen, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                MyraaVideoTools.VideoAspectFormat.SHORTS_9_16 to "9:16 Shorts (1080x1920)",
+                                MyraaVideoTools.VideoAspectFormat.LONG_16_9 to "16:9 Long Video (1920x1080)"
+                            ).forEach { (fmt, label) ->
+                                val picked = videoFormatPref == fmt
+                                Text(
+                                    text = label,
+                                    color = if (picked) Color(0xFF020205) else Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (picked) HudCyan else Color.White.copy(alpha = 0.08f))
+                                        .clickable {
+                                            MyraaAgentMonitor.setVideoFormatPref(context, fmt)
+                                            AppToastHelper.showToast("Video Format: ${fmt.label}", ChatToastType.INFO)
+                                        }
+                                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        if (selectedVideoSource.isNotBlank() || videoRenderState.message.isNotBlank()) {
+                            val infoLine = buildString {
+                                if (selectedVideoSource.isNotBlank()) append("Source: ${selectedVideoSource.substringAfterLast('/')}")
+                                if (videoRenderState.message.isNotBlank()) {
+                                    if (isNotEmpty()) append(" · ")
+                                    append(videoRenderState.message)
+                                }
+                            }
+                            Text(
+                                text = infoLine,
+                                color = if (videoRenderState.isError) HudRed else Color.White.copy(alpha = 0.8f),
+                                fontSize = 10.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MiniActionButton("Find Clip", HudCyan, Icons.Default.Refresh) {
+                                scope.launch {
+                                    val listed = MyraaVideoTools.listVideosJson(limit = 5)
+                                    val firstPath = listed.optJSONArray("videos")?.optJSONObject(0)?.optString("path").orEmpty()
+                                    if (firstPath.isNotBlank()) {
+                                        selectedVideoSource = firstPath
+                                        AppToastHelper.showToast("Picked: ${firstPath.substringAfterLast('/')}", ChatToastType.SUCCESS)
+                                    } else {
+                                        AppToastHelper.showToast("No MP4 clips found yet", ChatToastType.INFO)
+                                    }
+                                }
+                            }
+                            MiniActionButton(
+                                label = if (videoRenderState.active) "Rendering..." else "Draft ${videoFormatPref.id}",
+                                color = HudAmber,
+                                icon = Icons.Default.Movie
+                            ) {
+                                if (!videoRenderState.active) {
+                                    scope.launch {
+                                        val res = MyraaVideoTools.renderVideoJson(
+                                            videoPath = selectedVideoSource.takeIf { it.isNotBlank() },
+                                            format = videoFormatPref.id,
+                                            draft = true
+                                        )
+                                        AppToastHelper.showToast(
+                                            if (res.optBoolean("ok")) "Draft ready!" else res.optString("error", "Render failed"),
+                                            if (res.optBoolean("ok")) ChatToastType.SUCCESS else ChatToastType.ERROR
+                                        )
+                                    }
+                                }
+                            }
+                            MiniActionButton("1080p Final", HudGreen, Icons.Default.Check) {
+                                if (!videoRenderState.active) {
+                                    scope.launch {
+                                        val res = MyraaVideoTools.renderVideoJson(
+                                            videoPath = selectedVideoSource.takeIf { it.isNotBlank() },
+                                            format = videoFormatPref.id,
+                                            draft = false
+                                        )
+                                        AppToastHelper.showToast(
+                                            if (res.optBoolean("ok")) "Final 1080p ready!" else res.optString("error", "Render failed"),
+                                            if (res.optBoolean("ok")) ChatToastType.SUCCESS else ChatToastType.ERROR
+                                        )
+                                    }
+                                }
+                            }
+                            if (videoRenderState.outputPath.isNotBlank()) {
+                                MiniActionButton("Play", HudCyan, Icons.Default.PlayArrow) {
+                                    scope.launch {
+                                        val res = MyraaVideoTools.previewVideoJson()
+                                        if (!res.optBoolean("ok")) {
+                                            AppToastHelper.showToast(res.optString("error", "Cannot play video"), ChatToastType.ERROR)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Live Conversation Transcript Log
+                    if (transcriptHistory.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.04f))
+                                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("LIVE TRANSCRIPT LOG (${transcriptHistory.size})", color = HudCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                Text(
+                                    text = "Clear",
+                                    color = HudRed,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.clickable { MyraaAgentMonitor.clearTranscript() }
+                                )
+                            }
+                            transcriptHistory.takeLast(6).forEach { entry ->
+                                val isUser = entry.role == "user"
+                                Text(
+                                    text = "${if (isUser) "आप" else "MYRAA"}: ${entry.text}",
+                                    color = if (isUser) HudCyan else Color.White.copy(alpha = 0.88f),
+                                    fontSize = 10.5.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
