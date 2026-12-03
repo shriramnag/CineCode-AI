@@ -244,13 +244,14 @@ object MyraaFloatingOverlay : LifecycleOwner, SavedStateRegistryOwner {
             onLongPress = { MyraaBackgroundService.talkNow(a) }
             onDragStart = { targetWin?.view?.visibility = View.VISIBLE }
             onDrag = { dx, dy, rawX, rawY ->
-                val win = orbWin ?: return@onDrag
-                win.params.x = (win.params.x + dx.roundToInt()).coerceIn(0, dm.widthPixels - orbSize.width.coerceAtLeast(dp(48)))
-                win.params.y = (win.params.y + dy.roundToInt()).coerceIn(dp(24), dm.heightPixels - orbSize.height.coerceAtLeast(dp(48)))
-                runCatching { wm?.updateViewLayout(win.view, win.params) }
-                val inDropZone = rawY > dm.heightPixels - dp(125) &&
-                    kotlin.math.abs(rawX - dm.widthPixels / 2f) < dp(75)
-                overDropTarget.value = inDropZone
+                orbWin?.let { win ->
+                    win.params.x = (win.params.x + dx.roundToInt()).coerceIn(0, dm.widthPixels - orbSize.width.coerceAtLeast(dp(48)))
+                    win.params.y = (win.params.y + dy.roundToInt()).coerceIn(dp(24), dm.heightPixels - orbSize.height.coerceAtLeast(dp(48)))
+                    runCatching { wm?.updateViewLayout(win.view, win.params) }
+                    val inDropZone = rawY > dm.heightPixels - dp(125) &&
+                        kotlin.math.abs(rawX - dm.widthPixels / 2f) < dp(75)
+                    overDropTarget.value = inDropZone
+                }
             }
             onDragEnd = { rawX, rawY ->
                 targetWin?.view?.visibility = View.GONE
@@ -260,10 +261,11 @@ object MyraaFloatingOverlay : LifecycleOwner, SavedStateRegistryOwner {
                 if (droppedOnHide) {
                     MyraaAgentMonitor.setFloatingTemporarilyHidden(true)
                 } else {
-                    val win = orbWin ?: return@onDragEnd
-                    val snapX = if (win.params.x + orbSize.width / 2 < dm.widthPixels / 2) dp(8) else dm.widthPixels - orbSize.width.coerceAtLeast(dp(54)) - dp(8)
-                    win.params.x = snapX
-                    runCatching { wm?.updateViewLayout(win.view, win.params) }
+                    orbWin?.let { win ->
+                        val snapX = if (win.params.x + orbSize.width / 2 < dm.widthPixels / 2) dp(8) else dm.widthPixels - orbSize.width.coerceAtLeast(dp(54)) - dp(8)
+                        win.params.x = snapX
+                        runCatching { wm?.updateViewLayout(win.view, win.params) }
+                    }
                 }
             }
             addView(
