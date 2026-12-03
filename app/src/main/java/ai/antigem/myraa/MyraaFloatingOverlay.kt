@@ -622,6 +622,27 @@ private fun MyraaQuickFloatingCard(
                         )
                     }
                 },
+                "See" to {
+                    scope.launch {
+                        val res = MyraaSuperTools.seeScreenJson()
+                        val msg = res.optString("visionAnalysis")
+                            .ifBlank { res.optString("screenMeta") }
+                            .ifBlank { res.optString("error", "Screen off") }
+                        AppToastHelper.showToast(msg.take(100), ChatToastType.INFO)
+                        if (res.optBoolean("ok") && msg.isNotBlank()) {
+                            JarvisVoice.speak(msg.take(160), wait = false)
+                        }
+                    }
+                },
+                "Brief" to {
+                    scope.launch {
+                        val res = MyraaSuperTools.runSmartRoutineJson("morning_briefing")
+                        val notesCount = res.optInt("notesCount", 0)
+                        val msg = "${MyraaAgentMonitor.toSpokenSummary()} Notes: $notesCount."
+                        JarvisVoice.speak(msg, wait = false)
+                        AppToastHelper.showToast(msg.take(90), ChatToastType.INFO)
+                    }
+                },
                 "9:16" to {
                     MyraaAgentMonitor.setVideoFormatPref(context, MyraaVideoTools.VideoAspectFormat.SHORTS_9_16)
                     AppToastHelper.showToast("Video Preset: 9:16 Shorts", ChatToastType.INFO)

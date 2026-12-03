@@ -348,6 +348,18 @@
             </intent-filter>
         </service>
 
+        <!-- MYRAA Quick Settings tile: 1-tap voice assistant or 3D MYRAA launcher -->
+        <service
+            android:name="ai.antigem.myraa.MyraaTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_jarvis_mic"
+            android:label="MYRAA"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- Voice call tile / shortcut: invisible screen that starts the call while it is in front, then closes -->
         <activity
             android:name="ai.antigem.data.voice.VoiceCallLaunchActivity"

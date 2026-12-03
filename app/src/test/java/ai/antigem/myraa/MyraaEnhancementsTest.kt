@@ -182,4 +182,40 @@ class MyraaEnhancementsTest {
         MyraaAgentMonitor.clearTranscript()
         assertTrue(MyraaAgentMonitor.transcriptHistory.value.isEmpty())
     }
+
+    @Test
+    fun smartRoutineAndNoteMutationGuardrailsBehavePredictably() {
+        assertEquals(MyraaSuperTools.RoutinePreset.MORNING_BRIEFING, MyraaSuperTools.RoutinePreset.fromInput("सुबह की रिपोर्ट"))
+        assertEquals(MyraaSuperTools.RoutinePreset.BUILD_AND_HEALTH, MyraaSuperTools.RoutinePreset.fromInput("बिल्ड और हेल्थ चेक"))
+        assertEquals(MyraaSuperTools.RoutinePreset.PROJECT_SNAPSHOT, MyraaSuperTools.RoutinePreset.fromInput("project checkpoint"))
+
+        assertTrue(MyraaSuperTools.isNoteActionMutating("delete"))
+        assertTrue(MyraaSuperTools.isNoteActionMutating("REMOVE"))
+        assertFalse(MyraaSuperTools.isNoteActionMutating("create"))
+        assertFalse(MyraaSuperTools.isNoteActionMutating("list"))
+    }
+
+    @Test
+    fun narrationBlueprintProducesCleanTimedScenesForShortsAndLongVideo() {
+        val shorts = MyraaVideoTools.buildNarrationBlueprint(
+            topic = "AI कोडिंग मोबाइल पर",
+            durationSec = 45,
+            format = MyraaVideoTools.VideoAspectFormat.SHORTS_9_16
+        )
+        assertEquals("9:16", shorts.getString("format"))
+        assertTrue(shorts.getBoolean("cleanFrames"))
+        assertFalse(shorts.getBoolean("burnSubtitles"))
+        assertEquals(MyraaVideoTools.DEFAULT_CLONED_VOICE_SAMPLE, shorts.getString("voiceSamplePath"))
+        assertEquals(3, shorts.getJSONArray("scenes").length())
+
+        val longVideo = MyraaVideoTools.buildNarrationBlueprint(
+            topic = "पूर्ण AI ऐप निर्माण",
+            durationSec = 300,
+            format = MyraaVideoTools.VideoAspectFormat.LONG_16_9
+        )
+        assertEquals("16:9", longVideo.getString("format"))
+        assertEquals(1920, longVideo.getInt("width"))
+        assertEquals(1080, longVideo.getInt("height"))
+        assertEquals(5, longVideo.getJSONArray("scenes").length())
+    }
 }

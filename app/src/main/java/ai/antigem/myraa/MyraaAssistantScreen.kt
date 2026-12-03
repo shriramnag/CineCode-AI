@@ -623,6 +623,40 @@ fun MyraaAssistantScreen(
                                 AppToastHelper.showToast(msg.take(120), ChatToastType.INFO)
                             }
                         }
+                        MiniActionButton("See Screen", HudCyan, Icons.Default.Visibility) {
+                            scope.launch {
+                                val res = MyraaSuperTools.seeScreenJson()
+                                val summary = res.optString("visionAnalysis")
+                                    .ifBlank { res.optString("screenMeta") }
+                                    .ifBlank { res.optString("error", "Screen capture unavailable") }
+                                AppToastHelper.showToast(summary.take(120), ChatToastType.INFO)
+                                if (res.optBoolean("ok") && summary.isNotBlank()) {
+                                    JarvisVoice.speak(summary.take(200), wait = false)
+                                }
+                            }
+                        }
+                        MiniActionButton("Briefing", HudGreen, Icons.AutoMirrored.Filled.VolumeUp) {
+                            scope.launch {
+                                val res = MyraaSuperTools.runSmartRoutineJson("morning_briefing")
+                                val gitCount = res.optJSONObject("gitSummary")?.optInt("unstagedCount", 0) ?: 0
+                                val bRun = res.optJSONObject("buildSummary")
+                                val buildStr = if (bRun != null) "${bRun.optString("status")} ${bRun.optString("conclusion")}" else "no run"
+                                val spoken = "${MyraaAgentMonitor.toSpokenSummary()} Git: $gitCount changed. Build: $buildStr. Notes: ${res.optInt("notesCount", 0)}."
+                                AppToastHelper.showToast(spoken.take(120), ChatToastType.INFO)
+                                JarvisVoice.speak(spoken, wait = false)
+                            }
+                        }
+                        MiniActionButton("Health", HudAmber, Icons.Default.Refresh) {
+                            scope.launch {
+                                val res = MyraaSuperTools.deviceDiagnosticsJson("status")
+                                val msg = if (res.optBoolean("ok")) {
+                                    "${res.optString("deviceAccess")} · Free ${res.optLong("homeFreeMb")}MB"
+                                } else {
+                                    res.optString("error", "Diagnostics failed")
+                                }
+                                AppToastHelper.showToast(msg, ChatToastType.INFO)
+                            }
+                        }
                     }
 
                     // Timer / Waiting Update
@@ -1023,6 +1057,40 @@ fun MyraaAssistantScreen(
                                             AppToastHelper.showToast(res.optString("error", "Cannot play video"), ChatToastType.ERROR)
                                         }
                                     }
+                                }
+                            }
+                            MiniActionButton("Decompose", HudCyan, Icons.Default.Refresh) {
+                                if (selectedVideoSource.isBlank()) {
+                                    AppToastHelper.showToast("Tap 'Find Clip' first to select a video.", ChatToastType.INFO)
+                                } else {
+                                    scope.launch {
+                                        val res = MyraaVideoTools.reverseEngineerVideoJson(
+                                            videoPath = selectedVideoSource,
+                                            format = videoFormatPref.id
+                                        )
+                                        AppToastHelper.showToast(
+                                            if (res.optBoolean("ok")) "Decomposed ${res.optInt("detectedShots")} shots -> Plan ready!"
+                                            else res.optString("error", "Decompose failed"),
+                                            if (res.optBoolean("ok")) ChatToastType.SUCCESS else ChatToastType.ERROR
+                                        )
+                                    }
+                                }
+                            }
+                            MiniActionButton("Script", HudGreen, Icons.Default.Check) {
+                                scope.launch {
+                                    val topic = quickGoal.trim().ifBlank { snap.activeProjectName.ifBlank { "CineCode Video" } }
+                                    val sec = if (videoFormatPref.id == "16:9") 180 else 45
+                                    val res = MyraaVideoTools.prepareVoiceoverScriptJson(
+                                        topic = topic,
+                                        durationSec = sec,
+                                        format = videoFormatPref.id,
+                                        saveToNotes = true
+                                    )
+                                    AppToastHelper.showToast(
+                                        if (res.optBoolean("ok")) "Hindi Script (${res.optInt("targetWordCount")} words) saved to Notes!"
+                                        else res.optString("error", "Script failed"),
+                                        if (res.optBoolean("ok")) ChatToastType.SUCCESS else ChatToastType.ERROR
+                                    )
                                 }
                             }
                         }

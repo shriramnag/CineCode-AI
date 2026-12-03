@@ -131,8 +131,33 @@ class MyraaNativeBridge(
             "cinecodeInspectVideo",
             "cinecodeBuildVideoEditPlan",
             "cinecodeRenderVideo",
-            "cinecodePreviewVideo"
+            "cinecodePreviewVideo",
+            "cinecodeSeeScreen",
+            "cinecodeWebSearch",
+            "cinecodeReadWebpage",
+            "cinecodeManageNotes",
+            "cinecodeManageCheckpoints",
+            "cinecodeManageRunPanel",
+            "cinecodeReverseEngineerVideo",
+            "cinecodePrepareVoiceScript",
+            "cinecodeRunRoutine",
+            "cinecodeDeviceDiagnostics",
+            "cinecodeMediaControl",
+            "cinecodePcSshControl"
         )
+
+        @Volatile
+        private var activeBridgeRef: WeakReference<MyraaNativeBridge>? = null
+
+        fun sendLiveImageFrame(mimeType: String, base64Data: String): Boolean {
+            val bridge = activeBridgeRef?.get() ?: return false
+            val ws = bridge.geminiSocket ?: return false
+            if (!bridge.geminiReady || base64Data.isBlank()) return false
+            return runCatching {
+                val chunk = JSONObject().put("mimeType", mimeType).put("data", base64Data)
+                ws.send(JSONObject().put("realtimeInput", JSONObject().put("video", chunk)).toString())
+            }.getOrDefault(false)
+        }
 
         private const val CREATOR_LOCK_INSTRUCTION =
             "=== PERMANENT CREATOR & DEVELOPER IDENTITY (IMMUTABLE) ===\n" +
@@ -429,6 +454,139 @@ class MyraaNativeBridge(
                     "title" to prop("STRING", "Optional player title")
                 )
             )
+            decls.put(
+                toolSchema(
+                    "cinecodeSeeScreen",
+                    "Capture an actual visual screenshot of the phone screen, stream the JPEG frame to Gemini Live so MYRAA visually sees layout/colors/errors, and analyze visible UI.",
+                    emptyList(),
+                    "question" to prop("STRING", "Specific visual question about the current screen (optional)"),
+                    "maxWidth" to prop("INTEGER", "Max width px (default 960)"),
+                    "quality" to prop("INTEGER", "JPEG quality 30-90 (default 72)")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeWebSearch",
+                    "Search the live web (free, no extra key needed) for documentation, facts, errors, or latest news.",
+                    listOf("query"),
+                    "query" to prop("STRING", "Search query"),
+                    "maxResults" to prop("INTEGER", "Max results 1-8 (default 5)")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeReadWebpage",
+                    "Fetch and extract readable clean text from a webpage URL.",
+                    listOf("url"),
+                    "url" to prop("STRING", "Full http:// or https:// URL"),
+                    "maxLength" to prop("INTEGER", "Max characters to read (default 3500)")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeManageNotes",
+                    "List, create, append/update, or delete Notes & To-Do items inside CineCode-AI's Notes tab. Deleting requires confirmed=true.",
+                    emptyList(),
+                    "action" to prop("STRING", "list (default), create, append, update, or delete"),
+                    "kind" to prop("STRING", "note (default) or todo"),
+                    "title" to prop("STRING", "Note title"),
+                    "text" to prop("STRING", "Note text or text to append"),
+                    "items" to prop("STRING", "Comma-separated todo items when kind=todo"),
+                    "noteId" to prop("STRING", "Note id when updating or deleting"),
+                    "pinned" to prop("BOOLEAN", "Pin note to top"),
+                    "confirmed" to prop("BOOLEAN", "Must remain false unless user explicitly approved deleting")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeManageCheckpoints",
+                    "Inspect project checkpoint history, diff a file against a checkpoint, or restore a checkpoint (restoring requires confirmed=true).",
+                    emptyList(),
+                    "action" to prop("STRING", "list (default), diff, or restore"),
+                    "checkpointId" to prop("STRING", "Checkpoint id"),
+                    "filePath" to prop("STRING", "File path when action is diff"),
+                    "limit" to prop("INTEGER", "Max checkpoints to return (default 10)"),
+                    "confirmed" to prop("BOOLEAN", "Must remain false unless user confirmed restoring files")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeManageRunPanel",
+                    "List active runs, inspect run configs, read Run Panel logs, start a Run configuration, or stop a running command.",
+                    emptyList(),
+                    "action" to prop("STRING", "list (default), configs, output, start, or stop"),
+                    "runId" to prop("STRING", "Run id for output or stop"),
+                    "configName" to prop("STRING", "Run configuration name from .antigem/run.json"),
+                    "command" to prop("STRING", "Shell command when starting without configName"),
+                    "maxLines" to prop("INTEGER", "Log tail lines (default 60)"),
+                    "confirmed" to prop("BOOLEAN", "Required if starting arbitrary shell command or stopping a run")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeReverseEngineerVideo",
+                    "Reverse-engineer a reference video with rea-video decompose / scene-cut analysis and automatically generate an editable remake_edit_plan.json for 9:16 Shorts or 16:9 Long Video.",
+                    listOf("videoPath"),
+                    "videoPath" to prop("STRING", "Reference video file path"),
+                    "outDir" to prop("STRING", "Optional output directory"),
+                    "format" to prop("STRING", "Target remake aspect ratio: 9:16 (Shorts) or 16:9 (Long Video)")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodePrepareVoiceScript",
+                    "Generate a timed Hindi scene-by-scene narration blueprint paced for Shriram's cloned voice (shriram_cloned_voice_sample.mp3 / KikiVoice.ai) for 9:16 Shorts or 16:9 Long Video with clean visual frames, and save to Notes.",
+                    listOf("topic"),
+                    "topic" to prop("STRING", "Video topic or idea"),
+                    "durationSec" to prop("INTEGER", "Target length in seconds (default 45 for Shorts, e.g. 300 for 16:9)"),
+                    "format" to prop("STRING", "9:16 (Shorts) or 16:9 (Long Video)"),
+                    "saveToNotes" to prop("BOOLEAN", "Save script draft to CineCode Notes (default true)")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeRunRoutine",
+                    "Run a multi-step smart voice macro: morning_briefing (agents + git + CI + notes), build_health (CI + device storage/ADB), or project_snapshot (checkpoints + runs + git).",
+                    emptyList(),
+                    "routine" to prop("STRING", "morning_briefing, build_health, or project_snapshot")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeDeviceDiagnostics",
+                    "Inspect battery/RAM/storage/network and ADB/Shizuku/Root status, read logcat, or enable Accessibility / run device shell checks (mutating actions require confirmed=true).",
+                    emptyList(),
+                    "action" to prop("STRING", "status (default), logcat, enable_accessibility, or adb_shell"),
+                    "packageFilter" to prop("STRING", "Optional logcat tag/package filter"),
+                    "command" to prop("STRING", "Device shell command when action is adb_shell"),
+                    "lines" to prop("INTEGER", "Logcat lines (default 50)"),
+                    "confirmed" to prop("BOOLEAN", "Must remain false unless user confirmed mutating device action")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeMediaControl",
+                    "Check or control active YouTube media playback session inside CineCode-AI (status, play, pause, seek).",
+                    emptyList(),
+                    "action" to prop("STRING", "status (default), play, pause, or seek"),
+                    "positionSec" to prop("INTEGER", "Target position in seconds when action is seek")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodePcSshControl",
+                    "Check paired PC Connect hosts and SSH terminal tabs, switch active PC, or execute a remote SSH check (mutating actions require confirmed=true).",
+                    emptyList(),
+                    "action" to prop("STRING", "status (default), switch_pc, or run_ssh"),
+                    "pcId" to prop("STRING", "Paired PC id for switch_pc (leave blank to switch back to phone)"),
+                    "command" to prop("STRING", "SSH command when action is run_ssh"),
+                    "host" to prop("STRING", "SSH host"),
+                    "port" to prop("INTEGER", "SSH port (default 22)"),
+                    "user" to prop("STRING", "SSH username"),
+                    "password" to prop("STRING", "SSH password (optional if key auth)"),
+                    "confirmed" to prop("BOOLEAN", "Required before switching PC or running mutating SSH commands")
+                )
+            )
             return decls
         }
 
@@ -577,6 +735,79 @@ class MyraaNativeBridge(
                 "cinecodePreviewVideo" -> MyraaVideoTools.previewVideoJson(
                     path = fnArgs.optString("path", "").takeIf { it.isNotBlank() },
                     title = fnArgs.optString("title", "").takeIf { it.isNotBlank() }
+                )
+                "cinecodeSeeScreen" -> MyraaSuperTools.seeScreenJson(
+                    question = fnArgs.optString("question", "").takeIf { it.isNotBlank() },
+                    maxWidth = fnArgs.optInt("maxWidth", 960),
+                    quality = fnArgs.optInt("quality", 72)
+                )
+                "cinecodeWebSearch" -> MyraaSuperTools.webSearchJson(
+                    query = fnArgs.optString("query", ""),
+                    maxResults = fnArgs.optInt("maxResults", 5)
+                )
+                "cinecodeReadWebpage" -> MyraaSuperTools.readWebpageJson(
+                    url = fnArgs.optString("url", ""),
+                    maxLength = fnArgs.optInt("maxLength", 3500)
+                )
+                "cinecodeManageNotes" -> MyraaSuperTools.manageNotesJson(
+                    action = fnArgs.optString("action", "list"),
+                    kind = fnArgs.optString("kind", "note"),
+                    title = fnArgs.optString("title", ""),
+                    text = fnArgs.optString("text", ""),
+                    itemsCsv = fnArgs.optString("items", "").takeIf { it.isNotBlank() },
+                    noteId = fnArgs.optString("noteId", "").takeIf { it.isNotBlank() },
+                    pinned = fnArgs.optBoolean("pinned", false),
+                    confirmed = fnArgs.optBoolean("confirmed", false)
+                )
+                "cinecodeManageCheckpoints" -> MyraaSuperTools.manageCheckpointsJson(
+                    action = fnArgs.optString("action", "list"),
+                    checkpointId = fnArgs.optString("checkpointId", "").takeIf { it.isNotBlank() },
+                    filePath = fnArgs.optString("filePath", "").takeIf { it.isNotBlank() },
+                    limit = fnArgs.optInt("limit", 10),
+                    confirmed = fnArgs.optBoolean("confirmed", false)
+                )
+                "cinecodeManageRunPanel" -> MyraaSuperTools.manageRunPanelJson(
+                    action = fnArgs.optString("action", "list"),
+                    runId = fnArgs.optString("runId", "").takeIf { it.isNotBlank() },
+                    configName = fnArgs.optString("configName", "").takeIf { it.isNotBlank() },
+                    command = fnArgs.optString("command", "").takeIf { it.isNotBlank() },
+                    maxLines = fnArgs.optInt("maxLines", 60),
+                    confirmed = fnArgs.optBoolean("confirmed", false)
+                )
+                "cinecodeReverseEngineerVideo" -> MyraaVideoTools.reverseEngineerVideoJson(
+                    videoPath = fnArgs.optString("videoPath", "").takeIf { it.isNotBlank() },
+                    outDir = fnArgs.optString("outDir", "").takeIf { it.isNotBlank() },
+                    format = fnArgs.optString("format", "").takeIf { it.isNotBlank() }
+                )
+                "cinecodePrepareVoiceScript" -> MyraaVideoTools.prepareVoiceoverScriptJson(
+                    topic = fnArgs.optString("topic", ""),
+                    durationSec = fnArgs.optInt("durationSec", 45),
+                    format = fnArgs.optString("format", "").takeIf { it.isNotBlank() },
+                    saveToNotes = fnArgs.optBoolean("saveToNotes", true)
+                )
+                "cinecodeRunRoutine" -> MyraaSuperTools.runSmartRoutineJson(
+                    routine = fnArgs.optString("routine", "morning_briefing")
+                )
+                "cinecodeDeviceDiagnostics" -> MyraaSuperTools.deviceDiagnosticsJson(
+                    action = fnArgs.optString("action", "status"),
+                    command = fnArgs.optString("command", "").takeIf { it.isNotBlank() },
+                    packageFilter = fnArgs.optString("packageFilter", "").takeIf { it.isNotBlank() },
+                    lines = fnArgs.optInt("lines", 50),
+                    confirmed = fnArgs.optBoolean("confirmed", false)
+                )
+                "cinecodeMediaControl" -> MyraaSuperTools.mediaControlJson(
+                    action = fnArgs.optString("action", "status"),
+                    positionSec = if (fnArgs.has("positionSec")) fnArgs.optLong("positionSec") else null
+                )
+                "cinecodePcSshControl" -> MyraaSuperTools.pcAndSshControlJson(
+                    action = fnArgs.optString("action", "status"),
+                    pcId = fnArgs.optString("pcId", "").takeIf { it.isNotBlank() },
+                    command = fnArgs.optString("command", "").takeIf { it.isNotBlank() },
+                    host = fnArgs.optString("host", "").takeIf { it.isNotBlank() },
+                    port = fnArgs.optInt("port", 22),
+                    user = fnArgs.optString("user", "").takeIf { it.isNotBlank() },
+                    password = fnArgs.optString("password", "").takeIf { it.isNotBlank() },
+                    confirmed = fnArgs.optBoolean("confirmed", false)
                 )
                 else -> JSONObject().put("ok", false).put("error", "Unknown tool $fnName")
             }
@@ -796,6 +1027,7 @@ class MyraaNativeBridge(
         val enrichedPrompt = CREATOR_LOCK_INSTRUCTION + "\n\n" + CHAT_ROUTING_INSTRUCTION + "\n\n" + basePrompt + "\n" + MyraaAgentMonitor.buildGeminiContextText() + "\n" + CHAT_ROUTING_INSTRUCTION + "\n" + CREATOR_LOCK_INSTRUCTION
 
         stopGeminiInternal()
+        activeBridgeRef = WeakReference(this)
         emitStatus("connecting_gemini")
         try {
             val generation = JSONObject()
@@ -1567,6 +1799,7 @@ class MyraaNativeBridge(
         cancelSetupTimeout()
         geminiReady = false
         MyraaAgentMonitor.isGeminiLiveConnected = false
+        if (activeBridgeRef?.get() === this) activeBridgeRef = null
         geminiSocket?.let {
             runCatching { it.close(1000, "MYRAA session closed") }
             geminiSocket = null

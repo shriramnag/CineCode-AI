@@ -6,6 +6,8 @@ import ai.antigem.data.jarvis.JarvisController
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.data.local.chroot.ChrootSetup
+import ai.antigem.data.notes.NoteKind
+import ai.antigem.data.notes.NotesRepository
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.ui.components.FullscreenVideo
 import kotlinx.coroutines.Dispatchers
@@ -780,5 +782,228 @@ object MyraaVideoTools {
             put("playing", f.absolutePath)
             put("title", title ?: f.name)
         }
+    }
+
+    /**
+     * Pure deterministic script blueprint builder tailored for Shriram's cloned voice
+     * (natural Hindi cadence ~2.3 words/sec) across 9:16 Shorts and 16:9 Long Videos.
+     */
+    fun buildNarrationBlueprint(
+        topic: String,
+        durationSec: Int = 45,
+        format: VideoAspectFormat = VideoAspectFormat.SHORTS_9_16
+    ): JSONObject {
+        val safeSec = durationSec.coerceIn(15, 1800)
+        val totalWords = (safeSec * 2.3).toInt().coerceAtLeast(30)
+        val sections = if (format == VideoAspectFormat.LONG_16_9) {
+            listOf(
+                Triple("Hook & मुख्य विषय", 0.08, "दर्शक का ध्यान खींचने वाली सीधी शुरुआत।"),
+                Triple("परिचय व समस्या", 0.14, "विषय क्यों ज़रूरी है और मुख्य सवाल क्या है।"),
+                Triple("अध्याय १: मुख्य विश्लेषण", 0.28, "उदाहरण के साथ गहराई से आसान हिंदी में समझाएँ।"),
+                Triple("अध्याय २: प्रमाण व टिप्स", 0.30, "व्यावहारिक चरण और असली निष्कर्ष साझा करें।"),
+                Triple("समापन व संदेश", 0.20, "मुख्य निष्कर्ष और अगली कार्रवाई के लिए आमंत्रण।")
+            )
+        } else {
+            listOf(
+                Triple("०–३ सेकंड Hook", 0.15, "तुरंत रुकने वाला प्रश्न या बड़ा तथ्य बोलें।"),
+                Triple("मुख्य कहानी / रहस्य", 0.45, "साफ़, बिना रुके प्राकृतिक प्रवाह में समझाएँ।"),
+                Triple("अंतिम मोड़ व निष्कर्ष", 0.40, "असरदार अंत ताकि दर्शक पूरा वीडियो देखें।")
+            )
+        }
+
+        val slots = JSONArray()
+        var cursorSec = 0.0
+        sections.forEachIndexed { idx, (label, weight, hint) ->
+            val segSec = if (idx == sections.lastIndex) (safeSec - cursorSec).coerceAtLeast(1.0)
+            else ((safeSec * weight) * 10.0).toInt() / 10.0
+            val endSec = (cursorSec + segSec).coerceAtMost(safeSec.toDouble())
+            slots.put(JSONObject().apply {
+                put("sceneNumber", idx + 1)
+                put("section", label)
+                put("startSec", cursorSec)
+                put("endSec", endSec)
+                put("targetWords", (totalWords * weight).toInt().coerceAtLeast(8))
+                put("guidance", hint)
+            })
+            cursorSec = endSec
+        }
+
+        return JSONObject().apply {
+            put("topic", topic.trim())
+            put("format", format.id)
+            put("width", format.width)
+            put("height", format.height)
+            put("durationSec", safeSec)
+            put("targetWordCount", totalWords)
+            put("cleanFrames", true)
+            put("burnSubtitles", false)
+            put("voiceProfile", "Shriram original voice (KikiVoice.ai)")
+            put("voiceSamplePath", DEFAULT_CLONED_VOICE_SAMPLE)
+            put("scenes", slots)
+        }
+    }
+
+    /**
+     * Reverse-engineers a reference video via `rea-video decompose` / `summary` (or FFmpeg scene detection)
+     * and turns its shot structure directly into an editable `edit_plan.json` for remake.
+     */
+    suspend fun reverseEngineerVideoJson(
+        videoPath: String?,
+        outDir: String? = null,
+        format: String? = null
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val resolved = resolveVideoPath(videoPath)
+            ?: return@withContext JSONObject().put("ok", false).put("error", "Provide a video file path to reverse-engineer.")
+        if (!File(resolved).exists()) {
+            return@withContext JSONObject().put("ok", false).put("error", "Video not found: $resolved")
+        }
+
+        val workDir = outDir?.trim()?.takeIf { it.isNotBlank() }?.let(::resolveVideoPath)?.let(::File)
+            ?: File(defaultEditWorkDir(), "ref_${File(resolved).nameWithoutExtension}")
+        workDir.mkdirs()
+
+        val fmtSpec = VideoAspectFormat.parse(format ?: MyraaAgentMonitor.videoFormatPref.value.id)
+        val cmd = "if command -v rea-video >/dev/null 2>&1; then " +
+            "rea-video decompose ${shellQuote(resolved)} -o ${shellQuote(workDir.absolutePath)} --lang en && " +
+            "(rea-video summary ${shellQuote(File(workDir, "breakdown.json").absolutePath)} || true); " +
+            "else echo '__NO_REA_VIDEO__'; fi"
+        val (code, out) = executeVideoShell(cmd, workDir.absolutePath, timeoutSeconds = 240L)
+        val breakdownFile = File(workDir, "breakdown.json")
+        val planOut = File(workDir, "remake_edit_plan.json")
+
+        val sceneTimes = ArrayList<Pair<Double, Double>>()
+        var summaryText = ""
+
+        if (code == 0 && !out.contains("__NO_REA_VIDEO__") && breakdownFile.exists()) {
+            summaryText = out.take(1800)
+            runCatching {
+                val bd = JSONObject(breakdownFile.readText())
+                val shots = bd.optJSONArray("shots")
+                if (shots != null) {
+                    for (i in 0 until shots.length()) {
+                        val s = shots.optJSONObject(i) ?: continue
+                        val st = s.optDouble("start_s", s.optDouble("start", 0.0))
+                        val en = s.optDouble("end_s", s.optDouble("end", st + 3.0))
+                        if (en > st + 0.2) sceneTimes.add(st to en)
+                    }
+                }
+            }
+        } else {
+            // Standalone FFmpeg scene-cut detection fallback
+            val meta = inspectVideoJson(resolved)
+            val totalDur = meta.optDouble("duration_s", 10.0).coerceAtLeast(0.5)
+            val sceneCmd = "ffmpeg -hide_banner -i ${shellQuote(resolved)} -filter:v \"select='gt(scene,0.3)',showinfo\" -f null - 2>&1 | grep pts_time | head -n 40"
+            val (_, scOut) = executeVideoShell(sceneCmd, workDir.absolutePath, timeoutSeconds = 90L)
+            val ptsRegex = Regex("""pts_time:([0-9]+(?:\.[0-9]+)?)""")
+            val cuts = ptsRegex.findAll(scOut)
+                .mapNotNull { it.groupValues[1].toDoubleOrNull() }
+                .filter { it > 0.3 && it < totalDur - 0.3 }
+                .distinct()
+                .sorted()
+                .toList()
+            var prev = 0.0
+            for (c in cuts) {
+                if (c - prev >= 0.4) sceneTimes.add(prev to c)
+                prev = c
+            }
+            if (totalDur - prev >= 0.4 || sceneTimes.isEmpty()) {
+                sceneTimes.add(prev to totalDur)
+            }
+        }
+
+        val scenesArr = JSONArray()
+        val srcMeta = inspectVideoJson(resolved)
+        val crossOrient = srcMeta.optInt("height", 0) > srcMeta.optInt("width", 0) != (fmtSpec.height > fmtSpec.width)
+        sceneTimes.forEachIndexed { idx, (st, en) ->
+            scenesArr.put(JSONObject().apply {
+                put("id", String.format(Locale.US, "scene_%03d", idx + 1))
+                put("source", resolved)
+                put("trim_start", st)
+                put("trim_end", en)
+                put("source_duration_s", (en - st).coerceAtLeast(0.2))
+                put("crop_mode", if (crossOrient) "blur_pad" else "crop")
+                put("speed", 1.0)
+                put("zoom", 1.0)
+                put("mute_original", false)
+                put("voiceover", "")
+            })
+        }
+
+        val remakePlan = JSONObject().apply {
+            put("schema_version", 1)
+            put("title", "Remake · ${File(resolved).nameWithoutExtension}")
+            put("format", fmtSpec.id)
+            put("width", fmtSpec.width)
+            put("height", fmtSpec.height)
+            put("fps", 30)
+            put("clean_frames", true)
+            put("burn_subtitles", false)
+            put("voiceover_profile", "Shriram original voice (KikiVoice.ai)")
+            put("voiceover_sample_path", DEFAULT_CLONED_VOICE_SAMPLE)
+            put("audio_ducking", true)
+            put("loudness_lufs", -14)
+            put("output_dir", workDir.absolutePath)
+            put("scenes", scenesArr)
+        }
+        planOut.writeText(remakePlan.toString(2))
+        _renderState.value = _renderState.value.copy(
+            format = fmtSpec.id,
+            planPath = planOut.absolutePath,
+            stage = "remake_plan_ready",
+            message = "Decomposed ${scenesArr.length()} shots -> ${fmtSpec.label} remake plan"
+        )
+
+        JSONObject().apply {
+            put("ok", true)
+            put("sourceVideo", resolved)
+            put("format", fmtSpec.id)
+            put("detectedShots", scenesArr.length())
+            put("remakePlanPath", planOut.absolutePath)
+            put("workDir", workDir.absolutePath)
+            put("cleanFrames", true)
+            if (summaryText.isNotBlank()) put("breakdownSummary", summaryText)
+        }
+    }
+
+    suspend fun prepareVoiceoverScriptJson(
+        topic: String,
+        durationSec: Int = 45,
+        format: String? = null,
+        saveToNotes: Boolean = true
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val cleanTopic = topic.trim()
+        if (cleanTopic.isEmpty()) {
+            return@withContext JSONObject().put("ok", false).put("error", "Provide a video topic to prepare script.")
+        }
+        val fmtSpec = VideoAspectFormat.parse(format ?: MyraaAgentMonitor.videoFormatPref.value.id)
+        val blueprint = buildNarrationBlueprint(cleanTopic, durationSec, fmtSpec)
+
+        var noteId = ""
+        if (saveToNotes) {
+            appContext()?.let { ctx ->
+                NotesRepository.init(ctx)
+                val body = buildString {
+                    appendLine("विषय: $cleanTopic (${fmtSpec.label}, ${blueprint.optInt("durationSec")}s)")
+                    appendLine("आवाज़: ${blueprint.optString("voiceProfile")}")
+                    appendLine("नियम: क्लीन विज़ुअल फ्रेम (बिना ऑन-स्क्रीन सबटाइटल)")
+                    appendLine()
+                    val sc = blueprint.optJSONArray("scenes") ?: JSONArray()
+                    for (i in 0 until sc.length()) {
+                        val s = sc.getJSONObject(i)
+                        appendLine("सीन ${s.optInt("sceneNumber")} (${s.optDouble("startSec")}s-${s.optDouble("endSec")}s | ~${s.optInt("targetWords")} शब्द) [${s.optString("section")}]: ${s.optString("guidance")}")
+                    }
+                }.trim()
+                val created = NotesRepository.create(
+                    kind = NoteKind.NOTE,
+                    title = "Video Script: ${cleanTopic.take(40)}",
+                    text = body
+                )
+                noteId = created.id
+            }
+        }
+
+        blueprint.put("ok", true)
+        if (noteId.isNotBlank()) blueprint.put("savedNoteId", noteId)
+        blueprint
     }
 }
