@@ -1517,7 +1517,7 @@ object MyraaAgentMonitor {
     fun matchChoiceOptions(answer: String, q: ChoiceQuestion): Pair<List<ChoiceOption>, String?> {
         val clean = answer.trim()
         val lower = clean.lowercase()
-        val words = Regex("""[\p{L}0-9']+""").findAll(lower).map { it.value }.toList()
+        val words = Regex("""[\p{L}\p{M}0-9']+""").findAll(lower).map { it.value }.toList()
         val opts = q.options
         val picked = LinkedHashSet<ChoiceOption>()
 
@@ -1533,7 +1533,7 @@ object MyraaAgentMonitor {
                 picked += opt
                 continue
             }
-            val sigWords = Regex("""[\p{L}0-9']+""").findAll(optLabel).map { it.value }.filter { it.length > 2 }.toList()
+            val sigWords = Regex("""[\p{L}\p{M}0-9']+""").findAll(optLabel).map { it.value }.filter { it.length > 2 }.toList()
             if (sigWords.isNotEmpty() && sigWords.count { it in words } * 2 >= sigWords.size) {
                 picked += opt
             }

@@ -24,6 +24,7 @@ class MyraaEnhancementsTest {
         assertEquals(MyraaDevTools.ShellRisk.MUTATING, MyraaDevTools.classifyShellCommand("git push origin main"))
         assertEquals(MyraaDevTools.ShellRisk.MUTATING, MyraaDevTools.classifyShellCommand("ls > files.txt"))
         assertEquals(MyraaDevTools.ShellRisk.MUTATING, MyraaDevTools.classifyShellCommand("ls; pwd"))
+        assertEquals(MyraaDevTools.ShellRisk.MUTATING, MyraaDevTools.classifyShellCommand("git branch -D feature"))
         assertEquals(MyraaDevTools.ShellRisk.MUTATING, MyraaDevTools.classifyShellCommand("rea-video --install"))
     }
 

@@ -82,14 +82,11 @@ object MyraaDevTools {
         "npm" to setOf("--version", "-v", "list", "ls")
     )
 
-    private val DANGEROUS_TOKENS = listOf(
-        ">", ">>", "<", "$(", "`", "\n", "\r",
-        "rm ", "mv ", "cp ", "dd ", "mkfs", "chmod ", "chown ",
-        "pkg install", "pkg upgrade", "pkg uninstall", "apt ", "apt-get ",
-        "pip install", "npm install", "pnpm add", "pnpm install",
-        "curl ", "wget ", "su ", "sudo ", "kill ", "pkill ",
-        "--force", "-rf", "reset --hard", "checkout --", "clean -fd",
-        "-delete", "-exec", "-ok"
+    private val UNSAFE_SHELL_OPERATORS = listOf(">", ">>", "<", "$(", "`", "\n", "\r", ";")
+
+    private val UNSAFE_FLAGS = setOf(
+        "-delete", "-exec", "-execdir", "-ok", "-fls", "-fprint", "-fprintf",
+        "--force", "-rf", "-fr", "--hard", "-i", "--in-place"
     )
 
     private fun appContext(): Context? =
@@ -124,9 +121,7 @@ object MyraaDevTools {
     fun classifyShellCommand(command: String): ShellRisk {
         val clean = command.trim()
         if (clean.isEmpty()) return ShellRisk.MUTATING
-        val lower = clean.lowercase(Locale.ROOT)
-        if (DANGEROUS_TOKENS.any { lower.contains(it) }) return ShellRisk.MUTATING
-        if (clean.contains(";")) return ShellRisk.MUTATING
+        if (UNSAFE_SHELL_OPERATORS.any { clean.contains(it) }) return ShellRisk.MUTATING
 
         val segments = clean.split(Regex("""\s*(?:\|\||&&|\|)\s*"""))
             .map { it.trim() }
@@ -135,16 +130,23 @@ object MyraaDevTools {
 
         for (seg in segments) {
             val tokens = seg.split(Regex("""\s+""")).filter { it.isNotEmpty() }
-            val cmd = tokens.firstOrNull()?.substringAfterLast('/')?.lowercase(Locale.ROOT) ?: return ShellRisk.MUTATING
-            val sub = tokens.getOrNull(1)?.lowercase(Locale.ROOT).orEmpty()
+            val lowerTokens = tokens.map { it.lowercase(Locale.ROOT) }
+            if (lowerTokens.any { it in UNSAFE_FLAGS }) return ShellRisk.MUTATING
+            val cmd = lowerTokens.firstOrNull()?.substringAfterLast('/') ?: return ShellRisk.MUTATING
+            val sub = lowerTokens.getOrNull(1).orEmpty()
 
             val subAllow = MUTATING_FLAGS_OR_SUBCOMMANDS[cmd]
             if (subAllow != null) {
                 when (cmd) {
-                    "git" -> if (sub !in subAllow) return ShellRisk.MUTATING
+                    "git" -> {
+                        if (sub !in subAllow) return ShellRisk.MUTATING
+                        if (lowerTokens.any { it == "-d" || it == "--delete" || it.startsWith("--output") }) {
+                            return ShellRisk.MUTATING
+                        }
+                    }
                     "gh" -> {
                         if (sub !in subAllow) return ShellRisk.MUTATING
-                        val third = tokens.getOrNull(2)?.lowercase(Locale.ROOT).orEmpty()
+                        val third = lowerTokens.getOrNull(2).orEmpty()
                         if (sub in setOf("pr", "issue", "repo") && third in setOf("create", "merge", "close", "delete", "edit", "comment")) {
                             return ShellRisk.MUTATING
                         }
@@ -157,7 +159,7 @@ object MyraaDevTools {
                         if (sub == "auth" && third != "status") return ShellRisk.MUTATING
                     }
                     "find" -> {
-                        // Allow plain find for listing; destructive flags already filtered in DANGEROUS_TOKENS
+                        // Allow plain find for listing; destructive flags already filtered in UNSAFE_FLAGS
                     }
                     else -> if (sub !in subAllow) return ShellRisk.MUTATING
                 }
@@ -165,7 +167,7 @@ object MyraaDevTools {
             }
 
             if (cmd !in READ_ONLY_HEADS) return ShellRisk.MUTATING
-            if ((cmd == "rea-mcp" || cmd == "rea-video") && tokens.any { it.contains("install") || it.contains("setup") || it.contains("remove") }) {
+            if ((cmd == "rea-mcp" || cmd == "rea-video") && lowerTokens.any { it.contains("install") || it.contains("setup") || it.contains("remove") }) {
                 return ShellRisk.MUTATING
             }
         }

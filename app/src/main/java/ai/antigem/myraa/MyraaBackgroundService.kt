@@ -445,7 +445,7 @@ class MyraaBackgroundService : Service() {
             val ordered = expanded.sortedByDescending { it.length }
             for (cand in ordered) {
                 val pattern = cand.split(Regex("\\s+")).joinToString("[\\s,.!?]+") { Regex.escape(it) }
-                val regex = Regex("(?<![\\p{L}0-9])(?:$pattern)(?![\\p{L}0-9])", RegexOption.IGNORE_CASE)
+                val regex = Regex("(?<![\\p{L}\\p{M}0-9])(?:$pattern)(?![\\p{L}\\p{M}0-9])", RegexOption.IGNORE_CASE)
                 val match = regex.find(cleanHeard)
                 if (match != null) {
                     val tail = cleanHeard.substring(match.range.last + 1).trim(' ', ',', '.', '!', '?', ':', '।')
