@@ -24,6 +24,7 @@ object AppIntentKey {
     const val JARVIS_TALK = "jarvis-talk"
     const val VOICE_CALL = "voice-call"
     const val OPEN_OWN_URI = "open-own-uri"
+    const val MYRAA_OPEN = "myraa-open"
     fun miniAppNotification(appId: String, tag: String, action: String) = "miniapp-notif:$appId:$tag:$action"
 
     private const val PREFS = "home_links"

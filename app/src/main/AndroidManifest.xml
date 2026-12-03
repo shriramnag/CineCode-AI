@@ -302,6 +302,12 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- MYRAA background voice & wake-word assistant service -->
+        <service
+            android:name="ai.antigem.myraa.MyraaBackgroundService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
         <!-- Antigravity voice call: keeps the microphone available while a call runs in the background -->
         <service
             android:name="ai.antigem.data.voice.AgyVoiceCallService"

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.provider.Settings
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.PermissionRequest
@@ -57,7 +58,9 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
@@ -116,11 +119,17 @@ fun MyraaAssistantScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snap by MyraaAgentMonitor.snapshot.collectAsState()
-    val autoAnnounce by MyraaAgentMonitor.autoAnnounceEnabled.collectAsState()
+    val speakFilter by MyraaAgentMonitor.speakFilterMode.collectAsState()
+    val languageMode by MyraaAgentMonitor.languageMode.collectAsState()
+    val backgroundEnabled by MyraaAgentMonitor.backgroundModeEnabled.collectAsState()
+    val floatingEnabled by MyraaAgentMonitor.floatingBubbleEnabled.collectAsState()
+    val buildSummary by MyraaDevTools.latestBuildStatus.collectAsState()
 
     var boardExpanded by remember { mutableStateOf(false) }
     var selectedAgent by remember { mutableStateOf("AGY") }
     var quickGoal by remember { mutableStateOf("") }
+    var quickMemoryNote by remember { mutableStateOf("") }
+    var checkingBuild by remember { mutableStateOf(false) }
     var pendingPermCallback by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var pendingWebPermRequest by remember { mutableStateOf<PermissionRequest?>(null) }
 
@@ -258,23 +267,26 @@ fun MyraaAssistantScreen(
                 .align(Alignment.TopCenter)
         ) {
             val statusColor = when {
-                snap.errors.isNotEmpty() || snap.lastCompletion?.errorSummary != null -> HudRed
                 snap.attention.isNotEmpty() -> HudAmber
-                snap.running.isNotEmpty() || snap.editingNow.isNotEmpty() -> HudGreen
+                snap.editingNow.isNotEmpty() -> HudGreen
+                snap.waitingTimerLabel != null || snap.isBackgroundWaiting -> HudCyan
+                snap.running.isNotEmpty() -> HudGreen
+                snap.errors.isNotEmpty() || snap.lastCompletion?.errorSummary != null -> HudRed
                 else -> HudCyan
             }
             val pctTag = snap.progressPercent?.let { " · $it%" }.orEmpty()
             val pillHeadline = when {
-                snap.errors.isNotEmpty() -> "Error: ${snap.errors.first().title}"
                 snap.attention.isNotEmpty() -> {
                     val a = snap.attention.first()
                     "${a.agent} needs ${a.kind}: ${a.title}"
                 }
                 snap.editingNow.isNotEmpty() -> "Editing ${snap.editingNow.joinToString(", ")}$pctTag"
+                snap.waitingTimerLabel != null -> "${snap.currentChatAgent}: ${snap.waitingTimerLabel}$pctTag"
                 snap.running.isNotEmpty() -> {
                     val r = snap.running.first()
-                    "${r.agent} working: ${r.title}$pctTag"
+                    "${r.agent} working: ${r.detail}$pctTag"
                 }
+                snap.errors.isNotEmpty() -> "Error: ${snap.errors.first().title}"
                 snap.lastCompletion != null -> {
                     val rep = snap.lastCompletion!!
                     "Done: ${rep.title} (${rep.mainFiles.size} main files)"
@@ -348,26 +360,80 @@ fun MyraaAssistantScreen(
 
                 Spacer(Modifier.width(5.dp))
 
-                // Auto-announce completions & errors toggle
+                // Speak filter cycle button: Important -> All -> Off
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (speakFilter != MyraaAgentMonitor.SpeakFilterMode.OFF) HudCyan.copy(alpha = 0.16f)
+                            else Color.White.copy(alpha = 0.06f)
+                        )
+                        .clickable {
+                            val next = MyraaAgentMonitor.cycleSpeakFilterMode(context)
+                            AppToastHelper.showToast("MYRAA Speak: ${next.label}", ChatToastType.INFO)
+                        }
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        if (speakFilter != MyraaAgentMonitor.SpeakFilterMode.OFF) Icons.AutoMirrored.Filled.VolumeUp
+                        else Icons.AutoMirrored.Filled.VolumeOff,
+                        contentDescription = "Auto-Speak Filter",
+                        tint = if (speakFilter != MyraaAgentMonitor.SpeakFilterMode.OFF) HudCyan else Color.White.copy(alpha = 0.45f),
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        text = speakFilter.label,
+                        color = if (speakFilter != MyraaAgentMonitor.SpeakFilterMode.OFF) HudCyan else Color.White.copy(alpha = 0.45f),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Spacer(Modifier.width(4.dp))
+
+                // Toggle Floating Bubble + Background Wake Voice
+                val bgOn = backgroundEnabled || floatingEnabled
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
-                        .background(if (autoAnnounce) HudCyan.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.06f))
+                        .background(if (bgOn) HudGreen.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+                        .border(
+                            1.dp,
+                            if (bgOn) HudGreen.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.14f),
+                            CircleShape
+                        )
                         .clickable {
-                            MyraaAgentMonitor.setAutoAnnounce(context, !autoAnnounce)
-                            AppToastHelper.showToast(
-                                if (!autoAnnounce) "MYRAA Auto-Report ON" else "MYRAA Auto-Report OFF",
-                                ChatToastType.INFO
-                            )
+                            if (bgOn) {
+                                MyraaAgentMonitor.setBackgroundConfig(context, backgroundEnabled = false, floatingEnabled = false)
+                                MyraaBackgroundService.stop(context)
+                                AppToastHelper.showToast("MYRAA Background & Bubble OFF", ChatToastType.INFO)
+                            } else {
+                                val startBg = {
+                                    MyraaAgentMonitor.setBackgroundConfig(context, backgroundEnabled = true, floatingEnabled = true)
+                                    MyraaBackgroundService.start(context)
+                                    AppToastHelper.showToast("MYRAA Background & Floating Bubble ON", ChatToastType.SUCCESS)
+                                }
+                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                    startBg()
+                                } else {
+                                    pendingPermCallback = { granted ->
+                                        if (granted) startBg()
+                                        else AppToastHelper.showToast("Mic permission required for background voice.", ChatToastType.ERROR)
+                                    }
+                                    permLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        if (autoAnnounce) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        contentDescription = "Auto-Announce toggle",
-                        tint = if (autoAnnounce) HudCyan else Color.White.copy(alpha = 0.45f),
-                        modifier = Modifier.size(16.dp)
+                        Icons.Default.Mic,
+                        contentDescription = "Toggle MYRAA Background & Floating Bubble",
+                        tint = if (bgOn) HudGreen else Color.White.copy(alpha = 0.5f),
+                        modifier = Modifier.size(15.dp)
                     )
                 }
 
@@ -423,6 +489,69 @@ fun MyraaAssistantScreen(
                                 .clickable { onOpenJarvisSettings() }
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
+                    }
+
+                    // Language Personality & Background Controls
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        MyraaAgentMonitor.LanguageMode.entries.forEach { lm ->
+                            val activeLang = languageMode == lm
+                            Text(
+                                text = lm.label,
+                                color = if (activeLang) Color(0xFF020205) else Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (activeLang) HudCyan else Color.White.copy(alpha = 0.08f))
+                                    .clickable {
+                                        MyraaAgentMonitor.setLanguageMode(context, lm)
+                                        AppToastHelper.showToast("MYRAA Language: ${lm.label}", ChatToastType.INFO)
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                        if (!Settings.canDrawOverlays(context)) {
+                            Text(
+                                text = "Allow Cross-App Overlay",
+                                color = HudAmber,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(HudAmber.copy(alpha = 0.14f))
+                                    .border(1.dp, HudAmber.copy(alpha = 0.45f), RoundedCornerShape(50))
+                                    .clickable {
+                                        runCatching {
+                                            val ov = Intent(
+                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                Uri.parse("package:${context.packageName}")
+                                            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                            context.startActivity(ov)
+                                        }
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    // Timer / Waiting Update
+                    if (snap.waitingTimerLabel != null || snap.latestAgentNote.isNotBlank()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(HudCyan.copy(alpha = 0.09f))
+                                .border(1.dp, HudCyan.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            snap.waitingTimerLabel?.let { lbl ->
+                                Text("WAIT / TIMER: $lbl", color = HudCyan, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                            if (snap.latestAgentNote.isNotBlank()) {
+                                Text(snap.latestAgentNote, color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
 
                     // Progress Bar
@@ -557,6 +686,24 @@ fun MyraaAssistantScreen(
                                                 AppToastHelper.showToast(res.optString("message", res.optString("error")), ChatToastType.INFO)
                                             }
                                         }
+                                    } else if (item.kind == "question" && item.toolCall?.questionnaire != null) {
+                                        val qOpts = item.toolCall.questionnaire.questions.firstOrNull()?.options?.take(3).orEmpty()
+                                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            qOpts.forEachIndexed { idx, opt ->
+                                                MiniActionButton("${idx + 1}. ${opt.label.take(18)}", HudAmber, Icons.Default.Check) {
+                                                    scope.launch {
+                                                        val res = MyraaAgentMonitor.answerPendingQuestion(item.chatId, opt.label)
+                                                        AppToastHelper.showToast(res.optString("message", res.optString("error")), ChatToastType.INFO)
+                                                    }
+                                                }
+                                            }
+                                            MiniActionButton("Skip", Color.White.copy(alpha = 0.7f), Icons.Default.Close) {
+                                                scope.launch {
+                                                    val res = MyraaAgentMonitor.answerPendingQuestion(item.chatId, "skip", skip = true)
+                                                    AppToastHelper.showToast(res.optString("message", res.optString("error")), ChatToastType.INFO)
+                                                }
+                                            }
+                                        }
                                     }
                                     if (item.chatId.isNotBlank()) {
                                         MiniActionButton("Open Chat", HudCyan, Icons.Default.OpenInNew) {
@@ -619,8 +766,143 @@ fun MyraaAssistantScreen(
                         }
                     }
 
+                    // GitHub Actions CI & Release Watch Card
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.04f))
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("GITHUB CI & APK BUILD", color = HudCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            MiniActionButton(
+                                label = if (checkingBuild) "Checking..." else "Check Build",
+                                color = HudCyan,
+                                icon = Icons.Default.Refresh
+                            ) {
+                                if (!checkingBuild) {
+                                    checkingBuild = true
+                                    scope.launch {
+                                        val res = MyraaDevTools.checkBuildStatusJson()
+                                        checkingBuild = false
+                                        val msg = if (res.optBoolean("ok")) {
+                                            val run = res.optJSONObject("latestRun")
+                                            "Build: ${run?.optString("status")} ${run?.optString("conclusion")}"
+                                        } else {
+                                            res.optString("error", "Build check failed")
+                                        }
+                                        AppToastHelper.showToast(msg, ChatToastType.INFO)
+                                    }
+                                }
+                            }
+                        }
+                        val b = buildSummary
+                        if (b == null) {
+                            Text("Tap 'Check Build' or ask MYRAA about GitHub Actions status.", color = Color.White.copy(alpha = 0.6f), fontSize = 10.5.sp)
+                        } else {
+                            val bColor = when (b.conclusion.lowercase()) {
+                                "success" -> HudGreen
+                                "failure", "cancelled" -> HudRed
+                                else -> HudAmber
+                            }
+                            Text(
+                                text = "${b.repo} [${b.branch}] · ${b.status}${if (b.conclusion.isNotBlank()) " (${b.conclusion})" else ""}",
+                                color = bColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (b.activeOrFailedStep.isNotBlank()) {
+                                Text("Step: ${b.activeOrFailedStep}", color = Color.White.copy(alpha = 0.8f), fontSize = 10.5.sp)
+                            }
+                            if (b.latestReleaseTag.isNotBlank()) {
+                                Text("Latest Release: ${b.latestReleaseTag}", color = HudCyan, fontSize = 10.5.sp)
+                            }
+                        }
+                    }
+
+                    // Project Memory Card (Shared with AGY & Coding Agents)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.04f))
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("PROJECT MEMORY SNAPSHOT", color = HudCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Icon(
+                                Icons.Default.Refresh,
+                                contentDescription = "Refresh Memory",
+                                tint = HudCyan,
+                                modifier = Modifier.size(16.dp).clickable {
+                                    MyraaAgentMonitor.refreshProjectBrainAsync()
+                                    AppToastHelper.showToast("Refreshing Project Memory...", ChatToastType.INFO)
+                                }
+                            )
+                        }
+                        if (snap.projectBrainHint.isNotBlank()) {
+                            Text(snap.projectBrainHint, color = Color.White.copy(alpha = 0.8f), fontSize = 10.5.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        } else {
+                            Text("No project memory note cached yet for this workspace.", color = Color.White.copy(alpha = 0.55f), fontSize = 10.5.sp)
+                        }
+                        val submitMemory: () -> Unit = {
+                            val note = quickMemoryNote.trim()
+                            if (note.isNotEmpty()) {
+                                quickMemoryNote = ""
+                                scope.launch {
+                                    val res = MyraaAgentMonitor.saveProjectMemoryJson(
+                                        title = "myraa-note-${System.currentTimeMillis() % 10000}",
+                                        content = note,
+                                        scope = "project",
+                                        always = true
+                                    )
+                                    AppToastHelper.showToast(
+                                        if (res.optBoolean("ok")) "Saved to Agent Memory" else res.optString("error", "Save failed"),
+                                        if (res.optBoolean("ok")) ChatToastType.SUCCESS else ChatToastType.ERROR
+                                    )
+                                }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = quickMemoryNote,
+                                onValueChange = { quickMemoryNote = it },
+                                placeholder = { Text("Save rule/note in shared Agent Memory...", color = Color.White.copy(alpha = 0.4f), fontSize = 11.sp) },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { submitMemory() }),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    cursorColor = HudCyan,
+                                    focusedBorderColor = HudCyan,
+                                    unfocusedBorderColor = Color.White.copy(alpha = 0.2f)
+                                )
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(HudCyan.copy(alpha = 0.2f))
+                                    .border(1.dp, HudCyan, CircleShape)
+                                    .clickable { submitMemory() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = "Save memory", tint = HudCyan, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+
                     // Assign Quick Task to AGY / Agents
-                    Text("ASSIGN TASK", color = HudCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("ASSIGN / SEND COMMAND TO CURRENT CHAT", color = HudCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("AGY" to "Antigravity", "CLAUDE" to "Claude Code", "OPENCODE" to "OpenCode", "CODEX" to "Codex").forEach { (id, label) ->
                             val picked = selectedAgent == id

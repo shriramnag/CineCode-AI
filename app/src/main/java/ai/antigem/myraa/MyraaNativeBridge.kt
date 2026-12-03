@@ -108,6 +108,14 @@ class MyraaNativeBridge(
 
         private val CINECODE_TOOL_NAMES = setOf(
             "cinecodeGetAgentStatus",
+            "cinecodeReadChatMessages",
+            "cinecodeAnswerQuestion",
+            "cinecodeReadFile",
+            "cinecodeGitDiff",
+            "cinecodeReadTerminalOutput",
+            "cinecodeRunTermuxCommand",
+            "cinecodeCheckBuildStatus",
+            "cinecodeListChats",
             "cinecodeGetProjectMemory",
             "cinecodeSaveProjectMemory",
             "cinecodeStartAgentTask",
@@ -131,10 +139,287 @@ class MyraaNativeBridge(
                 "or instruct the coding agent, ALWAYS use `cinecodeSendToTask` (leaving `taskId` empty) so it executes inside the CURRENTLY OPEN chat. " +
                 "Do NOT call `cinecodeStartAgentTask` with `newChat=true` and do NOT call `cinecodeOpenAppScreen` to switch/open another chat unless the user " +
                 "explicitly says to open a new chat / switch chats.\n" +
-                "2. REPORT LIVE STATE ACCURATELY: Before answering about what the agent is doing, check `cinecodeGetAgentStatus`. Pay attention to " +
+                "2. REPORT LIVE STATE ACCURATELY: Before answering about what the agent is doing, check `cinecodeGetAgentStatus` (or `cinecodeReadChatMessages` for full details). Pay attention to " +
                 "`waitingTimerLabel`, `latestAgentNote`, `editingNow`, and `errors`. Only report unresolved current errors; if the agent has moved on to a " +
                 "timer/schedule wait (`waitingTimerLabel`) or newer step (`latestAgentNote`), report what it is currently doing or waiting for.\n" +
+                "3. QUESTIONS & CONFIRMATIONS: When an agent asks a multiple-choice question (`needsAttention` kind=`question`), read the options clearly and call `cinecodeAnswerQuestion` with the user's choice. Never execute approvals or mutating Termux commands (`confirmed=true`) without explicit confirmation.\n" +
                 "======================================================="
+
+        private fun prop(type: String, desc: String) = JSONObject().put("type", type).put("description", desc)
+
+        private fun toolSchema(name: String, desc: String, required: List<String>, vararg props: Pair<String, JSONObject>) =
+            JSONObject().apply {
+                put("name", name)
+                put("description", desc)
+                put("parameters", JSONObject().apply {
+                    put("type", "OBJECT")
+                    put("properties", JSONObject().apply { props.forEach { (k, v) -> put(k, v) } })
+                    if (required.isNotEmpty()) put("required", JSONArray(required))
+                })
+            }
+
+        fun buildCineCodeDeclarationsArray(): JSONArray {
+            val decls = JSONArray()
+            decls.put(
+                toolSchema(
+                    "cinecodeGetAgentStatus",
+                    "Get live status of Antigravity (AGY), Claude Code, OpenCode, and Codex including editingNow files, changedFiles, errors, waitingTimerLabel, latestAgentNote, pending questions with options, progressPercent, remaining steps, and creator identity.",
+                    emptyList()
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeReadChatMessages",
+                    "Read full recent chat messages, replies, and tool outputs from the currently open chat or a specified chatId.",
+                    emptyList(),
+                    "chatId" to prop("STRING", "Optional chatId; leave empty for the currently open chat"),
+                    "limit" to prop("INTEGER", "Number of recent messages to read (default 6, max 15)")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeAnswerQuestion",
+                    "Answer or skip a pending multiple-choice question (ASK_CHOICE) asked by AGY, Claude Code, OpenCode, or Codex.",
+                    listOf("answer"),
+                    "answer" to prop("STRING", "User's answer (e.g. '1', 'first', 'पहला', option text, custom answer, or 'skip')"),
+                    "chatId" to prop("STRING", "Optional chatId or taskId (leave empty for current active chat)"),
+                    "skip" to prop("BOOLEAN", "Set true if the user wants to skip the question")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeReadFile",
+                    "Read a workspace file, ~/.antigem file, or currently active open IDE editor tab (path='active') with line numbers.",
+                    emptyList(),
+                    "path" to prop("STRING", "File path relative to workspace, ~/..., absolute path, or 'active' for current IDE tab"),
+                    "startLine" to prop("INTEGER", "1-based start line (default 1)"),
+                    "lineCount" to prop("INTEGER", "Lines to read (default 120, max 250)")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeGitDiff",
+                    "Check Git status, branch, recent commits, and diff in the active project workspace.",
+                    emptyList(),
+                    "filePath" to prop("STRING", "Optional specific file path to diff"),
+                    "staged" to prop("BOOLEAN", "True to inspect staged diff instead of unstaged")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeReadTerminalOutput",
+                    "List open Termux/IDE terminal sessions and read the latest command execution and output transcript.",
+                    emptyList(),
+                    "sessionId" to prop("STRING", "Optional terminal session id or title; defaults to active terminal"),
+                    "lines" to prop("INTEGER", "Lines of transcript tail to read (default 80, max 200)")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeRunTermuxCommand",
+                    "Execute a command in Termux inside the active workspace or home directory. Safe read-only checks run immediately; mutating/install commands require confirmed=true after asking the user.",
+                    listOf("command"),
+                    "command" to prop("STRING", "Shell command to run"),
+                    "cwd" to prop("STRING", "Optional working directory path"),
+                    "confirmed" to prop("BOOLEAN", "Must remain false unless user explicitly approved a mutating command")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeCheckBuildStatus",
+                    "Check GitHub Actions workflow runs (in progress, passed, or failed step) and latest APK releases for the active repo or shriramnag/CineCode-AI.",
+                    emptyList(),
+                    "repo" to prop("STRING", "Optional 'owner/repo' (defaults to active git origin or shriramnag/CineCode-AI)"),
+                    "runId" to prop("INTEGER", "Optional workflow run id to inspect job/step details")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeListChats",
+                    "Search or list recent conversations with their chatId, title, agent, and running status before switching only if asked.",
+                    emptyList(),
+                    "query" to prop("STRING", "Optional search filter by chat title or agent"),
+                    "limit" to prop("INTEGER", "Max chats to return (default 12)")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeGetProjectMemory",
+                    "Read saved Agent Memory (Project Brain, recent changes, known errors/fixes, and past chat history) for the active project or search by query.",
+                    emptyList(),
+                    "query" to prop("STRING", "Optional keyword to search memories and past chats")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeSaveProjectMemory",
+                    "Save an important project decision, architecture note, user rule, or next step into Agent Memory shared with Antigravity.",
+                    listOf("title", "content"),
+                    "title" to prop("STRING", "Short topic title (used as filename)"),
+                    "content" to prop("STRING", "Clear fact, decision, or next step to remember"),
+                    "scope" to prop("STRING", "project (default for active project) or global"),
+                    "always" to prop("BOOLEAN", "true to inject in every chat's first message")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeSendToTask",
+                    "PREFERRED DEFAULT: Send a command, instruction, or follow-up message directly inside the user's CURRENTLY OPEN chat. ALWAYS use this when a chat is open unless the user explicitly asks to open a new chat. Leave taskId empty to target the active open chat.",
+                    listOf("message"),
+                    "message" to prop("STRING", "Command, question, or instruction to send inside the active chat"),
+                    "taskId" to prop("STRING", "Leave empty to send in the currently open chat; only provide if targeting another specific task id"),
+                    "interrupt" to prop("BOOLEAN", "True only if user wants to stop the running turn before sending")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeStartAgentTask",
+                    "ONLY use when NO chat is open or when the user EXPLICITLY asks to open a brand-new separate chat/task (`newChat=true`). If a chat is already open and `newChat` is false, this stays inside the current open chat.",
+                    listOf("goal"),
+                    "agent" to prop("STRING", "AGY, CLAUDE, OPENCODE, or CODEX (default AGY)"),
+                    "goal" to prop("STRING", "Detailed instruction or coding task for the agent"),
+                    "title" to prop("STRING", "Optional short title when newChat is true"),
+                    "newChat" to prop("BOOLEAN", "Keep false by default; set true ONLY when user explicitly asks to open a new chat")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeResolveApproval",
+                    "Approve or deny a pending tool/terminal permission request for AGY or another agent ONLY after explicit user confirmation.",
+                    listOf("allow"),
+                    "chatId" to prop("STRING", "Optional task/chat id"),
+                    "allow" to prop("BOOLEAN", "true to approve, false to deny"),
+                    "reason" to prop("STRING", "Optional denial reason")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeStopTask",
+                    "Stop a currently running agent task or active chat generation.",
+                    emptyList(),
+                    "taskId" to prop("STRING", "Optional task id")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeOpenAppScreen",
+                    "Navigate inside CineCode-AI to CHAT, IDE, TERMINAL, BROWSER, NOTES, FILES, RUN, or open a specific chat by chatId ONLY when explicitly asked.",
+                    emptyList(),
+                    "screen" to prop("STRING", "CHAT, IDE, TERMINAL, BROWSER, NOTES, FILES, or RUN"),
+                    "chatId" to prop("STRING", "Optional chat id to open in CHAT")
+                )
+            )
+            return decls
+        }
+
+        suspend fun executeCineCodeTool(context: Context, fnName: String, fnArgs: JSONObject): JSONObject {
+            MyraaAgentMonitor.ensureStarted(context)
+            return when (fnName) {
+                "cinecodeGetAgentStatus" -> MyraaAgentMonitor.toStatusJson()
+                "cinecodeReadChatMessages" -> MyraaAgentMonitor.readChatMessagesJson(
+                    chatId = fnArgs.optString("chatId", "").takeIf { it.isNotBlank() },
+                    limit = fnArgs.optInt("limit", 6)
+                )
+                "cinecodeAnswerQuestion" -> MyraaAgentMonitor.answerPendingQuestion(
+                    chatId = fnArgs.optString("chatId", "").takeIf { it.isNotBlank() },
+                    answer = fnArgs.optString("answer", ""),
+                    skip = fnArgs.optBoolean("skip", false)
+                )
+                "cinecodeReadFile" -> MyraaDevTools.readFileJson(
+                    path = fnArgs.optString("path", "").takeIf { it.isNotBlank() },
+                    startLine = fnArgs.optInt("startLine", 1),
+                    lineCount = fnArgs.optInt("lineCount", 120)
+                )
+                "cinecodeGitDiff" -> MyraaDevTools.gitStatusDiffJson(
+                    filePath = fnArgs.optString("filePath", "").takeIf { it.isNotBlank() },
+                    staged = fnArgs.optBoolean("staged", false)
+                )
+                "cinecodeReadTerminalOutput" -> MyraaDevTools.readTerminalJson(
+                    sessionId = fnArgs.optString("sessionId", "").takeIf { it.isNotBlank() },
+                    lines = fnArgs.optInt("lines", 80)
+                )
+                "cinecodeRunTermuxCommand" -> MyraaDevTools.runTermuxCommandJson(
+                    command = fnArgs.optString("command", ""),
+                    cwd = fnArgs.optString("cwd", "").takeIf { it.isNotBlank() },
+                    confirmed = fnArgs.optBoolean("confirmed", false)
+                )
+                "cinecodeCheckBuildStatus" -> MyraaDevTools.checkBuildStatusJson(
+                    repo = fnArgs.optString("repo", "").takeIf { it.isNotBlank() },
+                    runId = fnArgs.optLong("runId", 0L).takeIf { it > 0L }
+                )
+                "cinecodeListChats" -> MyraaAgentMonitor.listChatsJson(
+                    query = fnArgs.optString("query", "").takeIf { it.isNotBlank() },
+                    limit = fnArgs.optInt("limit", 12)
+                )
+                "cinecodeGetProjectMemory" -> MyraaAgentMonitor.getProjectMemoryJson(
+                    query = fnArgs.optString("query", "")
+                )
+                "cinecodeSaveProjectMemory" -> MyraaAgentMonitor.saveProjectMemoryJson(
+                    title = fnArgs.optString("title", "project-note"),
+                    content = fnArgs.optString("content", ""),
+                    scope = fnArgs.optString("scope", "project"),
+                    always = fnArgs.optBoolean("always", false)
+                )
+                "cinecodeStartAgentTask" -> MyraaAgentMonitor.startTask(
+                    agentName = fnArgs.optString("agent", "AGY"),
+                    goal = fnArgs.optString("goal", ""),
+                    title = fnArgs.optString("title", "").takeIf { it.isNotBlank() },
+                    newChat = fnArgs.optBoolean("newChat", false)
+                )
+                "cinecodeSendToTask" -> MyraaAgentMonitor.replyToTask(
+                    taskId = fnArgs.optString("taskId", ""),
+                    message = fnArgs.optString("message", ""),
+                    interrupt = fnArgs.optBoolean("interrupt", false)
+                )
+                "cinecodeResolveApproval" -> MyraaAgentMonitor.resolveApproval(
+                    chatId = fnArgs.optString("chatId", "").takeIf { it.isNotBlank() },
+                    allow = fnArgs.optBoolean("allow", false),
+                    reason = fnArgs.optString("reason", "").takeIf { it.isNotBlank() }
+                )
+                "cinecodeStopTask" -> MyraaAgentMonitor.stopTask(fnArgs.optString("taskId", ""))
+                "cinecodeOpenAppScreen" -> {
+                    val chatId = fnArgs.optString("chatId", "")
+                    if (chatId.isNotBlank()) MyraaAgentMonitor.openChat(chatId)
+                    else MyraaAgentMonitor.openScreen(fnArgs.optString("screen", "CHAT"))
+                }
+                else -> JSONObject().put("ok", false).put("error", "Unknown tool $fnName")
+            }
+        }
+
+        private fun getOrCreateKeystoreKey(): SecretKey {
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (!store.containsAlias(KEY_ALIAS)) {
+                val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+                gen.init(
+                    KeyGenParameterSpec.Builder(
+                        KEY_ALIAS,
+                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                    )
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(256)
+                        .build()
+                )
+                return gen.generateKey()
+            }
+            return store.getKey(KEY_ALIAS, null) as SecretKey
+        }
+
+        private fun decryptEncodedValue(encoded: String): String {
+            val joined = Base64.decode(encoded, Base64.NO_WRAP)
+            val ivLen = joined[0].toInt() and 0xFF
+            val iv = joined.copyOfRange(1, ivLen + 1)
+            val encrypted = joined.copyOfRange(ivLen + 1, joined.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKeystoreKey(), GCMParameterSpec(128, iv))
+            return String(cipher.doFinal(encrypted), StandardCharsets.UTF_8)
+        }
+
+        fun readSavedGeminiKey(context: Context): String = runCatching {
+            val sp = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val enc = sp.getString(PREF_ENCRYPTED_KEY, "").orEmpty()
+            if (enc.isEmpty()) "" else decryptEncodedValue(enc)
+        }.getOrDefault("")
     }
 
     private data class PendingConfirmation(
@@ -167,8 +452,7 @@ class MyraaNativeBridge(
             MyraaAgentMonitor.liveEvents.collect { ev ->
                 val ws = geminiSocket
                 if (ws != null && geminiReady) {
-                    val shouldSpeakNow = MyraaAgentMonitor.autoAnnounceEnabled.value &&
-                        (ev.kind == "completed" || ev.kind == "failed" || ev.kind == "error")
+                    val shouldSpeakNow = MyraaAgentMonitor.shouldAutoSpeakEvent(ev.kind)
                     val turn = JSONObject()
                         .put("role", "user")
                         .put("parts", JSONArray().put(JSONObject().put("text", ev.liveContextNote)))
@@ -230,8 +514,12 @@ class MyraaNativeBridge(
             "resolveContacts" -> handleResolveContacts(callId, args)
             "createConfirmation" -> handleCreateConfirmation(callId, args)
             "executeAction" -> handleExecuteAction(callId, args)
-            "startBackgroundMode" -> resolveOk(callId, actionResult(true, "Use CineCode-AI Settings → Jarvis for background wake mode."))
-            "stopBackgroundMode" -> resolveOk(callId, actionResult(true, "Background voice mode stopped."))
+            "startBackgroundMode" -> handleStartBackgroundMode(callId, args)
+            "stopBackgroundMode" -> {
+                MyraaAgentMonitor.setBackgroundConfig(context, backgroundEnabled = false, floatingEnabled = false)
+                MyraaBackgroundService.stop(context)
+                resolveOk(callId, actionResult(true, "MYRAA background voice mode stopped."))
+            }
             else -> resolveErr(callId, "Method $methodName is not supported.")
         }
     }
@@ -532,41 +820,7 @@ class MyraaNativeBridge(
 
     private fun handleCineCodeToolCall(ws: WebSocket, fnId: String, fnName: String, fnArgs: JSONObject) {
         scope.launch {
-            val output = when (fnName) {
-                "cinecodeGetAgentStatus" -> MyraaAgentMonitor.toStatusJson()
-                "cinecodeGetProjectMemory" -> MyraaAgentMonitor.getProjectMemoryJson(
-                    query = fnArgs.optString("query", "")
-                )
-                "cinecodeSaveProjectMemory" -> MyraaAgentMonitor.saveProjectMemoryJson(
-                    title = fnArgs.optString("title", "project-note"),
-                    content = fnArgs.optString("content", ""),
-                    scope = fnArgs.optString("scope", "project"),
-                    always = fnArgs.optBoolean("always", false)
-                )
-                "cinecodeStartAgentTask" -> MyraaAgentMonitor.startTask(
-                    agentName = fnArgs.optString("agent", "AGY"),
-                    goal = fnArgs.optString("goal", ""),
-                    title = fnArgs.optString("title", "").takeIf { it.isNotBlank() },
-                    newChat = fnArgs.optBoolean("newChat", false)
-                )
-                "cinecodeSendToTask" -> MyraaAgentMonitor.replyToTask(
-                    taskId = fnArgs.optString("taskId", ""),
-                    message = fnArgs.optString("message", ""),
-                    interrupt = fnArgs.optBoolean("interrupt", false)
-                )
-                "cinecodeResolveApproval" -> MyraaAgentMonitor.resolveApproval(
-                    chatId = fnArgs.optString("chatId", "").takeIf { it.isNotBlank() },
-                    allow = fnArgs.optBoolean("allow", false),
-                    reason = fnArgs.optString("reason", "").takeIf { it.isNotBlank() }
-                )
-                "cinecodeStopTask" -> MyraaAgentMonitor.stopTask(fnArgs.optString("taskId", ""))
-                "cinecodeOpenAppScreen" -> {
-                    val chatId = fnArgs.optString("chatId", "")
-                    if (chatId.isNotBlank()) MyraaAgentMonitor.openChat(chatId)
-                    else MyraaAgentMonitor.openScreen(fnArgs.optString("screen", "CHAT"))
-                }
-                else -> JSONObject().put("ok", false).put("error", "Unknown tool $fnName")
-            }
+            val output = executeCineCodeTool(context, fnName, fnArgs)
             val resp = JSONObject().put(
                 "toolResponse",
                 JSONObject().put(
@@ -585,7 +839,7 @@ class MyraaNativeBridge(
 
     private fun mergeCineCodeTools(baseTools: JSONArray): JSONArray {
         val out = JSONArray()
-        val decls = JSONArray()
+        val decls = buildCineCodeDeclarationsArray()
         for (i in 0 until baseTools.length()) {
             val item = baseTools.optJSONObject(i) ?: continue
             val existing = item.optJSONArray("functionDeclarations")
@@ -595,92 +849,37 @@ class MyraaNativeBridge(
                 }
             }
         }
-        decls.put(toolSchema("cinecodeGetAgentStatus", "Get live status of Antigravity (AGY), Claude Code, OpenCode, and Codex including editingNow files, changedFiles, errors, progressPercent, remaining steps, lastCompletionReport, and locked creator identity (Shriram Nag).", emptyList()))
-        decls.put(
-            toolSchema(
-                "cinecodeGetProjectMemory",
-                "Read saved Agent Memory (Project Brain, recent changes, known errors/fixes, and past chat history) for the active project or search by query.",
-                emptyList(),
-                "query" to prop("STRING", "Optional keyword to search memories and past chats")
-            )
-        )
-        decls.put(
-            toolSchema(
-                "cinecodeSaveProjectMemory",
-                "Save an important project decision, architecture note, user rule, or next step into Agent Memory shared with Antigravity.",
-                listOf("title", "content"),
-                "title" to prop("STRING", "Short topic title (used as filename)"),
-                "content" to prop("STRING", "Clear fact, decision, or next step to remember"),
-                "scope" to prop("STRING", "project (default for active project) or global"),
-                "always" to prop("BOOLEAN", "true to inject in every chat's first message")
-            )
-        )
-        decls.put(
-            toolSchema(
-                "cinecodeSendToTask",
-                "PREFERRED DEFAULT: Send a command, instruction, or follow-up message directly inside the user's CURRENTLY OPEN chat. ALWAYS use this when a chat is open unless the user explicitly asks to open a new chat. Leave taskId empty to target the active open chat.",
-                listOf("message"),
-                "message" to prop("STRING", "Command, question, or instruction to send inside the active chat"),
-                "taskId" to prop("STRING", "Leave empty to send in the currently open chat; only provide if targeting another specific task id"),
-                "interrupt" to prop("BOOLEAN", "True only if user wants to stop the running turn before sending")
-            )
-        )
-        decls.put(
-            toolSchema(
-                "cinecodeStartAgentTask",
-                "ONLY use when NO chat is open or when the user EXPLICITLY asks to open a brand-new separate chat/task (`newChat=true`). If a chat is already open and `newChat` is false, this stays inside the current open chat.",
-                listOf("goal"),
-                "agent" to prop("STRING", "AGY, CLAUDE, OPENCODE, or CODEX (default AGY)"),
-                "goal" to prop("STRING", "Detailed instruction or coding task for the agent"),
-                "title" to prop("STRING", "Optional short title when newChat is true"),
-                "newChat" to prop("BOOLEAN", "Keep false by default; set true ONLY when user explicitly asks to open a new chat")
-            )
-        )
-        decls.put(
-            toolSchema(
-                "cinecodeResolveApproval",
-                "Approve or deny a pending tool/terminal permission request for AGY or another agent ONLY after explicit user confirmation.",
-                listOf("allow"),
-                "chatId" to prop("STRING", "Optional task/chat id"),
-                "allow" to prop("BOOLEAN", "true to approve, false to deny"),
-                "reason" to prop("STRING", "Optional denial reason")
-            )
-        )
-        decls.put(
-            toolSchema(
-                "cinecodeStopTask",
-                "Stop a currently running agent task or active chat generation.",
-                emptyList(),
-                "taskId" to prop("STRING", "Optional task id")
-            )
-        )
-        decls.put(
-            toolSchema(
-                "cinecodeOpenAppScreen",
-                "Navigate inside CineCode-AI to CHAT, IDE, TERMINAL, BROWSER, NOTES, FILES, RUN, or open a specific chat by chatId.",
-                emptyList(),
-                "screen" to prop("STRING", "CHAT, IDE, TERMINAL, BROWSER, NOTES, FILES, or RUN"),
-                "chatId" to prop("STRING", "Optional chat id to open in CHAT")
-            )
-        )
         out.put(JSONObject().put("functionDeclarations", decls))
         return out
     }
 
-    private fun prop(type: String, desc: String) = JSONObject().put("type", type).put("description", desc)
-
-    private fun toolSchema(name: String, desc: String, required: List<String>, vararg props: Pair<String, JSONObject>) =
-        JSONObject().apply {
-            put("name", name)
-            put("description", desc)
-            put("parameters", JSONObject().apply {
-                put("type", "OBJECT")
-                put("properties", JSONObject().apply { props.forEach { (k, v) -> put(k, v) } })
-                if (required.isNotEmpty()) put("required", JSONArray(required))
-            })
-        }
-
     // ------------------------------------------------------------------ Permissions & Safe Phone Actions
+
+    private fun handleStartBackgroundMode(callId: String, args: JSONObject) {
+        val wake = args.optString("wakePhrase", "").takeIf { it.isNotBlank() }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            resolveOk(callId, enableBackgroundModeNow(wake))
+        } else {
+            onRequestPermission(Manifest.permission.RECORD_AUDIO) { granted ->
+                if (granted) resolveOk(callId, enableBackgroundModeNow(wake))
+                else resolveOk(callId, actionResult(false, "Microphone permission required for MYRAA background wake mode."))
+            }
+        }
+    }
+
+    private fun enableBackgroundModeNow(wakePhrase: String?): JSONObject {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            return actionResult(false, "Microphone permission is required for MYRAA background mode.")
+        }
+        MyraaAgentMonitor.setBackgroundConfig(
+            context = context,
+            backgroundEnabled = true,
+            floatingEnabled = true,
+            customWakePhrase = wakePhrase
+        )
+        MyraaBackgroundService.start(context)
+        return actionResult(true, "MYRAA background voice & floating bubble enabled.")
+    }
 
     private fun handleMicPermission(callId: String) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -808,6 +1007,15 @@ class MyraaNativeBridge(
                 "CANCEL_PENDING_ACTION" -> {
                     confirmations.clear()
                     actionResult(true, "Pending Android actions cancelled.")
+                }
+                "START_BACKGROUND_MODE" -> {
+                    val wake = action.optString("wakePhrase", "").takeIf { it.isNotBlank() }
+                    enableBackgroundModeNow(wake)
+                }
+                "STOP_BACKGROUND_MODE" -> {
+                    MyraaAgentMonitor.setBackgroundConfig(context, backgroundEnabled = false, floatingEnabled = false)
+                    MyraaBackgroundService.stop(context)
+                    actionResult(true, "MYRAA background voice mode stopped.")
                 }
                 "CONTROL_3D_CAMERA", "OPEN_MYRAAA_SETTINGS", "OPEN_API_SETUP", "STOP_SPEAKING" ->
                     actionResult(true, "MYRAA interface action acknowledged.")
@@ -1123,24 +1331,7 @@ class MyraaNativeBridge(
         encrypt(value)
     }
 
-    private fun keystoreKey(): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        if (!store.containsAlias(KEY_ALIAS)) {
-            val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-            gen.init(
-                KeyGenParameterSpec.Builder(
-                    KEY_ALIAS,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-                )
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .build()
-            )
-            return gen.generateKey()
-        }
-        return store.getKey(KEY_ALIAS, null) as SecretKey
-    }
+    private fun keystoreKey(): SecretKey = getOrCreateKeystoreKey()
 
     private fun encrypt(value: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -1154,20 +1345,9 @@ class MyraaNativeBridge(
         return Base64.encodeToString(joined, Base64.NO_WRAP)
     }
 
-    private fun decrypt(encoded: String): String {
-        val joined = Base64.decode(encoded, Base64.NO_WRAP)
-        val ivLen = joined[0].toInt() and 0xFF
-        val iv = joined.copyOfRange(1, ivLen + 1)
-        val encrypted = joined.copyOfRange(ivLen + 1, joined.size)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, keystoreKey(), GCMParameterSpec(128, iv))
-        return String(cipher.doFinal(encrypted), StandardCharsets.UTF_8)
-    }
+    private fun decrypt(encoded: String): String = decryptEncodedValue(encoded)
 
-    private fun decryptSavedKey(): String {
-        val enc = prefs().getString(PREF_ENCRYPTED_KEY, "").orEmpty()
-        return if (enc.isEmpty()) "" else decrypt(enc)
-    }
+    private fun decryptSavedKey(): String = readSavedGeminiKey(context)
 
     private fun sendRealtime(mime: String, b64: String) {
         val ws = geminiSocket ?: return

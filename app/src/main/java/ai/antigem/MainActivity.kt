@@ -97,17 +97,18 @@ class MainActivity : ComponentActivity() {
         ai.antigem.data.memory.MemorySync.start(chatViewModel)
         ai.antigem.data.jarvis.JarvisVoice.init(applicationContext)
         ai.antigem.myraa.MyraaAgentMonitor.ensureStarted(applicationContext)
+        ai.antigem.myraa.MyraaFloatingOverlay.attach(this)
         lifecycleScope.launch {
             ai.antigem.myraa.MyraaAgentMonitor.liveEvents.collect { ev ->
                 val isAppStarted = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                val bgOn = ai.antigem.myraa.MyraaAgentMonitor.backgroundModeEnabled.value
                 val jarvisBusy = ai.antigem.data.jarvis.JarvisController.phase.value != ai.antigem.data.jarvis.JarvisController.Phase.OFF
                 val quiet = ai.antigem.data.jarvis.JarvisPreferences.quietMode.state.value
-                if (isAppStarted &&
+                if ((isAppStarted || bgOn) &&
                     !jarvisBusy &&
                     !quiet &&
-                    ai.antigem.myraa.MyraaAgentMonitor.autoAnnounceEnabled.value &&
                     !ai.antigem.myraa.MyraaAgentMonitor.isGeminiLiveConnected &&
-                    (ev.kind == "completed" || ev.kind == "failed" || ev.kind == "error")
+                    ai.antigem.myraa.MyraaAgentMonitor.shouldAutoSpeakEvent(ev.kind)
                 ) {
                     ai.antigem.data.jarvis.JarvisVoice.speak(ev.spokenText, wait = false)
                 }
@@ -116,6 +117,7 @@ class MainActivity : ComponentActivity() {
         handleIncomingFileIntent(intent)
         handleJarvisIntent(intent)
         handleVoiceCallIntent(intent)
+        handleMyraaIntent(intent)
         // Home-screen shortcuts and widgets: the chat / page / script they asked for (not again when recreated); the
         // chat list they show is kept up to date from here on
         if (savedInstanceState == null) ai.antigem.data.homescreen.HomeRouter.handle(this, chatViewModel, intent)
@@ -965,6 +967,12 @@ class MainActivity : ComponentActivity() {
                                 // Jarvis: voice orb (hidden inside MYRAA full-screen view so voice controls don't overlap)
                                 if (currentViewMode != AppViewMode.MYRAA) {
                                     ai.antigem.ui.jarvis.JarvisOverlay()
+                                    ai.antigem.myraa.MyraaFloatingInAppBubble(
+                                        onOpenMyraa = {
+                                            previousViewMode = currentViewMode
+                                            currentViewMode = AppViewMode.MYRAA
+                                        }
+                                    )
                                 }
 
                                 // questions only the user may answer (Jarvis' looser approval modes, the AI reply language…)
@@ -1062,6 +1070,7 @@ class MainActivity : ComponentActivity() {
         handleIncomingFileIntent(intent)
         handleJarvisIntent(intent)
         handleVoiceCallIntent(intent)
+        handleMyraaIntent(intent)
         ai.antigem.data.homescreen.HomeRouter.handle(this, chatViewModel, intent)
     }
 
@@ -1101,6 +1110,14 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(ai.antigem.data.voice.VoiceCallLauncher.EXTRA_START_CALL)
         if (!ai.antigem.data.security.AppIntentKey.isTrusted(this, intent, ai.antigem.data.security.AppIntentKey.VOICE_CALL)) return
         ai.antigem.data.voice.VoiceCallLauncher.requestStart()
+    }
+
+    /** MYRAA notification or cross-app bubble requested switching to the full MYRAA view. */
+    private fun handleMyraaIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(ai.antigem.myraa.MyraaBackgroundService.EXTRA_OPEN_MYRAA, false) != true) return
+        intent.removeExtra(ai.antigem.myraa.MyraaBackgroundService.EXTRA_OPEN_MYRAA)
+        if (!ai.antigem.data.security.AppIntentKey.isTrusted(this, intent, ai.antigem.data.security.AppIntentKey.MYRAA_OPEN)) return
+        chatViewModel.requestViewMode("MYRAA")
     }
 
     /**

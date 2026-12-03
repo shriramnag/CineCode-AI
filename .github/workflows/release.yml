@@ -146,6 +146,11 @@ jobs:
             fi
           fi
 
+      - name: Run MYRAA Unit Tests
+        run: |
+          chmod +x gradlew
+          ./gradlew testReleaseUnitTest --tests "ai.antigem.myraa.*" --no-daemon
+
       - name: Build CineCode-AI Release APK
         run: |
           chmod +x gradlew scripts/*.sh

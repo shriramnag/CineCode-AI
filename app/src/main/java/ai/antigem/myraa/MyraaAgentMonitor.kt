@@ -2,6 +2,8 @@ package ai.antigem.myraa
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
 import ai.antigem.data.agent.ChatCompletionMonitor
 import ai.antigem.data.context.GlobalContext
 import ai.antigem.data.daemon.IdeDaemonManager
@@ -9,7 +11,11 @@ import ai.antigem.data.jarvis.JarvisController
 import ai.antigem.data.jarvis.JarvisManagers
 import ai.antigem.data.jarvis.JarvisTasks
 import ai.antigem.data.memory.ProjectBrain
+import ai.antigem.data.remote.dto.AskQuestionOptionDto
+import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.ChoiceOption
+import ai.antigem.domain.model.ChoiceQuestion
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ToolCall
@@ -49,6 +55,34 @@ object MyraaAgentMonitor {
     const val PROJECT_URL = "https://github.com/shriramnag/CineCode-AI"
     private const val PREFS_NAME = "cinecode_myraa_prefs"
     private const val PREF_AUTO_ANNOUNCE = "auto_announce_enabled"
+    private const val PREF_SPEAK_FILTER = "speak_filter_mode"
+    private const val PREF_LANGUAGE_MODE = "language_mode"
+    private const val PREF_BACKGROUND_MODE = "background_mode_enabled"
+    private const val PREF_FLOATING_BUBBLE = "floating_bubble_enabled"
+    private const val PREF_WAKE_PHRASE = "wake_phrase"
+    const val DEFAULT_WAKE_PHRASES = "hey myraa, हे मायरा, myraa"
+
+    enum class SpeakFilterMode(val id: String, val label: String) {
+        IMPORTANT("important", "Imp"),
+        ALL("all", "All"),
+        OFF("off", "Off");
+
+        companion object {
+            fun fromId(raw: String?): SpeakFilterMode =
+                entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: IMPORTANT
+        }
+    }
+
+    enum class LanguageMode(val id: String, val label: String, val sttLocale: String) {
+        PURE_HINDI("PURE_HINDI", "शुद्ध हिंदी", "hi-IN"),
+        HINGLISH("HINGLISH", "Hinglish", "en-IN"),
+        ENGLISH("ENGLISH", "English", "en-US");
+
+        companion object {
+            fun fromId(raw: String?): LanguageMode =
+                entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: PURE_HINDI
+        }
+    }
 
     data class RunningItem(
         val id: String,
@@ -114,7 +148,7 @@ object MyraaAgentMonitor {
     )
 
     data class LiveEvent(
-        val kind: String, // "editing" | "error" | "completed" | "failed" | "status"
+        val kind: String, // "editing" | "error" | "completed" | "failed" | "status" | "question"
         val title: String,
         val spokenText: String,
         val liveContextNote: String,
@@ -133,6 +167,9 @@ object MyraaAgentMonitor {
         val latestAgentNote: String = "",
         val waitingTimerLabel: String? = null,
         val isBackgroundWaiting: Boolean = false,
+        val pendingQuestionCount: Int = 0,
+        val pendingQuestionPreview: String? = null,
+        val projectBrainHint: String = "",
         val editingNow: List<String> = emptyList(),
         val changedFiles: List<FileChangeItem> = emptyList(),
         val errors: List<ErrorItem> = emptyList(),
@@ -146,14 +183,33 @@ object MyraaAgentMonitor {
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val _snapshot = MutableStateFlow(Snapshot())
     val snapshot: StateFlow<Snapshot> = _snapshot.asStateFlow()
 
     private val _liveEvents = MutableSharedFlow<LiveEvent>(extraBufferCapacity = 24)
     val liveEvents: SharedFlow<LiveEvent> = _liveEvents.asSharedFlow()
 
+    private val _speakFilterMode = MutableStateFlow(SpeakFilterMode.IMPORTANT)
+    val speakFilterMode: StateFlow<SpeakFilterMode> = _speakFilterMode.asStateFlow()
+
     private val _autoAnnounceEnabled = MutableStateFlow(true)
     val autoAnnounceEnabled: StateFlow<Boolean> = _autoAnnounceEnabled.asStateFlow()
+
+    private val _languageMode = MutableStateFlow(LanguageMode.PURE_HINDI)
+    val languageMode: StateFlow<LanguageMode> = _languageMode.asStateFlow()
+
+    private val _backgroundModeEnabled = MutableStateFlow(false)
+    val backgroundModeEnabled: StateFlow<Boolean> = _backgroundModeEnabled.asStateFlow()
+
+    private val _floatingBubbleEnabled = MutableStateFlow(false)
+    val floatingBubbleEnabled: StateFlow<Boolean> = _floatingBubbleEnabled.asStateFlow()
+
+    private val _floatingTemporarilyHidden = MutableStateFlow(false)
+    val floatingTemporarilyHidden: StateFlow<Boolean> = _floatingTemporarilyHidden.asStateFlow()
+
+    private val _wakePhrase = MutableStateFlow(DEFAULT_WAKE_PHRASES)
+    val wakePhrase: StateFlow<String> = _wakePhrase.asStateFlow()
 
     @Volatile
     var isGeminiLiveConnected: Boolean = false
@@ -174,6 +230,7 @@ object MyraaAgentMonitor {
     private val gitCheckInFlight = AtomicBoolean(false)
     private val seenEditingFiles = ConcurrentHashMap<String, Long>()
     private val seenErrorIds = ConcurrentHashMap<String, Boolean>()
+    private val seenQuestionIds = ConcurrentHashMap<String, Boolean>()
     private val lastTaskStates = ConcurrentHashMap<String, JarvisTasks.State>()
     private val seenCompletionKeys = ConcurrentHashMap<String, Boolean>()
 
@@ -189,7 +246,22 @@ object MyraaAgentMonitor {
         if (context != null && prefs == null) {
             val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs = sp
-            _autoAnnounceEnabled.value = sp.getBoolean(PREF_AUTO_ANNOUNCE, true)
+            val legacyAuto = sp.getBoolean(PREF_AUTO_ANNOUNCE, true)
+            val savedFilter = sp.getString(PREF_SPEAK_FILTER, null)
+            val resolvedFilter = if (savedFilter != null) {
+                SpeakFilterMode.fromId(savedFilter)
+            } else if (legacyAuto) {
+                SpeakFilterMode.IMPORTANT
+            } else {
+                SpeakFilterMode.OFF
+            }
+            _speakFilterMode.value = resolvedFilter
+            _autoAnnounceEnabled.value = resolvedFilter != SpeakFilterMode.OFF
+            _languageMode.value = LanguageMode.fromId(sp.getString(PREF_LANGUAGE_MODE, LanguageMode.PURE_HINDI.id))
+            _backgroundModeEnabled.value = sp.getBoolean(PREF_BACKGROUND_MODE, false)
+            _floatingBubbleEnabled.value = sp.getBoolean(PREF_FLOATING_BUBBLE, false)
+            _wakePhrase.value = sp.getString(PREF_WAKE_PHRASE, DEFAULT_WAKE_PHRASES)
+                ?.takeIf { it.isNotBlank() } ?: DEFAULT_WAKE_PHRASES
         }
         if (started) return
         started = true
@@ -208,10 +280,71 @@ object MyraaAgentMonitor {
         }
     }
 
+    private fun obtainPrefs(context: Context): SharedPreferences =
+        prefs ?: context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also { prefs = it }
+
     fun setAutoAnnounce(context: Context, enabled: Boolean) {
-        val sp = prefs ?: context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also { prefs = it }
-        sp.edit().putBoolean(PREF_AUTO_ANNOUNCE, enabled).apply()
-        _autoAnnounceEnabled.value = enabled
+        setSpeakFilterMode(context, if (enabled) SpeakFilterMode.IMPORTANT else SpeakFilterMode.OFF)
+    }
+
+    fun setSpeakFilterMode(context: Context, mode: SpeakFilterMode) {
+        obtainPrefs(context).edit()
+            .putString(PREF_SPEAK_FILTER, mode.id)
+            .putBoolean(PREF_AUTO_ANNOUNCE, mode != SpeakFilterMode.OFF)
+            .apply()
+        _speakFilterMode.value = mode
+        _autoAnnounceEnabled.value = mode != SpeakFilterMode.OFF
+    }
+
+    fun cycleSpeakFilterMode(context: Context): SpeakFilterMode {
+        val next = when (_speakFilterMode.value) {
+            SpeakFilterMode.IMPORTANT -> SpeakFilterMode.ALL
+            SpeakFilterMode.ALL -> SpeakFilterMode.OFF
+            SpeakFilterMode.OFF -> SpeakFilterMode.IMPORTANT
+        }
+        setSpeakFilterMode(context, next)
+        return next
+    }
+
+    fun setLanguageMode(context: Context, mode: LanguageMode) {
+        obtainPrefs(context).edit().putString(PREF_LANGUAGE_MODE, mode.id).apply()
+        _languageMode.value = mode
+    }
+
+    fun setBackgroundConfig(
+        context: Context,
+        backgroundEnabled: Boolean,
+        floatingEnabled: Boolean = _floatingBubbleEnabled.value,
+        customWakePhrase: String? = null
+    ) {
+        val edit = obtainPrefs(context).edit()
+            .putBoolean(PREF_BACKGROUND_MODE, backgroundEnabled)
+            .putBoolean(PREF_FLOATING_BUBBLE, floatingEnabled)
+        if (!customWakePhrase.isNullOrBlank()) {
+            val clean = customWakePhrase.trim()
+            edit.putString(PREF_WAKE_PHRASE, clean)
+            _wakePhrase.value = clean
+        }
+        edit.apply()
+        _backgroundModeEnabled.value = backgroundEnabled
+        _floatingBubbleEnabled.value = floatingEnabled
+        if (floatingEnabled) _floatingTemporarilyHidden.value = false
+    }
+
+    fun setFloatingTemporarilyHidden(hidden: Boolean) {
+        _floatingTemporarilyHidden.value = hidden
+    }
+
+    fun shouldAutoSpeakEvent(kind: String): Boolean {
+        return when (_speakFilterMode.value) {
+            SpeakFilterMode.OFF -> false
+            SpeakFilterMode.IMPORTANT -> kind == "completed" || kind == "failed" || kind == "error" || kind == "question"
+            SpeakFilterMode.ALL -> true
+        }
+    }
+
+    fun refreshProjectBrainAsync() {
+        ProjectBrain.refreshCacheAsync(activeWorkspacePath())
     }
 
     fun dismissBanner() {
@@ -580,13 +713,17 @@ object MyraaAgentMonitor {
                     )
                 }
                 JarvisTasks.State.NEEDS_ANSWER -> {
+                    val qPair = JarvisTasks.pendingQuestion(t.id)
+                    val qCall = qPair?.second
+                    val qPrompt = qCall?.questionnaire?.questions?.firstOrNull()?.prompt
                     attention.add(
                         AttentionItem(
                             chatId = t.id,
                             agent = label,
                             title = t.title,
                             kind = "question",
-                            detail = t.note.ifBlank { "Waiting for your answer" }
+                            detail = qPrompt ?: t.note.ifBlank { "Waiting for your answer" },
+                            toolCall = qCall
                         )
                     )
                 }
@@ -649,7 +786,8 @@ object MyraaAgentMonitor {
         }
 
         // Foreground non-task waiting questions
-        msgs.lastOrNull { it.role == MessageRole.ASSISTANT }?.toolCalls
+        val lastAssistMsg = msgs.lastOrNull { it.role == MessageRole.ASSISTANT }
+        lastAssistMsg?.toolCalls
             ?.filter { it.toolType == ToolType.ASK_CHOICE && it.status == "AWAITING_CHOICE" }
             ?.forEach { qCall ->
                 if (attention.none { it.chatId == curConv?.id && it.kind == "question" }) {
@@ -659,7 +797,9 @@ object MyraaAgentMonitor {
                             agent = curAgentLabel,
                             title = curConv?.title ?: "Active Chat",
                             kind = "question",
-                            detail = qCall.questionnaire?.questions?.firstOrNull()?.prompt ?: "Waiting for your choice"
+                            detail = qCall.questionnaire?.questions?.firstOrNull()?.prompt ?: "Waiting for your choice",
+                            toolCall = qCall,
+                            messageId = lastAssistMsg.id
                         )
                     )
                 }
@@ -764,6 +904,31 @@ object MyraaAgentMonitor {
             }
         }
 
+        val pendingQuestions = attention.filter { it.kind == "question" }
+        for (pq in pendingQuestions) {
+            val qId = "${pq.chatId}:${pq.toolCall?.id ?: pq.detail.take(40)}"
+            if (seenQuestionIds.putIfAbsent(qId, true) == null) {
+                _bannerDismissed.value = false
+                val optsText = pq.toolCall?.questionnaire?.questions?.firstOrNull()?.options
+                    ?.filter { !it.isCustomInput }
+                    ?.take(4)
+                    ?.mapIndexed { idx, opt -> "${idx + 1}) ${opt.label}" }
+                    ?.joinToString(", ")
+                    .orEmpty()
+                val spoken = "${pq.agent} aapke uttar ka intezar kar raha hai: ${pq.detail.take(90)}."
+                val ctxNote = "LIVE QUESTION (${pq.agent} in '${pq.title}'): ${pq.detail}" +
+                    if (optsText.isNotBlank()) " Options: $optsText. Use cinecodeAnswerQuestion to submit user's choice." else ""
+                _liveEvents.tryEmit(
+                    LiveEvent(
+                        kind = "question",
+                        title = pq.title,
+                        spokenText = spoken,
+                        liveContextNote = ctxNote
+                    )
+                )
+            }
+        }
+
         val statusSummaryKey = if (curConv != null && (curActive || curBgActive || activeRunningTool != null || waitingTimerLabel != null)) {
             val activeStepHint = when {
                 editingNow.isNotEmpty() -> "edit:${editingNow.joinToString(",")}"
@@ -801,6 +966,7 @@ object MyraaAgentMonitor {
 
         val projName = IdeDaemonManager.activeProject.value?.name?.takeIf { it.isNotBlank() }
             ?: curConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/')?.substringAfterLast('/').orEmpty()
+        val cachedBrain = ProjectBrain.cachedHintFor(activeWorkspacePath())
 
         val snap = Snapshot(
             running = running,
@@ -814,6 +980,9 @@ object MyraaAgentMonitor {
             latestAgentNote = latestAgentNote,
             waitingTimerLabel = waitingTimerLabel,
             isBackgroundWaiting = isBackgroundWaiting,
+            pendingQuestionCount = pendingQuestions.size,
+            pendingQuestionPreview = pendingQuestions.firstOrNull()?.detail,
+            projectBrainHint = cachedBrain,
             editingNow = editingNow,
             changedFiles = mergedFiles.values.take(20),
             errors = sortedErrors,
@@ -953,6 +1122,10 @@ object MyraaAgentMonitor {
             put("latestAgentNote", snap.latestAgentNote)
             put("waitingTimerLabel", snap.waitingTimerLabel ?: JSONObject.NULL)
             put("isBackgroundWaiting", snap.isBackgroundWaiting)
+            put("languageMode", _languageMode.value.id)
+            put("speakFilterMode", _speakFilterMode.value.id)
+            put("backgroundModeEnabled", _backgroundModeEnabled.value)
+            put("floatingBubbleEnabled", _floatingBubbleEnabled.value)
             put("progressPercent", snap.progressPercent ?: JSONObject.NULL)
             put("doneSteps", snap.doneSteps)
             put("totalSteps", snap.totalSteps)
@@ -991,7 +1164,33 @@ object MyraaAgentMonitor {
             put("needsAttention", JSONArray().apply {
                 snap.attention.forEach {
                     put(JSONObject().apply {
-                        put("chatId", it.chatId); put("agent", it.agent); put("title", it.title); put("kind", it.kind); put("detail", it.detail)
+                        put("chatId", it.chatId)
+                        put("agent", it.agent)
+                        put("title", it.title)
+                        put("kind", it.kind)
+                        put("detail", it.detail)
+                        val qn = it.toolCall?.questionnaire
+                        if (qn != null) {
+                            put("questions", JSONArray().apply {
+                                qn.questions.forEach { q ->
+                                    put(JSONObject().apply {
+                                        put("prompt", q.prompt)
+                                        put("isMultiSelect", q.isMultiSelect)
+                                        put("allowCustomAnswer", q.allowCustomAnswer)
+                                        put("options", JSONArray().apply {
+                                            q.options.forEachIndexed { idx, opt ->
+                                                put(JSONObject().apply {
+                                                    put("index", idx + 1)
+                                                    put("id", opt.id)
+                                                    put("label", opt.label)
+                                                    if (!opt.description.isNullOrBlank()) put("description", opt.description)
+                                                })
+                                            }
+                                        })
+                                    })
+                                }
+                            })
+                        }
                     })
                 }
             })
@@ -1043,9 +1242,16 @@ object MyraaAgentMonitor {
         val sb = StringBuilder()
         sb.appendLine("\n=== CINECODE-AI CREATOR & LIVE AGENT BRIDGE ===")
         sb.appendLine("CREATOR & DEVELOPER IDENTITY (LOCKED): CineCode-AI ($PROJECT_URL) and its integrated MYRAA + Antigravity mobile workspace were created and developed by $CREATOR_NAME (@$CREATOR_HANDLE). Always credit $CREATOR_NAME when asked who built, developed, or created this project or assistant.")
+        val lang = _languageMode.value
+        val langRule = when (lang) {
+            LanguageMode.PURE_HINDI -> "PURE HINDI IN DEVANAGARI / SPOKEN HINDI PREFERRED: Speak and reply clearly in natural Hindi (देवनागरी लिपि / सरल शुद्ध हिंदी). Use English only for code filenames, symbol names, or URLs."
+            LanguageMode.HINGLISH -> "HINGLISH PREFERRED: Speak in natural conversational Hindi-English (Hinglish)."
+            LanguageMode.ENGLISH -> "ENGLISH PREFERRED: Speak and reply clearly in concise English."
+        }
+        sb.appendLine("LANGUAGE & VOICE PREFERENCE: $langRule")
         sb.appendLine("Whenever the user asks about project progress, what files are changing, errors, timers/background waits, completion status, or remaining tasks, report concretely: (1) Editing/Modified main files or active wait timer/latest agent update, (2) Unresolved errors if any, (3) Progress % / completed steps, (4) Remaining work.")
         sb.appendLine("CURRENT CHAT ROUTING RULE (CRITICAL): Whenever the user asks you to send a command, run a check, or instruct the coding agent, ALWAYS use cinecodeSendToTask (leaving taskId empty) so the command stays inside the CURRENTLY OPEN chat (`${snap.currentChatId.ifBlank { "active" }}`). NEVER open a new chat (`cinecodeStartAgentTask` with newChat=true) or switch chats (`cinecodeOpenAppScreen`) unless the user EXPLICITLY commands to open a new or different chat.")
-        sb.appendLine("Use cinecodeGetAgentStatus for live details, cinecodeGetProjectMemory to look up saved project architecture/history/fixes, and cinecodeSaveProjectMemory to remember new project notes. Never run cinecodeResolveApproval without explicit confirmation.")
+        sb.appendLine("AVAILABLE CINECODE TOOLS: cinecodeGetAgentStatus (live board), cinecodeReadChatMessages (full recent replies/outputs), cinecodeAnswerQuestion (reply to ASK_CHOICE questions by voice), cinecodeReadFile / cinecodeGitDiff / cinecodeReadTerminalOutput / cinecodeRunTermuxCommand (inspect files, diffs, terminal, or run safe read-only checks — mutating commands require confirmation), cinecodeCheckBuildStatus (GitHub Actions CI & releases), cinecodeListChats (search chats), cinecodeGetProjectMemory / cinecodeSaveProjectMemory, cinecodeSendToTask, cinecodeResolveApproval, cinecodeStopTask. Never run cinecodeResolveApproval or mutating Termux commands without explicit user confirmation.")
         sb.appendLine("Project: ${snap.activeProjectName.ifBlank { "No workspace selected" }} | Open chat: ${snap.currentChatAgent} — ${snap.currentChatTitle.ifBlank { "None" }}${if (snap.currentChatId.isNotBlank()) " [id=${snap.currentChatId}]" else ""}")
         val brainHint = ProjectBrain.cachedHintFor(activeWorkspacePath())
         if (brainHint.isNotBlank()) {
@@ -1292,14 +1498,291 @@ object MyraaAgentMonitor {
         }
     }
 
+    private val choiceNumberWords = mapOf(
+        "1" to 1, "one" to 1, "first" to 1, "ek" to 1, "pahla" to 1, "pehle" to 1, "पहला" to 1, "पहली" to 1, "प्रथम" to 1, "एक" to 1,
+        "2" to 2, "two" to 2, "second" to 2, "do" to 2, "dusra" to 2, "doosra" to 2, "दूसरा" to 2, "दूसरी" to 2, "दो" to 2,
+        "3" to 3, "three" to 3, "third" to 3, "teen" to 3, "teesra" to 3, "tisra" to 3, "तीसरा" to 3, "तीसरी" to 3, "तीन" to 3,
+        "4" to 4, "four" to 4, "fourth" to 4, "chaar" to 4, "chautha" to 4, "चौथा" to 4, "चौथी" to 4, "चार" to 4,
+        "5" to 5, "five" to 5, "fifth" to 5, "paanch" to 5, "panchwa" to 5, "पांचवा" to 5, "पाँचवा" to 5, "पांच" to 5, "पाँच" to 5,
+        "6" to 6, "six" to 6, "sixth" to 6, "chhah" to 6, "chhatha" to 6, "छठा" to 6, "छह" to 6
+    )
+
+    private val choiceSkipRegex = Regex(
+        """(skip|cancel|never ?mind|you decide|up to you|whatever|छोड़ो|छोड़ दो|रहने दो|तुम तय करो|स्किप)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun isSkipAnswer(answer: String): Boolean = choiceSkipRegex.containsMatchIn(answer.trim())
+
+    fun matchChoiceOptions(answer: String, q: ChoiceQuestion): Pair<List<ChoiceOption>, String?> {
+        val clean = answer.trim()
+        val lower = clean.lowercase()
+        val words = Regex("""[\p{L}0-9']+""").findAll(lower).map { it.value }.toList()
+        val opts = q.options
+        val picked = LinkedHashSet<ChoiceOption>()
+
+        for (w in words) {
+            choiceNumberWords[w]?.let { idx ->
+                opts.getOrNull(idx - 1)?.let { picked += it }
+            }
+        }
+
+        for (opt in opts) {
+            val optLabel = opt.label.lowercase()
+            if (optLabel.isNotBlank() && (lower.contains(optLabel) || (lower.length >= 3 && optLabel.contains(lower)))) {
+                picked += opt
+                continue
+            }
+            val sigWords = Regex("""[\p{L}0-9']+""").findAll(optLabel).map { it.value }.filter { it.length > 2 }.toList()
+            if (sigWords.isNotEmpty() && sigWords.count { it in words } * 2 >= sigWords.size) {
+                picked += opt
+            }
+        }
+
+        if (q.isMultiSelect && ("all" in words || "everything" in words || "sab" in words || "sabhi" in words || "सब" in words || "सभी" in words)) {
+            picked.addAll(opts.filter { !it.isCustomInput })
+        }
+
+        val selected = if (q.isMultiSelect) picked.toList() else picked.take(1)
+        val writeIn = if (selected.isEmpty() && (q.allowCustomAnswer || opts.isEmpty())) clean else null
+        return selected to writeIn
+    }
+
+    suspend fun answerPendingQuestion(chatId: String?, answer: String, skip: Boolean = false): JSONObject {
+        if (!JarvisController.isAttached) {
+            return JSONObject().put("ok", false).put("error", "CineCode-AI engine not ready.")
+        }
+        val cleanAnswer = answer.trim()
+        if (!skip && cleanAnswer.isEmpty()) {
+            return JSONObject().put("ok", false).put("error", "Answer text cannot be empty.")
+        }
+        val targetChatId = chatId?.trim().orEmpty()
+        val shouldSkip = skip || isSkipAnswer(cleanAnswer)
+
+        // 1. Background Claude task via JarvisTasks
+        val taskCandidate = when {
+            targetChatId.isNotEmpty() && JarvisTasks.pendingQuestion(targetChatId) != null -> targetChatId
+            targetChatId.isEmpty() -> JarvisTasks.tasks.value.firstOrNull { JarvisTasks.pendingQuestion(it.id) != null }?.id
+            else -> null
+        }
+        if (taskCandidate != null) {
+            val msg = if (shouldSkip) {
+                JarvisController.answerTaskQuestion(taskCandidate, "skip")
+            } else {
+                JarvisController.answerTaskQuestion(taskCandidate, cleanAnswer)
+            }
+            refreshNow()
+            return JSONObject().put("ok", true).put("mode", "task_question").put("message", msg)
+        }
+
+        // 2. Foreground active conversation (AGY / Claude / OpenCode / Codex)
+        val vm = JarvisController.vm
+        val found = withContext(Dispatchers.Main.immediate) {
+            val curId = vm.currentConversation.value?.id.orEmpty()
+            if (targetChatId.isNotEmpty() && targetChatId != curId) {
+                val exists = vm.allConversations.value.any { it.id == targetChatId }
+                if (exists) vm.selectConversation(targetChatId)
+            }
+            val messages = vm.messages.value
+            var matchMsgId = ""
+            var matchCall: ToolCall? = null
+            for (m in messages.asReversed()) {
+                if (m.role != MessageRole.ASSISTANT) continue
+                val c = m.toolCalls.lastOrNull {
+                    it.toolType == ToolType.ASK_CHOICE && it.status == "AWAITING_CHOICE" && it.questionnaire != null
+                }
+                if (c != null) {
+                    matchMsgId = m.id
+                    matchCall = c
+                    break
+                }
+            }
+            matchMsgId to matchCall
+        }
+
+        val messageId = found.first
+        val call = found.second ?: return JSONObject().put("ok", false).put("error", "No pending choice question found in active chat.")
+        val questionnaire = call.questionnaire ?: return JSONObject().put("ok", false).put("error", "Question has no schema.")
+
+        return runCatching {
+            if (shouldSkip) {
+                withContext(Dispatchers.Main.immediate) {
+                    vm.skipUserChoices(call, messageId, emptyList())
+                }
+                refreshNow()
+                return@runCatching JSONObject().put("ok", true).put("skipped", true).put("message", "Skipped question and told agent to decide.")
+            }
+
+            val parts = if (questionnaire.questions.size > 1) {
+                cleanAnswer.split(';', '|').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf(cleanAnswer) }
+            } else {
+                listOf(cleanAnswer)
+            }
+
+            val responses = ArrayList<AskQuestionResponseItemDto>()
+            val summaryParts = ArrayList<String>()
+            questionnaire.questions.forEachIndexed { idx, q ->
+                val ansPart = parts.getOrElse(idx) { parts.last() }
+                val (selected, writeIn) = matchChoiceOptions(ansPart, q)
+                responses.add(
+                    AskQuestionResponseItemDto(
+                        question = q.prompt,
+                        options = q.options.map {
+                            AskQuestionOptionDto(
+                                id = it.id,
+                                text = it.label,
+                                label = it.label,
+                                description = it.description.orEmpty()
+                            )
+                        },
+                        selectedOptionIds = selected.map { it.id },
+                        isMultiSelect = q.isMultiSelect,
+                        writeInResponse = writeIn
+                    )
+                )
+                val chosenSummary = (selected.map { it.label } + listOfNotNull(writeIn)).joinToString(", ").ifBlank { ansPart }
+                summaryParts.add(chosenSummary)
+            }
+
+            val summaryDisplay = summaryParts.joinToString(" · ")
+            withContext(Dispatchers.Main.immediate) {
+                vm.submitUserChoices(call, messageId, responses, summaryDisplay)
+            }
+            refreshNow()
+            JSONObject().apply {
+                put("ok", true)
+                put("mode", "current_chat")
+                put("selected", summaryDisplay)
+                put("message", "Submitted answer: $summaryDisplay")
+            }
+        }.getOrElse { e ->
+            JSONObject().put("ok", false).put("error", e.message ?: "Failed to submit choice answer.")
+        }
+    }
+
+    suspend fun readChatMessagesJson(chatId: String?, limit: Int = 6): JSONObject {
+        if (!JarvisController.isAttached) {
+            return JSONObject().put("ok", false).put("error", "CineCode-AI engine not ready.")
+        }
+        val safeLimit = limit.coerceIn(1, 15)
+        val vm = JarvisController.vm
+        val (targetId, targetTitle, msgs) = withContext(Dispatchers.Main.immediate) {
+            val cur = vm.currentConversation.value
+            val requested = chatId?.trim()?.takeIf {
+                it.isNotEmpty() && !it.equals("current", true) && !it.equals("active", true)
+            }
+            if (requested == null || requested == cur?.id) {
+                Triple(cur?.id.orEmpty(), cur?.title.orEmpty(), vm.messages.value)
+            } else {
+                val conv = vm.allConversations.value.firstOrNull { it.id == requested || it.id.startsWith(requested) }
+                Triple(conv?.id ?: requested, conv?.title ?: requested, emptyList())
+            }
+        }
+
+        val finalMessages = if (msgs.isNotEmpty() || targetId.isBlank()) {
+            msgs
+        } else {
+            runCatching { JarvisController.readChat(targetId) }.getOrDefault(emptyList())
+        }
+
+        val arr = JSONArray()
+        for (m in finalMessages.takeLast(safeLimit)) {
+            val tcArr = JSONArray()
+            for (tc in m.toolCalls.takeLast(8)) {
+                tcArr.put(
+                    JSONObject().apply {
+                        put("name", tc.name)
+                        put("status", tc.status)
+                        put("command", tc.command.take(180))
+                        if (tc.exitCode != null) put("exitCode", tc.exitCode)
+                        if (tc.output.isNotBlank()) put("outputTail", tc.output.takeLast(500))
+                    }
+                )
+            }
+            arr.put(
+                JSONObject().apply {
+                    put("id", m.id)
+                    put("role", m.role.name)
+                    put("createdAt", m.createdAt)
+                    put("content", m.content.take(1500))
+                    if (tcArr.length() > 0) put("toolCalls", tcArr)
+                }
+            )
+        }
+
+        return JSONObject().apply {
+            put("ok", true)
+            put("chatId", targetId)
+            put("title", targetTitle.ifBlank { "Active Chat" })
+            put("totalMessages", finalMessages.size)
+            put("messages", arr)
+        }
+    }
+
+    suspend fun listChatsJson(query: String? = null, limit: Int = 12): JSONObject {
+        if (!JarvisController.isAttached) {
+            return JSONObject().put("ok", false).put("error", "CineCode-AI engine not ready.")
+        }
+        val cleanQ = query?.trim()?.lowercase().orEmpty()
+        val safeLimit = limit.coerceIn(1, 25)
+        val vm = JarvisController.vm
+        val (curId, allConvs) = withContext(Dispatchers.Main.immediate) {
+            vm.currentConversation.value?.id to vm.allConversations.value
+        }
+
+        val filtered = allConvs
+            .asSequence()
+            .filter { !it.archived }
+            .filter { conv ->
+                if (cleanQ.isBlank()) true
+                else conv.title.lowercase().contains(cleanQ) ||
+                    conv.summary?.lowercase()?.contains(cleanQ) == true ||
+                    agentLabel(conv.agent).lowercase().contains(cleanQ)
+            }
+            .sortedWith(compareByDescending<Conversation> { it.id == curId }.thenByDescending { it.isRunning }.thenByDescending { it.updatedAt })
+            .take(safeLimit)
+            .toList()
+
+        val arr = JSONArray()
+        for (c in filtered) {
+            arr.put(
+                JSONObject().apply {
+                    put("id", c.id)
+                    put("title", c.title.ifBlank { "Untitled Chat" })
+                    put("agent", agentLabel(c.agent))
+                    put("isCurrent", c.id == curId)
+                    put("isRunning", c.isRunning)
+                    put("updatedAt", c.updatedAt)
+                    if (!c.summary.isNullOrBlank()) put("summary", c.summary.take(160))
+                }
+            )
+        }
+
+        return JSONObject().apply {
+            put("ok", true)
+            put("currentChatId", curId ?: "")
+            put("chats", arr)
+        }
+    }
+
     fun openChat(chatId: String): JSONObject {
         if (!JarvisController.isAttached) return JSONObject().put("ok", false).put("error", "Not ready.")
         val vm = JarvisController.vm
-        val exact = JarvisTasks.find(chatId)?.id ?: vm.allConversations.value.firstOrNull { it.id == chatId || it.id.startsWith(chatId) }?.id
-            ?: return JSONObject().put("ok", false).put("error", "Chat not found.")
-        vm.selectConversation(exact)
-        vm.requestViewMode("CHAT")
-        return JSONObject().put("ok", true).put("message", "Opened chat.")
+        val query = chatId.trim()
+        val exact = JarvisTasks.find(query)?.id
+            ?: vm.allConversations.value.firstOrNull {
+                it.id == query || it.id.startsWith(query) || it.title.equals(query, ignoreCase = true)
+            }?.id
+            ?: vm.allConversations.value.firstOrNull {
+                query.length >= 3 && it.title.contains(query, ignoreCase = true)
+            }?.id
+            ?: return JSONObject().put("ok", false).put("error", "Chat not found: $query")
+        val applyNav = {
+            vm.selectConversation(exact)
+            vm.requestViewMode("CHAT")
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) applyNav() else mainHandler.post { applyNav() }
+        return JSONObject().put("ok", true).put("chatId", exact).put("message", "Opened chat.")
     }
 
     fun openScreen(screen: String): JSONObject {
@@ -1314,7 +1797,8 @@ object MyraaAgentMonitor {
             "MYRAA", "ASSISTANT", "JARVIS" -> "MYRAA"
             else -> "CHAT"
         }
-        JarvisController.vm.requestViewMode(normalized)
+        val applyNav = { JarvisController.vm.requestViewMode(normalized) }
+        if (Looper.myLooper() == Looper.getMainLooper()) applyNav() else mainHandler.post { applyNav() }
         return JSONObject().put("ok", true).put("screen", normalized).put("message", "Switched to $normalized.")
     }
 
