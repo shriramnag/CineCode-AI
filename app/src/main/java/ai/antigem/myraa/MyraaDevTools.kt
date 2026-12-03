@@ -571,7 +571,7 @@ object MyraaDevTools {
         watchedRunId = runId
         buildWatchJob?.cancel()
         buildWatchJob = watchScope.launch {
-            repeat(45) {
+            for (attempt in 0 until 45) {
                 if (!isActive || !_buildWatcherEnabled.value) return@launch
                 delay(25_000L)
                 val runJson = fetchGitHubJson("https://api.github.com/repos/${ref.fullName}/actions/runs/$runId") ?: continue
