@@ -7,15 +7,15 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341177,
-    "version_name": "2.0.6-beta.10",
+    "version_code": 341178,
+    "version_name": "2.0.6-beta.11",
     "changelog": [
+      "fix(myraa): sync live schedule timers, clear resolved errors, and route commands to current open chat",
       "build(ci): verify permanent release keystore from RELEASE_KEYSTORE_BASE64",
       "fix(memory): exclude regenerated INDEX.md from backup skip count",
       "feat(updater,rea-video): fix multi-branch auto-update popup and integrate rea-video CLI + skill",
       "chore(rebrand): use CineCode-AI paths and shriramnag/cinecode_plugins for checkpoints, plugins, and backups",
-      "feat(myraa): add live file/error/completion reporting and immutable creator identity",
-      "fix(myraa): use ChoiceQuestion.prompt field in MyraaAgentMonitor"
+      "feat(myraa): add live file/error/completion reporting and immutable creator identity"
     ]
   }
 }
