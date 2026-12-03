@@ -784,6 +784,50 @@ object MyraaVideoTools {
         }
     }
 
+    data class NarrationScene(
+        val sceneNumber: Int,
+        val section: String,
+        val startSec: Double,
+        val endSec: Double,
+        val targetWords: Int,
+        val guidance: String
+    ) {
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("sceneNumber", sceneNumber)
+            put("section", section)
+            put("startSec", startSec)
+            put("endSec", endSec)
+            put("targetWords", targetWords)
+            put("guidance", guidance)
+        }
+    }
+
+    data class NarrationBlueprint(
+        val topic: String,
+        val format: VideoAspectFormat,
+        val durationSec: Int,
+        val targetWordCount: Int,
+        val cleanFrames: Boolean = true,
+        val burnSubtitles: Boolean = false,
+        val voiceProfile: String = "Shriram original voice (KikiVoice.ai)",
+        val voiceSamplePath: String = DEFAULT_CLONED_VOICE_SAMPLE,
+        val scenes: List<NarrationScene>
+    ) {
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("topic", topic)
+            put("format", format.id)
+            put("width", format.width)
+            put("height", format.height)
+            put("durationSec", durationSec)
+            put("targetWordCount", targetWordCount)
+            put("cleanFrames", cleanFrames)
+            put("burnSubtitles", burnSubtitles)
+            put("voiceProfile", voiceProfile)
+            put("voiceSamplePath", voiceSamplePath)
+            put("scenes", JSONArray().apply { scenes.forEach { put(it.toJson()) } })
+        }
+    }
+
     /**
      * Pure deterministic script blueprint builder tailored for Shriram's cloned voice
      * (natural Hindi cadence ~2.3 words/sec) across 9:16 Shorts and 16:9 Long Videos.
@@ -792,7 +836,7 @@ object MyraaVideoTools {
         topic: String,
         durationSec: Int = 45,
         format: VideoAspectFormat = VideoAspectFormat.SHORTS_9_16
-    ): JSONObject {
+    ): NarrationBlueprint {
         val safeSec = durationSec.coerceIn(15, 1800)
         val totalWords = (safeSec * 2.3).toInt().coerceAtLeast(30)
         val sections = if (format == VideoAspectFormat.LONG_16_9) {
@@ -811,36 +855,32 @@ object MyraaVideoTools {
             )
         }
 
-        val slots = JSONArray()
+        val slots = ArrayList<NarrationScene>(sections.size)
         var cursorSec = 0.0
         sections.forEachIndexed { idx, (label, weight, hint) ->
             val segSec = if (idx == sections.lastIndex) (safeSec - cursorSec).coerceAtLeast(1.0)
             else ((safeSec * weight) * 10.0).toInt() / 10.0
             val endSec = (cursorSec + segSec).coerceAtMost(safeSec.toDouble())
-            slots.put(JSONObject().apply {
-                put("sceneNumber", idx + 1)
-                put("section", label)
-                put("startSec", cursorSec)
-                put("endSec", endSec)
-                put("targetWords", (totalWords * weight).toInt().coerceAtLeast(8))
-                put("guidance", hint)
-            })
+            slots.add(
+                NarrationScene(
+                    sceneNumber = idx + 1,
+                    section = label,
+                    startSec = cursorSec,
+                    endSec = endSec,
+                    targetWords = (totalWords * weight).toInt().coerceAtLeast(8),
+                    guidance = hint
+                )
+            )
             cursorSec = endSec
         }
 
-        return JSONObject().apply {
-            put("topic", topic.trim())
-            put("format", format.id)
-            put("width", format.width)
-            put("height", format.height)
-            put("durationSec", safeSec)
-            put("targetWordCount", totalWords)
-            put("cleanFrames", true)
-            put("burnSubtitles", false)
-            put("voiceProfile", "Shriram original voice (KikiVoice.ai)")
-            put("voiceSamplePath", DEFAULT_CLONED_VOICE_SAMPLE)
-            put("scenes", slots)
-        }
+        return NarrationBlueprint(
+            topic = topic.trim(),
+            format = format,
+            durationSec = safeSec,
+            targetWordCount = totalWords,
+            scenes = slots
+        )
     }
 
     /**
@@ -983,14 +1023,12 @@ object MyraaVideoTools {
             appContext()?.let { ctx ->
                 NotesRepository.init(ctx)
                 val body = buildString {
-                    appendLine("विषय: $cleanTopic (${fmtSpec.label}, ${blueprint.optInt("durationSec")}s)")
-                    appendLine("आवाज़: ${blueprint.optString("voiceProfile")}")
+                    appendLine("विषय: $cleanTopic (${fmtSpec.label}, ${blueprint.durationSec}s)")
+                    appendLine("आवाज़: ${blueprint.voiceProfile}")
                     appendLine("नियम: क्लीन विज़ुअल फ्रेम (बिना ऑन-स्क्रीन सबटाइटल)")
                     appendLine()
-                    val sc = blueprint.optJSONArray("scenes") ?: JSONArray()
-                    for (i in 0 until sc.length()) {
-                        val s = sc.getJSONObject(i)
-                        appendLine("सीन ${s.optInt("sceneNumber")} (${s.optDouble("startSec")}s-${s.optDouble("endSec")}s | ~${s.optInt("targetWords")} शब्द) [${s.optString("section")}]: ${s.optString("guidance")}")
+                    blueprint.scenes.forEach { s ->
+                        appendLine("सीन ${s.sceneNumber} (${s.startSec}s-${s.endSec}s | ~${s.targetWords} शब्द) [${s.section}]: ${s.guidance}")
                     }
                 }.trim()
                 val created = NotesRepository.create(
@@ -1002,8 +1040,8 @@ object MyraaVideoTools {
             }
         }
 
-        blueprint.put("ok", true)
-        if (noteId.isNotBlank()) blueprint.put("savedNoteId", noteId)
-        blueprint
+        val jsonOut = blueprint.toJson().put("ok", true)
+        if (noteId.isNotBlank()) jsonOut.put("savedNoteId", noteId)
+        jsonOut
     }
 }

@@ -202,20 +202,20 @@ class MyraaEnhancementsTest {
             durationSec = 45,
             format = MyraaVideoTools.VideoAspectFormat.SHORTS_9_16
         )
-        assertEquals("9:16", shorts.getString("format"))
-        assertTrue(shorts.getBoolean("cleanFrames"))
-        assertFalse(shorts.getBoolean("burnSubtitles"))
-        assertEquals(MyraaVideoTools.DEFAULT_CLONED_VOICE_SAMPLE, shorts.getString("voiceSamplePath"))
-        assertEquals(3, shorts.getJSONArray("scenes").length())
+        assertEquals(MyraaVideoTools.VideoAspectFormat.SHORTS_9_16, shorts.format)
+        assertTrue(shorts.cleanFrames)
+        assertFalse(shorts.burnSubtitles)
+        assertEquals(MyraaVideoTools.DEFAULT_CLONED_VOICE_SAMPLE, shorts.voiceSamplePath)
+        assertEquals(3, shorts.scenes.size)
 
         val longVideo = MyraaVideoTools.buildNarrationBlueprint(
             topic = "पूर्ण AI ऐप निर्माण",
             durationSec = 300,
             format = MyraaVideoTools.VideoAspectFormat.LONG_16_9
         )
-        assertEquals("16:9", longVideo.getString("format"))
-        assertEquals(1920, longVideo.getInt("width"))
-        assertEquals(1080, longVideo.getInt("height"))
-        assertEquals(5, longVideo.getJSONArray("scenes").length())
+        assertEquals(MyraaVideoTools.VideoAspectFormat.LONG_16_9, longVideo.format)
+        assertEquals(1920, longVideo.format.width)
+        assertEquals(1080, longVideo.format.height)
+        assertEquals(5, longVideo.scenes.size)
     }
 }
