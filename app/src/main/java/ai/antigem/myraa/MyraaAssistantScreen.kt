@@ -131,6 +131,7 @@ fun MyraaAssistantScreen(
     val videoFormatPref by MyraaAgentMonitor.videoFormatPref.collectAsState()
     val buildWatcherEnabled by MyraaDevTools.buildWatcherEnabled.collectAsState()
     val videoRenderState by MyraaVideoTools.renderState.collectAsState()
+    val voiceStudioState by MyraaVoiceStudio.state.collectAsState()
     val transcriptHistory by MyraaAgentMonitor.transcriptHistory.collectAsState()
     val buildSummary by MyraaDevTools.latestBuildStatus.collectAsState()
 
@@ -140,6 +141,7 @@ fun MyraaAssistantScreen(
     var quickMemoryNote by remember { mutableStateOf("") }
     var checkingBuild by remember { mutableStateOf(false) }
     var selectedVideoSource by remember { mutableStateOf("") }
+    var selectedCastRole by remember { mutableStateOf(MyraaVoiceStudio.CharacterRole.HERO_SHRIRAM) }
     var pendingPermCallback by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var pendingWebPermRequest by remember { mutableStateOf<PermissionRequest?>(null) }
 
@@ -1091,6 +1093,94 @@ fun MyraaAssistantScreen(
                                         else res.optString("error", "Script failed"),
                                         if (res.optBoolean("ok")) ChatToastType.SUCCESS else ChatToastType.ERROR
                                     )
+                                }
+                            }
+                        }
+                        // Free Multi-Character Voice Studio (Google AI Studio TTS + KikiVoice Browser)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("CAST:", color = Color.White.copy(alpha = 0.55f), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                            listOf(
+                                MyraaVoiceStudio.CharacterRole.HERO_SHRIRAM,
+                                MyraaVoiceStudio.CharacterRole.GIRL,
+                                MyraaVoiceStudio.CharacterRole.BOY,
+                                MyraaVoiceStudio.CharacterRole.ELDERLY,
+                                MyraaVoiceStudio.CharacterRole.CHILD
+                            ).forEach { cr ->
+                                val picked = selectedCastRole == cr
+                                Text(
+                                    text = cr.label,
+                                    color = if (picked) Color(0xFF020205) else Color.White,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (picked) HudGreen else Color.White.copy(alpha = 0.08f))
+                                        .clickable { selectedCastRole = cr }
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        if (voiceStudioState.lastMessage.isNotBlank()) {
+                            Text(
+                                text = voiceStudioState.lastMessage,
+                                color = if (voiceStudioState.isError) HudRed else HudGreen,
+                                fontSize = 9.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MiniActionButton(
+                                label = if (voiceStudioState.busy) "Generating..." else "AI Voice",
+                                color = HudGreen,
+                                icon = Icons.Default.Mic
+                            ) {
+                                if (!voiceStudioState.busy) {
+                                    val txt = quickGoal.trim().ifBlank {
+                                        "नमस्ते! यह ${selectedCastRole.label} की आवाज़ का वीडियो डायलॉग सैंपल है।"
+                                    }
+                                    scope.launch {
+                                        val res = MyraaVoiceStudio.generateCharacterVoiceJson(
+                                            text = txt,
+                                            role = selectedCastRole.id,
+                                            attachToScene = 1
+                                        )
+                                        AppToastHelper.showToast(
+                                            if (res.optBoolean("ok")) "${selectedCastRole.label} आवाज तैयार है!"
+                                            else res.optString("error", "TTS failed"),
+                                            if (res.optBoolean("ok")) ChatToastType.SUCCESS else ChatToastType.ERROR
+                                        )
+                                    }
+                                }
+                            }
+                            MiniActionButton("KikiVoice.ai", HudCyan, Icons.Default.OpenInNew) {
+                                scope.launch {
+                                    boardExpanded = false
+                                    MyraaVoiceStudio.openKikiVoiceInBrowserJson(
+                                        scriptToCopy = quickGoal.trim().takeIf { it.isNotBlank() }
+                                    )
+                                }
+                            }
+                            MiniActionButton("Sync Clip", HudAmber, Icons.Default.Check) {
+                                scope.launch {
+                                    val scanned = MyraaVoiceStudio.scanUserVoiceClipsJson(limit = 5)
+                                    val firstVoice = voiceStudioState.latestAudioPath.takeIf { it.isNotBlank() }
+                                        ?: scanned.optJSONArray("clips")?.optJSONObject(0)?.optString("path").orEmpty()
+                                    if (firstVoice.isBlank()) {
+                                        AppToastHelper.showToast("No voice clip found yet", ChatToastType.INFO)
+                                    } else {
+                                        val upd = MyraaVideoTools.buildVideoEditPlanJson(
+                                            sources = emptyList(),
+                                            action = "update_scene",
+                                            sceneIndex = 1,
+                                            voiceoverPath = firstVoice
+                                        )
+                                        AppToastHelper.showToast(
+                                            if (upd.optBoolean("ok")) "Voice synced: ${firstVoice.substringAfterLast('/')}"
+                                            else upd.optString("error", "Create a video plan first"),
+                                            if (upd.optBoolean("ok")) ChatToastType.SUCCESS else ChatToastType.INFO
+                                        )
+                                    }
                                 }
                             }
                         }

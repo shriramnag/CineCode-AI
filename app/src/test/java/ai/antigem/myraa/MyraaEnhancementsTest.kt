@@ -218,4 +218,25 @@ class MyraaEnhancementsTest {
         assertEquals(1080, longVideo.format.height)
         assertEquals(5, longVideo.scenes.size)
     }
+
+    @Test
+    fun voiceStudioMapsHindiCharacterRolesBuildsMultiSpeakerAndCreatesValidWav() {
+        assertEquals(MyraaVoiceStudio.CharacterRole.GIRL, MyraaVoiceStudio.CharacterRole.fromInput("लड़की"))
+        assertEquals(MyraaVoiceStudio.CharacterRole.BOY, MyraaVoiceStudio.CharacterRole.fromInput("लड़का"))
+        assertEquals(MyraaVoiceStudio.CharacterRole.ELDERLY, MyraaVoiceStudio.CharacterRole.fromInput("बुजुर्ग दादाजी"))
+        assertEquals(MyraaVoiceStudio.CharacterRole.CHILD, MyraaVoiceStudio.CharacterRole.fromInput("बच्चा"))
+        assertEquals(MyraaVoiceStudio.CharacterRole.HERO_SHRIRAM, MyraaVoiceStudio.CharacterRole.fromInput("श्रीराम"))
+
+        val dialogue = MyraaVoiceStudio.parseDialogueLines("राहुल: नमस्ते!\nप्रिया: कैसे हो?", defaultRole = MyraaVoiceStudio.CharacterRole.BOY)
+        assertEquals(2, dialogue.size)
+        assertEquals("राहुल", dialogue[0].speaker)
+        assertEquals("प्रिया", dialogue[1].speaker)
+
+        val pcm = ByteArray(100) { it.toByte() }
+        val wav = MyraaVoiceStudio.pcmToWavBytes(pcm, sampleRate = 24_000, channels = 1, bitsPerSample = 16)
+        assertEquals(144, wav.size)
+        assertEquals("RIFF", String(wav, 0, 4, Charsets.US_ASCII))
+        assertEquals("WAVE", String(wav, 8, 4, Charsets.US_ASCII))
+        assertEquals("data", String(wav, 36, 4, Charsets.US_ASCII))
+    }
 }

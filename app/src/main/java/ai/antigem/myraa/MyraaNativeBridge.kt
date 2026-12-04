@@ -143,7 +143,12 @@ class MyraaNativeBridge(
             "cinecodeRunRoutine",
             "cinecodeDeviceDiagnostics",
             "cinecodeMediaControl",
-            "cinecodePcSshControl"
+            "cinecodePcSshControl",
+            "cinecodeGenerateCharacterVoice",
+            "cinecodeTranscribeAudio",
+            "cinecodeOpenKikiVoice",
+            "cinecodeListVoiceClips",
+            "cinecodeAttachVoiceToScene"
         )
 
         @Volatile
@@ -587,6 +592,54 @@ class MyraaNativeBridge(
                     "confirmed" to prop("BOOLEAN", "Required before switching PC or running mutating SSH commands")
                 )
             )
+            decls.put(
+                toolSchema(
+                    "cinecodeGenerateCharacterVoice",
+                    "Generate realistic free Hindi voiceover audio (.wav) using Google AI Studio Gemini TTS (gemini-2.5-flash-preview-tts) for single or multi-character dialogue (लड़की/girl, लड़का/boy, बुजुर्ग/elderly, बच्चा/child, श्रीराम/narrator) and optionally attach to a video scene.",
+                    listOf("text"),
+                    "text" to prop("STRING", "Hindi narration text, or multi-character dialogue like 'राहुल: नमस्ते!\\nप्रिया: कैसे हो?'"),
+                    "role" to prop("STRING", "Character role: लड़की, लड़का, बुजुर्ग, बच्चा, युवती, श्रीराम"),
+                    "speakersJson" to prop("STRING", "Optional JSON map of speaker name -> role, e.g. {\"राहुल\":\"लड़का\",\"दादाजी\":\"बुजुर्ग\"}"),
+                    "styleNote" to prop("STRING", "Optional acting tone/pace instruction in Hindi or English"),
+                    "attachToScene" to prop("INTEGER", "Optional 1-based scene number in edit_plan.json to attach generated audio"),
+                    "planPath" to prop("STRING", "Optional edit_plan.json path")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeTranscribeAudio",
+                    "Free Google AI Studio Speech-to-Text (gemini-2.5-flash) returning timestamped spoken segments from any audio or video clip for scene sync (never burns subtitles on video frames).",
+                    listOf("audioPath"),
+                    "audioPath" to prop("STRING", "Path to .mp3, .wav, .m4a, or .mp4 file"),
+                    "languageHint" to prop("STRING", "Expected language (default Hindi)")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeOpenKikiVoice",
+                    "Copy a Hindi script safely to clipboard and open https://kikivoice.ai inside CineCode-AI's built-in Browser for free Voice Cloning / Voice Design.",
+                    emptyList(),
+                    "script" to prop("STRING", "Optional Hindi dialogue/script text to copy to clipboard first")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeListVoiceClips",
+                    "List Shriram's saved cloned voice sample (shriram_cloned_voice_sample.mp3), downloaded KikiVoice clips, and generated Gemini TTS .wav files.",
+                    emptyList(),
+                    "limit" to prop("INTEGER", "Max audio files to list (default 20)")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeAttachVoiceToScene",
+                    "Attach an existing .wav or .mp3 voice file (KikiVoice download or Gemini TTS output) onto a scene in edit_plan.json for audio-synced video editing.",
+                    listOf("voicePath"),
+                    "voicePath" to prop("STRING", "Audio file path to sync into scene"),
+                    "sceneIndex" to prop("INTEGER", "1-based scene number (default 1)"),
+                    "planPath" to prop("STRING", "Optional edit_plan.json path")
+                )
+            )
             return decls
         }
 
@@ -808,6 +861,31 @@ class MyraaNativeBridge(
                     user = fnArgs.optString("user", "").takeIf { it.isNotBlank() },
                     password = fnArgs.optString("password", "").takeIf { it.isNotBlank() },
                     confirmed = fnArgs.optBoolean("confirmed", false)
+                )
+                "cinecodeGenerateCharacterVoice" -> MyraaVoiceStudio.generateCharacterVoiceJson(
+                    text = fnArgs.optString("text", ""),
+                    role = fnArgs.optString("role", "").takeIf { it.isNotBlank() },
+                    speakersJson = fnArgs.optString("speakersJson", "").takeIf { it.isNotBlank() },
+                    styleNote = fnArgs.optString("styleNote", "").takeIf { it.isNotBlank() },
+                    attachToScene = fnArgs.optInt("attachToScene", 0).takeIf { it > 0 },
+                    planPath = fnArgs.optString("planPath", "").takeIf { it.isNotBlank() }
+                )
+                "cinecodeTranscribeAudio" -> MyraaVoiceStudio.transcribeAudioJson(
+                    audioPath = fnArgs.optString("audioPath", ""),
+                    languageHint = fnArgs.optString("languageHint", "Hindi")
+                )
+                "cinecodeOpenKikiVoice" -> MyraaVoiceStudio.openKikiVoiceInBrowserJson(
+                    scriptToCopy = fnArgs.optString("script", "").takeIf { it.isNotBlank() }
+                )
+                "cinecodeListVoiceClips" -> MyraaVoiceStudio.scanUserVoiceClipsJson(
+                    limit = fnArgs.optInt("limit", 20)
+                )
+                "cinecodeAttachVoiceToScene" -> MyraaVideoTools.buildVideoEditPlanJson(
+                    sources = emptyList(),
+                    planPath = fnArgs.optString("planPath", "").takeIf { it.isNotBlank() },
+                    action = "update_scene",
+                    sceneIndex = fnArgs.optInt("sceneIndex", 1).coerceAtLeast(1),
+                    voiceoverPath = fnArgs.optString("voicePath", "")
                 )
                 else -> JSONObject().put("ok", false).put("error", "Unknown tool $fnName")
             }
