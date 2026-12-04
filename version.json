@@ -7,15 +7,15 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341181,
-    "version_name": "2.0.6-beta.14",
+    "version_code": 341182,
+    "version_name": "2.0.6-beta.15",
     "changelog": [
+      "feat(myraa-voice): integrate Google AI Studio multi-character Hindi TTS + STT and KikiVoice.ai browser helper",
       "fix(myraa): use typed NarrationBlueprint data class for JVM-safe unit testing",
       "fix(myraa): use explicit for-loop in GitHub build watcher",
       "fix(myraa): handle Devanagari vowel marks and token-safe read-only shell classification",
       "fix(myraa): sync live schedule timers, clear resolved errors, and route commands to current open chat",
-      "build(ci): verify permanent release keystore from RELEASE_KEYSTORE_BASE64",
-      "fix(memory): exclude regenerated INDEX.md from backup skip count"
+      "build(ci): verify permanent release keystore from RELEASE_KEYSTORE_BASE64"
     ]
   }
 }
