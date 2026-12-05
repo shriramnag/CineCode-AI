@@ -127,7 +127,7 @@ object MyraaBookRagStore {
             .put("totalChunks", _indexedChunksCount.value)
     }
 
-    fun ingestFile(context: Context, rawPath: String, customTitle: String = ""): JSONObject {
+    suspend fun ingestFile(context: Context, rawPath: String, customTitle: String = ""): JSONObject {
         val file = File(rawPath.trim())
         if (!file.exists() || !file.isFile) {
             return JSONObject().put("ok", false).put("error", "फ़ाइल नहीं मिली: $rawPath")
@@ -301,7 +301,7 @@ object MyraaBookRagStore {
         return count
     }
 
-    private fun extractPdfPages(context: Context, pdfFile: File): List<String> {
+    private suspend fun extractPdfPages(context: Context, pdfFile: File): List<String> {
         // 1) Try `pdftotext` inside Termux environment if installed by user.
         if (GlobalContext.runsOnPhone && !AuthPreferences.currentRemoteMode) {
             val quoted = "'${pdfFile.absolutePath.replace("'", "'\\''")}'"
