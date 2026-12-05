@@ -1,7 +1,9 @@
 package ai.antigem.ui.browser
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.webkit.WebSettings
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
@@ -22,17 +24,34 @@ object BrowserIdentity {
     private const val WEBVIEW_BRAND = "Android WebView"
     private const val CHROME_BRAND = "Google Chrome"
     const val DEFAULT_FLOW_URL = "https://flow.google.com"
+    const val MANAGE_ACCOUNT_URL = "https://myaccount.google.com"
 
     /** Pages where nothing may be injected and no DevTools session may be attached. */
     fun isGoogleSignInUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
-        val host = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() ?: return false
+        val host = runCatching { URI(url.trim()).host?.lowercase() }.getOrNull()
+            ?: runCatching { Uri.parse(url).host?.lowercase() }.getOrNull()
+            ?: return false
         return host == "accounts.youtube.com" ||
             host == "myaccount.google.com" ||
             host == "ogs.google.com" ||
             host == "gds.google.com" ||
             host == "oauth2.googleapis.com" ||
             Regex("""^accounts\.google\.[a-z.]+$""").matches(host)
+    }
+
+    /** True for Google Identity, Account Management, and Flow hosts that stay strictly locked inside the in-app browser. */
+    fun isStrictInAppGoogleDomain(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        if (isGoogleSignInUrl(url)) return true
+        val host = runCatching { URI(url.trim()).host?.lowercase() }.getOrNull()
+            ?: runCatching { Uri.parse(url).host?.lowercase() }.getOrNull()
+            ?: return false
+        return host == "flow.google.com" ||
+            host == "labs.google" ||
+            host == "labs.google.com" ||
+            host == "apis.google.com" ||
+            host == "policies.google.com"
     }
 
     /** Removes WebView marker (`; wv`) so Google OAuth sees a clean mobile Chrome User-Agent. */
@@ -49,6 +68,47 @@ object BrowserIdentity {
         val encoded = URLEncoder.encode(safeContinue, "UTF-8")
         val promptParam = if (forceSelectAccount) "&prompt=select_account" else ""
         return "https://accounts.google.com/AccountChooser?continue=$encoded$promptParam"
+    }
+
+    /** Targets a specific Gmail account via Google's official AccountChooser `Email` parameter. */
+    fun buildTargetedGoogleChooserUrl(
+        email: String?,
+        continueUrl: String? = DEFAULT_FLOW_URL,
+        forceSelectAccount: Boolean = false
+    ): String {
+        val cleanEmail = email?.trim().orEmpty()
+        if (cleanEmail.isBlank()) return buildGoogleAccountChooserUrl(continueUrl, forceSelectAccount = true)
+        val raw = continueUrl?.trim().orEmpty()
+        val safeContinue = if (raw.startsWith("https://") || raw.startsWith("http://")) raw else DEFAULT_FLOW_URL
+        val encodedContinue = URLEncoder.encode(safeContinue, "UTF-8")
+        val encodedEmail = URLEncoder.encode(cleanEmail, "UTF-8")
+        val promptParam = if (forceSelectAccount) "&prompt=select_account" else ""
+        return "https://accounts.google.com/AccountChooser?Email=$encodedEmail&continue=$encodedContinue$promptParam"
+    }
+
+    /** Official Google AddSession flow for adding another Gmail account inside the WebView container. */
+    fun buildAddAnotherAccountUrl(continueUrl: String? = DEFAULT_FLOW_URL): String {
+        val raw = continueUrl?.trim().orEmpty()
+        val safeContinue = if (raw.startsWith("https://") || raw.startsWith("http://")) raw else DEFAULT_FLOW_URL
+        return "https://accounts.google.com/AddSession?continue=${URLEncoder.encode(safeContinue, "UTF-8")}"
+    }
+
+    /**
+     * Extracts a safe in-app `https://` fallback URL from Android `intent://` redirects targeting
+     * Google sign-in or Google Flow so the user never gets kicked out to an external browser.
+     */
+    fun extractInAppFallbackUrl(rawUri: String?): String? {
+        val trimmed = rawUri?.trim().orEmpty()
+        if (!trimmed.startsWith("intent://", ignoreCase = true)) return null
+        val fallbackMatch = Regex("""(?:^|;)S\.browser_fallback_url=([^;]+)""").find(trimmed)
+        if (fallbackMatch != null) {
+            val decoded = runCatching { java.net.URLDecoder.decode(fallbackMatch.groupValues[1], "UTF-8") }.getOrNull()
+            if (!decoded.isNullOrBlank() && isStrictInAppGoogleDomain(decoded)) return decoded
+        }
+        val stripped = trimmed.removePrefix("intent://")
+        val authorityAndPath = stripped.substringBefore("#Intent;")
+        val httpsCandidate = "https://$authorityAndPath"
+        return if (isStrictInAppGoogleDomain(httpsCandidate)) httpsCandidate else null
     }
 
     /** Rewrites a Flow / Google Labs URL to target a specific multi-login `authuser` slot (0, 1, 2...). */
@@ -81,24 +141,38 @@ object BrowserIdentity {
         return "0.0.0.0"
     }
 
-    private fun chromeMajorVersion(context: Context) =
-        chromeFullVersion(WebSettings.getDefaultUserAgent(context)).substringBefore('.')
+    /** Reads the exact installed Google Chrome (`com.android.chrome`) version string, falling back cleanly to WebView UA. */
+    fun installedChromeVersion(context: Context): String {
+        val pkgVersion = runCatching {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo("com.android.chrome", PackageManager.PackageInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo("com.android.chrome", 0)
+            }
+            info.versionName?.trim()
+        }.getOrNull()
+        if (!pkgVersion.isNullOrBlank() && Regex("""^\d+\.\d+\.\d+\.\d+$""").matches(pkgVersion)) {
+            return pkgVersion
+        }
+        val fromUa = chromeFullVersion(WebSettings.getDefaultUserAgent(context))
+        return if (fromUa != "0.0.0.0") fromUa else "131.0.0.0"
+    }
 
     /**
-     * The reduced UA that Chrome for Android sends on every phone ("Android 10; K"), with this
-     * phone's real Chrome major version. Tablets drop "Mobile" like Chrome does.
+     * Clean Android Chrome User-Agent using the phone's installed Chrome version string and `; wv` stripped.
      */
     fun mobileUserAgent(context: Context): String {
         val mobile = if (WebSettings.getDefaultUserAgent(context).contains(" Mobile")) " Mobile" else ""
         return sanitizeChromeUserAgent(
-            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajorVersion(context)}.0.0.0$mobile Safari/537.36"
+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${installedChromeVersion(context)}$mobile Safari/537.36"
         )
     }
 
     /** The UA Chrome for Android sends for "Desktop site". */
     fun desktopUserAgent(context: Context): String =
         sanitizeChromeUserAgent(
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajorVersion(context)}.0.0.0 Safari/537.36"
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${installedChromeVersion(context)} Safari/537.36"
         )
 
     /** True when client hints (header and navigator.userAgentData) can be set natively. */

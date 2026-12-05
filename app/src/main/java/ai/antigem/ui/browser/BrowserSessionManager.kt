@@ -867,6 +867,44 @@ class BrowserSessionManager private constructor() {
         loadUrlInTab(tab, target, context)
     }
 
+    /** Targets a selected device Gmail account cleanly via Google's AccountChooser inside the in-app WebView. */
+    fun switchToGoogleAccountEmail(
+        context: Context,
+        tab: BrowserTabSession? = null,
+        email: String,
+        continueUrl: String? = null
+    ) {
+        GoogleAccountSwitcherHelper.setActiveEmail(context, email)
+        val targetTab = tab ?: getActiveTab() ?: addNewTab(BrowserIdentity.DEFAULT_FLOW_URL, "Google Flow", activate = true)
+        val rawContinue = continueUrl ?: targetTab.url
+        val safeContinue = if (rawContinue.startsWith("http") && !BrowserIdentity.isGoogleSignInUrl(rawContinue)) {
+            rawContinue
+        } else {
+            BrowserIdentity.DEFAULT_FLOW_URL
+        }
+        val target = BrowserIdentity.buildTargetedGoogleChooserUrl(email, safeContinue, forceSelectAccount = false)
+        mainHandler.post {
+            runCatching {
+                targetTab.webView?.clearCache(true)
+                CookieManager.getInstance().flush()
+            }
+            loadUrlInTab(targetTab, target, context)
+        }
+    }
+
+    /** Opens Google's official "Manage your Google Account" page inside the in-app browser container. */
+    fun openGoogleAccountManagePage(context: Context, tab: BrowserTabSession? = null) {
+        val targetTab = tab ?: getActiveTab() ?: addNewTab(BrowserIdentity.MANAGE_ACCOUNT_URL, "Google Account", activate = true)
+        loadUrlInTab(targetTab, BrowserIdentity.MANAGE_ACCOUNT_URL, context)
+    }
+
+    /** Opens Google's official "Add another account" sign-in flow in-place inside the WebView container. */
+    fun openAddAnotherGoogleAccountTab(context: Context, tab: BrowserTabSession? = null, continueUrl: String? = null) {
+        val targetTab = tab ?: getActiveTab() ?: addNewTab(BrowserIdentity.DEFAULT_FLOW_URL, "Google Flow", activate = true)
+        val url = BrowserIdentity.buildAddAnotherAccountUrl(continueUrl ?: targetTab.url)
+        loadUrlInTab(targetTab, url, context)
+    }
+
     /**
      * Clears only cached Google WebView session cookies/storage (preserving open tabs and bookmarks)
      * and opens Google's official `Choose an account` screen (`prompt=select_account`) for [continueUrl].
@@ -894,23 +932,10 @@ class BrowserSessionManager private constructor() {
         }
     }
 
-    /** Opens the URL inside Chrome Custom Tabs (`com.android.chrome`) using Chrome's native OS Google session. */
+    /** Opens the URL inside a bound Chrome Custom Tab (`com.android.chrome`) with dark Material You styling. */
     fun openInChromeCustomTab(context: Context, rawUrl: String?, toolbarColorInt: Int = 0xFF141923.toInt()): Boolean {
-        val trimmed = rawUrl?.trim().orEmpty()
-        val safeUrl = if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) trimmed else BrowserIdentity.DEFAULT_FLOW_URL
-        val uri = Uri.parse(safeUrl)
-        val customTabExtras = android.os.Bundle().apply {
-            putBinder("android.support.customtabs.extra.SESSION", null)
-        }
-        val chromeTabIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).apply {
-            putExtras(customTabExtras)
-            putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", toolbarColorInt)
-            putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 1)
-            setPackage("com.android.chrome")
-            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (runCatching { context.startActivity(chromeTabIntent) }.isSuccess) return true
-        return openInGoogleChrome(context, safeUrl)
+        if (ChromeCustomTabHelper.openUrl(context, rawUrl, toolbarColorInt)) return true
+        return openInGoogleChrome(context, rawUrl)
     }
 
     /** Switches the active Google Web/Flow page to another signed-in `authuser` slot without clearing cookies. */
@@ -1364,6 +1389,12 @@ class BrowserSessionManager private constructor() {
                             }
                         }
                         return false
+                    }
+                    // Keep Google Sign-In / Google Flow intent:// redirects locked cleanly inside the same in-app WebView
+                    BrowserIdentity.extractInAppFallbackUrl(uri.toString())?.let { fallbackUrl ->
+                        tab.url = fallbackUrl
+                        view?.loadUrl(fallbackUrl)
+                        return true
                     }
                     // another app (tel:, market:, antigem-miniapp:, …) only from the page itself, on the user's tap (or a
                     // redirect right after one), and after the user agrees: a page or an iframe can't launch apps alone

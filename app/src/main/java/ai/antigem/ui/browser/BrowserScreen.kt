@@ -1,5 +1,6 @@
 package ai.antigem.ui.browser
 
+import android.accounts.AccountManager
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Bitmap
@@ -7,6 +8,8 @@ import android.util.Log
 import android.view.ViewGroup
 import android.webkit.*
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -149,8 +152,10 @@ fun BrowserScreen(
     var shouldSelectAllOnNextValueChange by remember { mutableStateOf(false) }
     var showTabOverview by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
+    var showGoogleSwitcherSheet by remember { mutableStateOf(false) }
     var showClearDataConfirm by remember { mutableStateOf(false) }
     var isControlsVisible by remember { mutableStateOf(true) }
+    val chromeCustomTabBound by ChromeCustomTabHelper.isBound.collectAsState()
     val density = androidx.compose.ui.platform.LocalDensity.current
     var footerHeightPx by remember { mutableFloatStateOf(0f) }
     // The bottom bar is fixed like the top bar: the page area always ends right above it, so it never covers the page
@@ -173,6 +178,36 @@ fun BrowserScreen(
         if (isVisible && sessionManager.tabs.isEmpty()) {
             val newTab = sessionManager.addNewTab(url = "", title = "New Tab", activate = true)
             activeTabId = newTab.id
+        }
+    }
+
+    var knownGoogleAccounts by remember { mutableStateOf(GoogleAccountSwitcherHelper.loadAccounts(context)) }
+    val googleAccountPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        val pickedEmail = res.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)?.trim().orEmpty()
+        if (res.resultCode == Activity.RESULT_OK && pickedEmail.contains('@')) {
+            GoogleAccountSwitcherHelper.setActiveEmail(context, pickedEmail)
+            knownGoogleAccounts = GoogleAccountSwitcherHelper.loadAccounts(context)
+            showGoogleSwitcherSheet = false
+            val targetTab = sessionManager.getActiveTab()
+            sessionManager.switchToGoogleAccountEmail(
+                context = context,
+                tab = targetTab,
+                email = pickedEmail,
+                continueUrl = targetTab?.url
+            )
+            android.widget.Toast.makeText(context, "$pickedEmail चुना गया", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    DisposableEffect(isVisible) {
+        if (isVisible) {
+            ChromeCustomTabHelper.warmUp(context)
+            knownGoogleAccounts = GoogleAccountSwitcherHelper.loadAccounts(context)
+        }
+        onDispose {
+            if (!isVisible) ChromeCustomTabHelper.unbind()
         }
     }
 
@@ -520,16 +555,8 @@ fun BrowserScreen(
                                     icon = Icons.Rounded.AccountCircle,
                                     contentDescription = "Switch Google Account",
                                     onClick = {
-                                        android.widget.Toast.makeText(
-                                            context,
-                                            "Google सेशन रीसेट कर नया खाता चुनें...",
-                                            android.widget.Toast.LENGTH_SHORT
-                                        ).show()
-                                        sessionManager.resetGoogleSessionAndPickAccount(
-                                            context = context,
-                                            tab = activeTab,
-                                            continueUrl = activeTab?.url
-                                        )
+                                        knownGoogleAccounts = GoogleAccountSwitcherHelper.loadAccounts(context)
+                                        showGoogleSwitcherSheet = true
                                     },
                                     size = 34.dp,
                                     iconSize = 19.dp,
@@ -875,7 +902,8 @@ fun BrowserScreen(
                 sessionManager.openInChromeCustomTab(context, activeTab?.url)
             },
             onSwitchGoogleAccount = {
-                sessionManager.openGoogleAccountChooser(context, activeTab?.id, activeTab?.url)
+                knownGoogleAccounts = GoogleAccountSwitcherHelper.loadAccounts(context)
+                showGoogleSwitcherSheet = true
             },
             onResetGoogleSession = {
                 sessionManager.resetGoogleSessionAndPickAccount(context, activeTab, activeTab?.url)
@@ -885,6 +913,48 @@ fun BrowserScreen(
             },
             onClearBrowsingData = { showClearDataConfirm = true },
             onCloseBrowser = { onClose() }
+        )
+    }
+
+    if (showGoogleSwitcherSheet) {
+        GoogleAccountSwitcherSheet(
+            accounts = knownGoogleAccounts,
+            chromeCustomTabBound = chromeCustomTabBound,
+            onDismiss = { showGoogleSwitcherSheet = false },
+            onSyncWithChromeCustomTab = {
+                sessionManager.openInChromeCustomTab(context, activeTab?.url)
+            },
+            onSelectAccount = { entry ->
+                sessionManager.switchToGoogleAccountEmail(
+                    context = context,
+                    tab = activeTab,
+                    email = entry.email,
+                    continueUrl = activeTab?.url
+                )
+            },
+            onOpenSystemAccountPicker = {
+                runCatching {
+                    val activeEmail = knownGoogleAccounts.firstOrNull { it.isSelected }?.email
+                    googleAccountPickerLauncher.launch(
+                        GoogleAccountSwitcherHelper.buildAndroidGooglePickerIntent(activeEmail)
+                    )
+                }.onFailure {
+                    showGoogleSwitcherSheet = false
+                    sessionManager.openGoogleAccountChooser(context, activeTab?.id, activeTab?.url)
+                }
+            },
+            onManageGoogleAccount = {
+                sessionManager.openGoogleAccountManagePage(context, activeTab)
+            },
+            onAddAnotherAccountInBrowser = {
+                sessionManager.openAddAnotherGoogleAccountTab(context, activeTab, activeTab?.url)
+            },
+            onSwitchAuthUserIndex = { slotIdx ->
+                sessionManager.switchGoogleAuthUser(context, activeTab, authUserIndex = slotIdx)
+            },
+            onResetWebViewCookies = {
+                sessionManager.resetGoogleSessionAndPickAccount(context, activeTab, activeTab?.url)
+            }
         )
     }
 
