@@ -516,6 +516,25 @@ fun BrowserScreen(
                                     )
                                 }
                             } else if (hasActivePage) {
+                                BrowserBarIconButton(
+                                    icon = Icons.Rounded.AccountCircle,
+                                    contentDescription = "Switch Google Account",
+                                    onClick = {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Google सेशन रीसेट कर नया खाता चुनें...",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                        sessionManager.resetGoogleSessionAndPickAccount(
+                                            context = context,
+                                            tab = activeTab,
+                                            continueUrl = activeTab?.url
+                                        )
+                                    },
+                                    size = 34.dp,
+                                    iconSize = 19.dp,
+                                    tint = ClaudeTerracotta
+                                )
                                 val loading = activeTab?.isLoading == true
                                 BrowserBarIconButton(
                                     icon = if (loading) Icons.Rounded.Close else Icons.Rounded.Refresh,
