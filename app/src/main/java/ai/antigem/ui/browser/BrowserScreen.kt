@@ -202,18 +202,6 @@ fun BrowserScreen(
         }
     }
 
-    val voiceSearchLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { res ->
-        if (res.resultCode == Activity.RESULT_OK) {
-            val matches = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            val spokenQuery = matches?.firstOrNull()?.trim().orEmpty()
-            if (spokenQuery.isNotBlank()) {
-                navigateToUrl(spokenQuery)
-            }
-        }
-    }
-
     LaunchedEffect(isAddressFocused) {
         if (isAddressFocused) {
             kotlinx.coroutines.delay(50)
@@ -361,7 +349,17 @@ fun BrowserScreen(
         }
     }
 
-
+    val voiceSearchLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val matches = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val spokenQuery = matches?.firstOrNull()?.trim().orEmpty()
+            if (spokenQuery.isNotBlank()) {
+                navigateToUrl(spokenQuery)
+            }
+        }
+    }
 
     if (showTabOverview) {
         // Tab Overview Grid Screen (Screenshot 2)
