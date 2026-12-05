@@ -134,11 +134,21 @@ fun MyraaAssistantScreen(
     val voiceStudioState by MyraaVoiceStudio.state.collectAsState()
     val transcriptHistory by MyraaAgentMonitor.transcriptHistory.collectAsState()
     val buildSummary by MyraaDevTools.latestBuildStatus.collectAsState()
+    val localMemCount by MyraaMemoryStore.memoryCount.collectAsState()
+    val apiPoolSize by MyraaApiFallbackManager.poolSize.collectAsState()
+    val activeProviderLabel by MyraaApiFallbackManager.activeProviderLabel.collectAsState()
+    val morningEnabled by MyraaWorkScheduler.morningScheduleEnabled.collectAsState()
+    val ciWatchEnabled by MyraaWorkScheduler.ciScheduleEnabled.collectAsState()
+    val overlayVisionRunning by OverlayBubbleService.isRunning.collectAsState()
 
     var boardExpanded by remember { mutableStateOf(false) }
     var selectedAgent by remember { mutableStateOf("AGY") }
     var quickGoal by remember { mutableStateOf("") }
     var quickMemoryNote by remember { mutableStateOf("") }
+    var backupKeyDraft by remember { mutableStateOf("") }
+    var localFactDraft by remember { mutableStateOf("") }
+    var shivPkgDraft by remember { mutableStateOf(MyraaSystemBridge.getShivAiPackageOverride(context)) }
+    val customVersionText = remember { MyraaVersioning.getCurrentVersion(context) }
     var checkingBuild by remember { mutableStateOf(false) }
     var selectedVideoSource by remember { mutableStateOf("") }
     var selectedCastRole by remember { mutableStateOf(MyraaVoiceStudio.CharacterRole.HERO_SHRIRAM) }
@@ -1356,6 +1366,187 @@ fun MyraaAssistantScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(Icons.Default.Send, contentDescription = "Send task", tint = Color(0xFF020205), modifier = Modifier.size(18.dp))
+                        }
+                    }
+
+                    // MYRAA 6 Core Power-Up Modules (Low-RAM SQLite, Fallback API Pool, WorkManager, Shiv AI Bridge, Vision Bubble)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.04f))
+                            .border(1.dp, HudCyan.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("MYRAA POWER-UPS (6 MODULES)", color = HudCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text(
+                                text = customVersionText,
+                                color = HudGreen,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(HudGreen.copy(alpha = 0.16f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+
+                        Text(
+                            text = "SQLite Memory: $localMemCount | API Pool: $apiPoolSize ($activeProviderLabel)",
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MiniActionButton(
+                                label = if (overlayVisionRunning) "विज़न बबल ON" else "विज़न बबल OFF",
+                                color = if (overlayVisionRunning) HudGreen else HudAmber,
+                                icon = Icons.Default.Visibility
+                            ) {
+                                if (overlayVisionRunning) {
+                                    OverlayBubbleService.stop(context)
+                                    AppToastHelper.showToast("फ़्लोटिंग विज़न बबल बंद किया गया", ChatToastType.INFO)
+                                } else if (Settings.canDrawOverlays(context)) {
+                                    OverlayBubbleService.start(context)
+                                    AppToastHelper.showToast("फ़्लोटिंग विज़न बबल चालू हो गया", ChatToastType.SUCCESS)
+                                } else {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+                                    )
+                                    AppToastHelper.showToast("Display over other apps अनुमति दें", ChatToastType.INFO)
+                                }
+                            }
+                            MiniActionButton(
+                                label = "सुबह @MahaPauranik: ${if (morningEnabled) "ON" else "OFF"}",
+                                color = if (morningEnabled) HudGreen else Color.Gray,
+                                icon = Icons.Default.PlayArrow
+                            ) {
+                                val next = !morningEnabled
+                                MyraaWorkScheduler.setMorningContentEnabled(context, next)
+                                AppToastHelper.showToast(
+                                    if (next) "सुबह 7 बजे @MahaPauranik स्क्रिप्ट शेड्यूल चालू" else "सुबह स्क्रिप्ट शेड्यूल रोका गया",
+                                    ChatToastType.INFO
+                                )
+                            }
+                            MiniActionButton(
+                                label = "अभी स्क्रिप्ट बनाएं",
+                                color = HudCyan,
+                                icon = Icons.Default.Refresh
+                            ) {
+                                MyraaWorkScheduler.runMorningContentNow(context)
+                                AppToastHelper.showToast("@MahaPauranik स्क्रिप्ट बैकग्राउंड में तैयार हो रही है", ChatToastType.INFO)
+                            }
+                            MiniActionButton(
+                                label = "CI वॉचर: ${if (ciWatchEnabled) "ON" else "OFF"}",
+                                color = if (ciWatchEnabled) HudGreen else Color.Gray,
+                                icon = Icons.Default.Check
+                            ) {
+                                val next = !ciWatchEnabled
+                                MyraaWorkScheduler.setCiMonitorEnabled(context, next)
+                                AppToastHelper.showToast("WorkManager CI वॉचर ${if (next) "ON" else "OFF"}", ChatToastType.INFO)
+                            }
+                            MiniActionButton(
+                                label = "Shiv AI खोलें",
+                                color = HudAmber,
+                                icon = Icons.Default.OpenInNew
+                            ) {
+                                val res = MyraaSystemBridge.launchAppOrBridge(context, "Shiv AI")
+                                AppToastHelper.showToast(
+                                    res.optString("message", res.optString("error", "Shiv AI")),
+                                    if (res.optBoolean("ok")) ChatToastType.SUCCESS else ChatToastType.INFO
+                                )
+                            }
+                        }
+
+                        // Save SQLite Local Memory Fact
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = localFactDraft,
+                                onValueChange = { localFactDraft = it },
+                                placeholder = { Text("SQLite लोकल मेमोरी में नियम/पसंद जोड़ें...", color = Color.White.copy(alpha = 0.4f), fontSize = 11.sp) },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    cursorColor = HudCyan,
+                                    focusedBorderColor = HudCyan,
+                                    unfocusedBorderColor = Color.White.copy(alpha = 0.2f)
+                                )
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            MiniActionButton("Save", HudGreen, Icons.Default.Check) {
+                                val txt = localFactDraft.trim()
+                                if (txt.isNotEmpty()) {
+                                    MyraaMemoryStore.remember(
+                                        context,
+                                        category = MyraaMemoryStore.CAT_PREFERENCE,
+                                        key = "pref_${System.currentTimeMillis() % 10000}",
+                                        content = txt,
+                                        importance = 4
+                                    )
+                                    localFactDraft = ""
+                                    AppToastHelper.showToast("SQLite लोकल मेमोरी में सहेजा गया", ChatToastType.SUCCESS)
+                                }
+                            }
+                        }
+
+                        // Add Encrypted Backup Gemini API Key
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = backupKeyDraft,
+                                onValueChange = { backupKeyDraft = it },
+                                placeholder = { Text("Backup Gemini Key (429 ऑटो-रोटेशन के लिए)...", color = Color.White.copy(alpha = 0.4f), fontSize = 11.sp) },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    cursorColor = HudCyan,
+                                    focusedBorderColor = HudCyan,
+                                    unfocusedBorderColor = Color.White.copy(alpha = 0.2f)
+                                )
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            MiniActionButton("Add Key", HudCyan, Icons.Default.Check) {
+                                val ok = MyraaApiFallbackManager.addBackupGeminiKey(context, backupKeyDraft)
+                                if (ok) {
+                                    backupKeyDraft = ""
+                                    AppToastHelper.showToast("बैकअप API कुंजी एन्क्रिप्ट करके जोड़ी गई", ChatToastType.SUCCESS)
+                                } else {
+                                    AppToastHelper.showToast("कृपया मान्य Gemini API कुंजी डालें", ChatToastType.ERROR)
+                                }
+                            }
+                        }
+
+                        // Optional Custom Shiv AI Package Override
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = shivPkgDraft,
+                                onValueChange = { shivPkgDraft = it },
+                                placeholder = { Text("वैकल्पिक Shiv AI पैकेज नाम (जैसे com.shiv.ai)", color = Color.White.copy(alpha = 0.4f), fontSize = 11.sp) },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    cursorColor = HudAmber,
+                                    focusedBorderColor = HudAmber,
+                                    unfocusedBorderColor = Color.White.copy(alpha = 0.2f)
+                                )
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            MiniActionButton("Link", HudAmber, Icons.Default.OpenInNew) {
+                                MyraaSystemBridge.saveShivAiPackageOverride(context, shivPkgDraft)
+                                AppToastHelper.showToast("Shiv AI पैकेज सेट किया गया", ChatToastType.SUCCESS)
+                            }
                         }
                     }
 

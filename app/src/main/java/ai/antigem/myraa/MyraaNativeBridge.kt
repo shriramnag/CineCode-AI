@@ -148,7 +148,12 @@ class MyraaNativeBridge(
             "cinecodeTranscribeAudio",
             "cinecodeOpenKikiVoice",
             "cinecodeListVoiceClips",
-            "cinecodeAttachVoiceToScene"
+            "cinecodeAttachVoiceToScene",
+            "cinecodeLocalMemory",
+            "cinecodeSystemBridge",
+            "cinecodeWorkScheduler",
+            "cinecodeOverlayBubble",
+            "cinecodeApiPoolStatus"
         )
 
         @Volatile
@@ -640,6 +645,57 @@ class MyraaNativeBridge(
                     "planPath" to prop("STRING", "Optional edit_plan.json path")
                 )
             )
+            decls.put(
+                toolSchema(
+                    "cinecodeLocalMemory",
+                    "Store, search, list, or delete persistent cross-session facts, user preferences, and project rules inside MYRAA SQLite local memory (myraa_memory.db).",
+                    listOf("action"),
+                    "action" to prop("STRING", "remember, recall, list, or forget"),
+                    "category" to prop("STRING", "PREFERENCE, PROJECT_RULE, FACT, or CONTENT"),
+                    "key" to prop("STRING", "Short unique memory key"),
+                    "content" to prop("STRING", "Concise memory text to save"),
+                    "query" to prop("STRING", "Search query when action is recall"),
+                    "importance" to prop("INTEGER", "1 to 5 priority (default 3)"),
+                    "limit" to prop("INTEGER", "Max rows (default 10)")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeSystemBridge",
+                    "Open installed apps including Shiv AI (with optional prompt forwarding), draft WhatsApp messages, toggle device settings (Wi-Fi, Bluetooth, Display, Torch, Volume), or read foreground screen context.",
+                    listOf("action"),
+                    "action" to prop("STRING", "open_app, open_shiv_ai, draft_whatsapp, toggle_setting, read_screen, or list_apps"),
+                    "target" to prop("STRING", "App name (e.g., Shiv AI), WhatsApp contact/phone, or setting key"),
+                    "message" to prop("STRING", "Optional prompt text or WhatsApp message draft"),
+                    "settingKey" to prop("STRING", "Setting name: wifi, internet, bluetooth, display, dnd, accessibility, battery, torch, volume"),
+                    "enable" to prop("BOOLEAN", "Target ON/OFF state for toggles"),
+                    "levelPercent" to prop("INTEGER", "0-100 volume level")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeWorkScheduler",
+                    "Manage autonomous WorkManager routines: daily morning @MahaPauranik YouTube script ideas and periodic GitHub Actions build monitor.",
+                    listOf("action"),
+                    "action" to prop("STRING", "status, enable_morning, run_morning_now, or enable_ci_monitor"),
+                    "enable" to prop("BOOLEAN", "True to enable or false to pause periodic schedule")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeOverlayBubble",
+                    "Start/stop the low-RAM floating vision bubble (OverlayBubbleService) over other apps or trigger immediate screen scan & fix.",
+                    listOf("action"),
+                    "action" to prop("STRING", "start, stop, scan_now, or status")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeApiPoolStatus",
+                    "Inspect MYRAA backup free API rotation pool health and custom patch rollover version (vX.Y.100 -> vX.Y+1.000).",
+                    emptyList()
+                )
+            )
             return decls
         }
 
@@ -887,6 +943,56 @@ class MyraaNativeBridge(
                     sceneIndex = fnArgs.optInt("sceneIndex", 1).coerceAtLeast(1),
                     voiceoverPath = fnArgs.optString("voicePath", "")
                 )
+                "cinecodeLocalMemory" -> MyraaMemoryStore.handleToolActionJson(
+                    context = context,
+                    action = fnArgs.optString("action", "list"),
+                    category = fnArgs.optString("category", MyraaMemoryStore.CAT_FACT),
+                    key = fnArgs.optString("key", ""),
+                    content = fnArgs.optString("content", ""),
+                    query = fnArgs.optString("query", ""),
+                    importance = fnArgs.optInt("importance", 3),
+                    limit = fnArgs.optInt("limit", 10)
+                )
+                "cinecodeSystemBridge" -> MyraaSystemBridge.handleToolJson(
+                    context = context,
+                    action = fnArgs.optString("action", "open_app"),
+                    target = fnArgs.optString("target", ""),
+                    message = fnArgs.optString("message", ""),
+                    settingKey = fnArgs.optString("settingKey", ""),
+                    enable = if (fnArgs.has("enable")) fnArgs.optBoolean("enable") else null,
+                    levelPercent = if (fnArgs.has("levelPercent")) fnArgs.optInt("levelPercent") else null
+                )
+                "cinecodeWorkScheduler" -> MyraaWorkScheduler.handleToolJson(
+                    context = context,
+                    action = fnArgs.optString("action", "status"),
+                    enable = if (fnArgs.has("enable")) fnArgs.optBoolean("enable") else null
+                )
+                "cinecodeOverlayBubble" -> {
+                    val act = fnArgs.optString("action", "status").trim().lowercase(Locale.ROOT)
+                    when (act) {
+                        "start", "enable", "on" -> {
+                            val ok = OverlayBubbleService.start(context, scanImmediately = false)
+                            JSONObject().put("ok", ok).put("running", OverlayBubbleService.isRunning.value)
+                                .put("message", if (ok) "फ़्लोटिंग विज़न बबल चालू हो गया।" else "कृपया Display over other apps अनुमति दें।")
+                        }
+                        "scan_now", "scan" -> {
+                            val ok = OverlayBubbleService.start(context, scanImmediately = true)
+                            JSONObject().put("ok", ok).put("scanning", ok)
+                        }
+                        "stop", "disable", "off" -> {
+                            OverlayBubbleService.stop(context)
+                            JSONObject().put("ok", true).put("running", false)
+                        }
+                        else -> JSONObject().put("ok", true)
+                            .put("enabledPref", OverlayBubbleService.isEnabledPref(context))
+                            .put("running", OverlayBubbleService.isRunning.value)
+                    }
+                }
+                "cinecodeApiPoolStatus" -> JSONObject()
+                    .put("ok", true)
+                    .put("activeProvider", MyraaApiFallbackManager.activeProviderLabel.value)
+                    .put("myraaCustomVersion", MyraaVersioning.getCurrentVersion(context))
+                    .put("slots", MyraaApiFallbackManager.listPoolSlotsMasked(context))
                 else -> JSONObject().put("ok", false).put("error", "Unknown tool $fnName")
             }
         }
@@ -1095,14 +1201,18 @@ class MyraaNativeBridge(
             resolveErr(callId, "MYRAA system instruction is missing.")
             return
         }
-        val apiKey = runCatching { decryptSavedKey() }.getOrElse { "" }
+        val primaryKey = runCatching { decryptSavedKey() }.getOrElse { "" }
+        val apiKey = MyraaApiFallbackManager.resolveHealthyGeminiKey(context).ifBlank { primaryKey }
         if (apiKey.isEmpty()) {
             resolveErr(callId, "No Gemini API key is configured. Open API Setup.")
             return
         }
         val baseTools = args.optJSONArray("tools") ?: JSONArray()
         val mergedTools = mergeCineCodeTools(baseTools)
-        val enrichedPrompt = CREATOR_LOCK_INSTRUCTION + "\n\n" + CHAT_ROUTING_INSTRUCTION + "\n\n" + basePrompt + "\n" + MyraaAgentMonitor.buildGeminiContextText() + "\n" + CHAT_ROUTING_INSTRUCTION + "\n" + CREATOR_LOCK_INSTRUCTION
+        val sqliteMem = MyraaMemoryStore.buildLightweightPromptContext(context, basePrompt)
+        val enrichedPrompt = CREATOR_LOCK_INSTRUCTION + "\n\n" + CHAT_ROUTING_INSTRUCTION + "\n\n" + basePrompt +
+            (if (sqliteMem.isNotBlank()) "\n$sqliteMem\n" else "\n") +
+            MyraaAgentMonitor.buildGeminiContextText() + "\n" + CHAT_ROUTING_INSTRUCTION + "\n" + CREATOR_LOCK_INSTRUCTION
 
         stopGeminiInternal()
         activeBridgeRef = WeakReference(this)

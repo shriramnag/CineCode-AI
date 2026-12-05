@@ -510,93 +510,30 @@ class MyraaBackgroundService : Service() {
             MyraaAgentMonitor.appendTranscript("user", userText)
 
             try {
-                val apiKey = MyraaNativeBridge.readSavedGeminiKey(context)
-                if (apiKey.isBlank()) {
+                val hasAnyKey = MyraaApiFallbackManager.refreshPoolCount(context) > 0 ||
+                    MyraaNativeBridge.readSavedGeminiKey(context).isNotBlank()
+                if (!hasAnyKey) {
                     val fallback = MyraaAgentMonitor.toSpokenSummary()
                     _lastReply.value = fallback
-                    JarvisVoice.speak(fallback, wait = false)
+                    MyraaStreamingVoice.speakNormalized(fallback, wait = false)
                     return@withContext
                 }
 
-                val sysPrompt = buildString {
-                    appendLine("You are MYRAA, the voice assistant integrated inside CineCode-AI (created by Shriram Nag).")
-                    appendLine(MyraaAgentMonitor.buildGeminiContextText())
-                    appendLine("Keep answers concise (1 to 3 spoken sentences) because they will be spoken aloud.")
-                }
-
-                val toolsArr = JSONArray().put(
-                    JSONObject().put("functionDeclarations", MyraaNativeBridge.buildCineCodeDeclarationsArray())
-                )
-                val contents = JSONArray().put(
-                    JSONObject()
-                        .put("role", "user")
-                        .put("parts", JSONArray().put(JSONObject().put("text", userText)))
-                )
-
-                var finalReply = ""
-                var model = "gemini-2.5-flash"
-
-                for (round in 0 until 4) {
-                    val reqJson = JSONObject()
-                        .put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sysPrompt))))
-                        .put("contents", contents)
-                        .put("tools", toolsArr)
-
-                    var respJson = callGenerateContent(model, apiKey, reqJson)
-                    if (respJson == null && model == "gemini-2.5-flash") {
-                        model = "gemini-3.5-flash"
-                        respJson = callGenerateContent(model, apiKey, reqJson)
-                    }
-                    if (respJson == null) break
-
-                    val candidate = respJson.optJSONArray("candidates")?.optJSONObject(0) ?: break
-                    val modelContent = candidate.optJSONObject("content") ?: break
-                    val parts = modelContent.optJSONArray("parts") ?: break
-
-                    contents.put(modelContent)
-
-                    val fnCalls = ArrayList<JSONObject>()
-                    val textBuilder = StringBuilder()
-                    for (i in 0 until parts.length()) {
-                        val p = parts.optJSONObject(i) ?: continue
-                        val fc = p.optJSONObject("functionCall")
-                        if (fc != null) fnCalls.add(fc)
-                        val t = p.optString("text", "")
-                        if (t.isNotBlank()) textBuilder.append(t).append(' ')
-                    }
-
-                    if (fnCalls.isEmpty()) {
-                        finalReply = textBuilder.toString().trim()
-                        break
-                    }
-
-                    val fnResponseParts = JSONArray()
-                    for (fc in fnCalls) {
-                        val name = fc.optString("name")
-                        val args = fc.optJSONObject("args") ?: JSONObject()
-                        val out = MyraaNativeBridge.executeCineCodeTool(context, name, args)
-                        fnResponseParts.put(
-                            JSONObject().put(
-                                "functionResponse",
-                                JSONObject()
-                                    .put("name", name)
-                                    .put("response", JSONObject().put("output", out))
-                            )
-                        )
-                    }
-                    contents.put(JSONObject().put("role", "user").put("parts", fnResponseParts))
-                }
-
-                val spoken = finalReply.ifBlank { MyraaAgentMonitor.toSpokenSummary() }
+                // Uses Module 1 (SQLite memory) + Module 2 (Multi-API 429/timeout fallback) +
+                // Module 5 (Sentence-by-sentence streaming Hindi TTS with number/acronym normalization).
+                val streamResult = MyraaStreamingVoice.runStreamingTurnAndSpeak(context, userText)
+                val spoken = streamResult.fullReply.ifBlank { MyraaAgentMonitor.toSpokenSummary() }
                 _lastReply.value = spoken
                 MyraaAgentMonitor.appendTranscript("model", spoken)
-                JarvisVoice.speak(spoken, wait = false)
+                if (!streamResult.ok || streamResult.streamedSentences == 0) {
+                    MyraaStreamingVoice.speakNormalized(spoken, wait = false)
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "Background Gemini turn failed: ${e.message}")
                 val fallback = MyraaAgentMonitor.toSpokenSummary()
                 _lastReply.value = fallback
                 MyraaAgentMonitor.appendTranscript("model", fallback)
-                JarvisVoice.speak(fallback, wait = false)
+                MyraaStreamingVoice.speakNormalized(fallback, wait = false)
             } finally {
                 _voiceState.value = VoiceState.IDLE
             }

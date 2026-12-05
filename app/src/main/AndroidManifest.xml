@@ -308,6 +308,16 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- MYRAA Floating Vision & Screen Assistant Bubble (low-RAM SYSTEM_ALERT_WINDOW service) -->
+        <service
+            android:name="ai.antigem.myraa.OverlayBubbleService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-toggled floating screen context and voice assistant bubble" />
+        </service>
+
         <!-- Antigravity voice call: keeps the microphone available while a call runs in the background -->
         <service
             android:name="ai.antigem.data.voice.AgyVoiceCallService"

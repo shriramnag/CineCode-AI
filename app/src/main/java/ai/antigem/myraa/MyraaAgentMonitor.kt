@@ -255,6 +255,9 @@ object MyraaAgentMonitor {
     private var prefs: SharedPreferences? = null
 
     @Volatile
+    private var appCtx: Context? = null
+
+    @Volatile
     private var started = false
 
     @Volatile
@@ -279,6 +282,9 @@ object MyraaAgentMonitor {
     private val timerDurationRegex = Regex("""(\d+)\s*(second|sec|seconds|s|minute|min|minutes|सेकंड|मिनट)\b""", RegexOption.IGNORE_CASE)
 
     fun ensureStarted(context: Context? = null) {
+        if (context != null) {
+            appCtx = context.applicationContext
+        }
         if (context != null && prefs == null) {
             val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs = sp
@@ -309,6 +315,10 @@ object MyraaAgentMonitor {
         }
         if (started) return
         started = true
+        MyraaMemoryStore.init(context.applicationContext)
+        MyraaApiFallbackManager.refreshPoolCount(context.applicationContext)
+        MyraaWorkScheduler.syncSchedules(context.applicationContext)
+        OverlayBubbleService.syncWithPrefs(context.applicationContext)
         ProjectBrain.refreshCacheAsync(activeWorkspacePath())
         scope.launch {
             while (isActive) {
@@ -1393,6 +1403,10 @@ object MyraaAgentMonitor {
         }
         snap.lastCompletion?.let { rep ->
             sb.appendLine("LATEST COMPLETION REPORT: [${rep.agent}] ${rep.title} (${rep.state}) | Main files: ${rep.mainFiles.joinToString(", ").ifBlank { "none" }} | Error: ${rep.errorSummary ?: "none"} | ${rep.summary}")
+        }
+        appCtx?.let { ctx ->
+            val memSnap = MyraaMemoryStore.buildLightweightPromptContext(ctx, snap.currentChatTitle + " " + snap.activeProjectName)
+            if (memSnap.isNotBlank()) sb.appendLine(memSnap)
         }
         sb.appendLine("==============================================")
         return sb.toString()
