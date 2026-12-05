@@ -35,12 +35,20 @@ object BrowserIdentity {
             Regex("""^accounts\.google\.[a-z.]+$""").matches(host)
     }
 
-    /** Builds a clean Google Account Chooser URL preserving the target Flow/Labs URL. */
-    fun buildGoogleAccountChooserUrl(continueUrl: String?): String {
+    /** Removes WebView marker (`; wv`) so Google OAuth sees a clean mobile Chrome User-Agent. */
+    fun sanitizeChromeUserAgent(rawUa: String): String =
+        rawUa.replace("; wv)", ")")
+            .replace("; wv;", ";")
+            .replace("; wv", "")
+            .trim()
+
+    /** Builds a clean Google Account Chooser URL (`prompt=select_account`) preserving the target Flow/Labs URL. */
+    fun buildGoogleAccountChooserUrl(continueUrl: String?, forceSelectAccount: Boolean = true): String {
         val raw = continueUrl?.trim().orEmpty()
         val safeContinue = if (raw.startsWith("https://") || raw.startsWith("http://")) raw else DEFAULT_FLOW_URL
         val encoded = URLEncoder.encode(safeContinue, "UTF-8")
-        return "https://accounts.google.com/AccountChooser?continue=$encoded"
+        val promptParam = if (forceSelectAccount) "&prompt=select_account" else ""
+        return "https://accounts.google.com/AccountChooser?continue=$encoded$promptParam"
     }
 
     /** Rewrites a Flow / Google Labs URL to target a specific multi-login `authuser` slot (0, 1, 2...). */
@@ -82,12 +90,16 @@ object BrowserIdentity {
      */
     fun mobileUserAgent(context: Context): String {
         val mobile = if (WebSettings.getDefaultUserAgent(context).contains(" Mobile")) " Mobile" else ""
-        return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajorVersion(context)}.0.0.0$mobile Safari/537.36"
+        return sanitizeChromeUserAgent(
+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajorVersion(context)}.0.0.0$mobile Safari/537.36"
+        )
     }
 
     /** The UA Chrome for Android sends for "Desktop site". */
     fun desktopUserAgent(context: Context): String =
-        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajorVersion(context)}.0.0.0 Safari/537.36"
+        sanitizeChromeUserAgent(
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajorVersion(context)}.0.0.0 Safari/537.36"
+        )
 
     /** True when client hints (header and navigator.userAgentData) can be set natively. */
     fun canSetClientHints() = WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)

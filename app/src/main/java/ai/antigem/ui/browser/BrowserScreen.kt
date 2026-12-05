@@ -853,10 +853,13 @@ fun BrowserScreen(
                 android.widget.Toast.makeText(context, L.browser.screen.tabCacheCleared, android.widget.Toast.LENGTH_SHORT).show()
             },
             onOpenInChrome = {
-                sessionManager.openInGoogleChrome(context, activeTab?.url)
+                sessionManager.openInChromeCustomTab(context, activeTab?.url)
             },
             onSwitchGoogleAccount = {
                 sessionManager.openGoogleAccountChooser(context, activeTab?.id, activeTab?.url)
+            },
+            onResetGoogleSession = {
+                sessionManager.resetGoogleSessionAndPickAccount(context, activeTab, activeTab?.url)
             },
             onSwitchAuthUserSecond = {
                 sessionManager.switchGoogleAuthUser(context, activeTab, authUserIndex = 1)
@@ -970,6 +973,7 @@ private fun BrowserMenuSheet(
     onClearTabCache: () -> Unit,
     onOpenInChrome: () -> Unit,
     onSwitchGoogleAccount: () -> Unit,
+    onResetGoogleSession: () -> Unit,
     onSwitchAuthUserSecond: () -> Unit,
     onClearBrowsingData: () -> Unit,
     onCloseBrowser: () -> Unit
@@ -1106,8 +1110,8 @@ private fun BrowserMenuSheet(
                 Column {
                     BrowserMenuRow(
                         icon = Icons.Rounded.OpenInBrowser,
-                        title = "Google Chrome में खोलें",
-                        subtitle = "असली Chrome ऐप में लॉगिन Google Pro खाते से खोलें",
+                        title = "Google Chrome (Custom Tab) में खोलें",
+                        subtitle = "असली Chrome सत्र के Google Pro खाते से खोलें",
                         onClick = { closeThen(onOpenInChrome) }
                     )
                     HorizontalDivider(
@@ -1117,9 +1121,20 @@ private fun BrowserMenuSheet(
                     )
                     BrowserMenuRow(
                         icon = Icons.Rounded.AccountCircle,
-                        title = "Google खाता बदलें / लॉगिन करें",
-                        subtitle = "असली Google Account Chooser से दूसरा Pro खाता जोड़ें",
+                        title = "Google खाता चुनें (Choose Account)",
+                        subtitle = "असली accounts.google.com से प्रोफाइल बदलें",
                         onClick = { closeThen(onSwitchGoogleAccount) }
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 60.dp),
+                        thickness = 0.5.dp,
+                        color = dividerColor
+                    )
+                    BrowserMenuRow(
+                        icon = Icons.Rounded.CleaningServices,
+                        title = "Google सेशन रीसेट कर सही Gmail चुनें",
+                        subtitle = "कैश व कुकीज़ साफ़ कर ताज़ा प्रो खाता लॉगिन करें",
+                        onClick = { closeThen(onResetGoogleSession) }
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(start = 60.dp),

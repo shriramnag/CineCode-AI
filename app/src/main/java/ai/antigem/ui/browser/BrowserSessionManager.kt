@@ -859,12 +859,58 @@ class BrowserSessionManager private constructor() {
         }
     }
 
-    /** Opens Google Account Chooser cleanly so the user can switch or add another Google Pro account. */
+    /** Opens Google Account Chooser (`prompt=select_account`) cleanly so the user can pick any Google account. */
     fun openGoogleAccountChooser(context: Context, tabId: String? = null, continueUrl: String? = null) {
         val tab = getTab(tabId) ?: getActiveTab() ?: addNewTab(BrowserIdentity.DEFAULT_FLOW_URL, "Google Flow", activate = true)
-        val target = BrowserIdentity.buildGoogleAccountChooserUrl(continueUrl ?: tab.url)
+        val target = BrowserIdentity.buildGoogleAccountChooserUrl(continueUrl ?: tab.url, forceSelectAccount = true)
         runCatching { CookieManager.getInstance().flush() }
         loadUrlInTab(tab, target, context)
+    }
+
+    /**
+     * Clears only cached Google WebView session cookies/storage (preserving open tabs and bookmarks)
+     * and opens Google's official `Choose an account` screen (`prompt=select_account`) for [continueUrl].
+     */
+    fun resetGoogleSessionAndPickAccount(
+        context: Context,
+        tab: BrowserTabSession? = null,
+        continueUrl: String? = null
+    ) {
+        mainHandler.post {
+            val targetTab = tab ?: getActiveTab() ?: addNewTab(BrowserIdentity.DEFAULT_FLOW_URL, "Google Flow", activate = true)
+            val fallbackContinue = continueUrl?.takeIf { it.startsWith("http") }
+                ?: targetTab.url.takeIf { it.startsWith("http") && !BrowserIdentity.isGoogleSignInUrl(it) }
+                ?: BrowserIdentity.DEFAULT_FLOW_URL
+            runCatching {
+                targetTab.webView?.clearCache(true)
+                WebStorage.getInstance().deleteAllData()
+            }
+            val cookies = CookieManager.getInstance()
+            cookies.removeAllCookies {
+                cookies.flush()
+                val chooserUrl = BrowserIdentity.buildGoogleAccountChooserUrl(fallbackContinue, forceSelectAccount = true)
+                loadUrlInTab(targetTab, chooserUrl, context)
+            }
+        }
+    }
+
+    /** Opens the URL inside Chrome Custom Tabs (`com.android.chrome`) using Chrome's native OS Google session. */
+    fun openInChromeCustomTab(context: Context, rawUrl: String?, toolbarColorInt: Int = 0xFF141923.toInt()): Boolean {
+        val trimmed = rawUrl?.trim().orEmpty()
+        val safeUrl = if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) trimmed else BrowserIdentity.DEFAULT_FLOW_URL
+        val uri = Uri.parse(safeUrl)
+        val customTabExtras = android.os.Bundle().apply {
+            putBinder("android.support.customtabs.extra.SESSION", null)
+        }
+        val chromeTabIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).apply {
+            putExtras(customTabExtras)
+            putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", toolbarColorInt)
+            putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 1)
+            setPackage("com.android.chrome")
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { context.startActivity(chromeTabIntent) }.isSuccess) return true
+        return openInGoogleChrome(context, safeUrl)
     }
 
     /** Switches the active Google Web/Flow page to another signed-in `authuser` slot without clearing cookies. */
@@ -1352,6 +1398,7 @@ class BrowserSessionManager private constructor() {
                 override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean {
                     val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
                     if (!isUserGesture) return false
+                    runCatching { CookieManager.getInstance().flush() }
                     val popupTab = BrowserTabSession(initialUrl = "", initialTitle = "New Tab").also {
                         it.isDesktopMode = tab.isDesktopMode
                     }
