@@ -315,10 +315,12 @@ object MyraaAgentMonitor {
         }
         if (started) return
         started = true
-        MyraaMemoryStore.init(context.applicationContext)
-        MyraaApiFallbackManager.refreshPoolCount(context.applicationContext)
-        MyraaWorkScheduler.syncSchedules(context.applicationContext)
-        OverlayBubbleService.syncWithPrefs(context.applicationContext)
+        (context?.applicationContext ?: appCtx)?.let { ctx ->
+            MyraaMemoryStore.init(ctx)
+            MyraaApiFallbackManager.refreshPoolCount(ctx)
+            MyraaWorkScheduler.syncSchedules(ctx)
+            OverlayBubbleService.syncWithPrefs(ctx)
+        }
         ProjectBrain.refreshCacheAsync(activeWorkspacePath())
         scope.launch {
             while (isActive) {
