@@ -7,15 +7,15 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341183,
-    "version_name": "2.0.6-beta.16",
+    "version_code": 341184,
+    "version_name": "2.0.6-beta.17",
     "changelog": [
+      "feat(browser): add dark Material Google Account Switcher, CustomTabsClient chrome binding, & domain lock",
       "feat(browser): add 1-tap Switch Google Account toolbar button",
       "feat(myraa-voice): integrate Google AI Studio multi-character Hindi TTS + STT and KikiVoice.ai browser helper",
       "fix(myraa): use typed NarrationBlueprint data class for JVM-safe unit testing",
       "fix(myraa): use explicit for-loop in GitHub build watcher",
-      "fix(myraa): handle Devanagari vowel marks and token-safe read-only shell classification",
-      "fix(myraa): sync live schedule timers, clear resolved errors, and route commands to current open chat"
+      "fix(myraa): handle Devanagari vowel marks and token-safe read-only shell classification"
     ]
   }
 }
