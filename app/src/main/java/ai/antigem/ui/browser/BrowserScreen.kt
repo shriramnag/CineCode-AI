@@ -605,6 +605,7 @@ fun BrowserScreen(
                     HorizontalDivider(thickness = 0.5.dp, color = subtleDivider)
                 }
             }
+            }
         },
         bottomBar = {
             Surface(
@@ -2014,7 +2015,6 @@ private fun TabOverviewScreen(
                         Text(L.common.done, fontWeight = FontWeight.Bold, color = ClaudeTerracotta)
                     }
                 }
-            }
             }
         },
         bottomBar = {
