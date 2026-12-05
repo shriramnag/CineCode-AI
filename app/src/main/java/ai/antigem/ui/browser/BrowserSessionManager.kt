@@ -859,6 +859,55 @@ class BrowserSessionManager private constructor() {
         }
     }
 
+    /** Opens Google Account Chooser cleanly so the user can switch or add another Google Pro account. */
+    fun openGoogleAccountChooser(context: Context, tabId: String? = null, continueUrl: String? = null) {
+        val tab = getTab(tabId) ?: getActiveTab() ?: addNewTab(BrowserIdentity.DEFAULT_FLOW_URL, "Google Flow", activate = true)
+        val target = BrowserIdentity.buildGoogleAccountChooserUrl(continueUrl ?: tab.url)
+        runCatching { CookieManager.getInstance().flush() }
+        loadUrlInTab(tab, target, context)
+    }
+
+    /** Switches the active Google Web/Flow page to another signed-in `authuser` slot without clearing cookies. */
+    fun switchGoogleAuthUser(context: Context, tab: BrowserTabSession? = null, authUserIndex: Int = 1) {
+        val t = tab ?: getActiveTab() ?: return
+        val nextUrl = BrowserIdentity.buildGoogleFlowAuthUserUrl(t.url, authUserIndex)
+        mainHandler.post {
+            runCatching {
+                t.webView?.clearCache(true)
+                CookieManager.getInstance().flush()
+            }
+            loadUrlInTab(t, nextUrl, context)
+        }
+    }
+
+    /** Clears HTTP cache only (preserving logins/cookies) and reloads live server state such as Flow credits. */
+    fun refreshCurrentSiteFresh(tab: BrowserTabSession? = null) {
+        val t = tab ?: getActiveTab() ?: return
+        mainHandler.post {
+            runCatching {
+                CookieManager.getInstance().flush()
+                t.webView?.clearCache(true)
+                t.webView?.reload()
+            }
+        }
+    }
+
+    /** Opens the URL inside real Google Chrome (`com.android.chrome`) where OS Chrome Google accounts live. */
+    fun openInGoogleChrome(context: Context, rawUrl: String?): Boolean {
+        val trimmed = rawUrl?.trim().orEmpty()
+        val safeUrl = if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) trimmed else BrowserIdentity.DEFAULT_FLOW_URL
+        val uri = Uri.parse(safeUrl)
+        val chromeIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).apply {
+            setPackage("com.android.chrome")
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { context.startActivity(chromeIntent) }.isSuccess) return true
+        val fallbackIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).apply {
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching { context.startActivity(fallbackIntent) }.isSuccess
+    }
+
     /** Whether a DevTools session (the extension host's or the browser MCP's) may be attached to [tab]. */
     private fun hasDevTools(tab: BrowserTabSession) =
         BrowserExtensionManager.instance.isHostRunning() || BrowserCdp.isAttached(tab.id)
@@ -1009,6 +1058,7 @@ class BrowserSessionManager private constructor() {
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
+                databaseEnabled = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                 allowFileAccess = true
                 allowContentAccess = true
@@ -1084,6 +1134,7 @@ class BrowserSessionManager private constructor() {
                     }
                     setAutomationInput(tab, tab.aiBusy)
                     if (tab.agentInputLock) view?.evaluateJavascript(BrowserAutomationScripts.agentInputLock(true, tab.agentZoomPinned), null)
+                    runCatching { CookieManager.getInstance().flush() }
                     view?.postDelayed({
                         tab.capturePreview()
                     }, 400)
@@ -1338,6 +1389,7 @@ class BrowserSessionManager private constructor() {
                     keepDialog("beforeunload", url, message, null, result) || super.onJsBeforeUnload(view, url, message, result)
 
                 override fun onCloseWindow(window: WebView?) {
+                    runCatching { CookieManager.getInstance().flush() }
                     tabs.firstOrNull { it.webView === window }?.let { closeTab(it.id) }
                 }
 

@@ -6,7 +6,8 @@ import android.webkit.WebSettings
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
-import ai.antigem.i18n.L
+import java.net.URI
+import java.net.URLEncoder
 
 /**
  * How the in-app browser presents itself to websites.
@@ -20,10 +21,7 @@ import ai.antigem.i18n.L
 object BrowserIdentity {
     private const val WEBVIEW_BRAND = "Android WebView"
     private const val CHROME_BRAND = "Google Chrome"
-
-    /** WebView's own metadata, captured from the first WebView before anything was overridden. */
-    @Volatile
-    private var defaultMetadata: UserAgentMetadata? = null
+    const val DEFAULT_FLOW_URL = "https://flow.google.com"
 
     /** Pages where nothing may be injected and no DevTools session may be attached. */
     fun isGoogleSignInUrl(url: String?): Boolean {
@@ -31,8 +29,43 @@ object BrowserIdentity {
         val host = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() ?: return false
         return host == "accounts.youtube.com" ||
             host == "myaccount.google.com" ||
+            host == "ogs.google.com" ||
+            host == "gds.google.com" ||
+            host == "oauth2.googleapis.com" ||
             Regex("""^accounts\.google\.[a-z.]+$""").matches(host)
     }
+
+    /** Builds a clean Google Account Chooser URL preserving the target Flow/Labs URL. */
+    fun buildGoogleAccountChooserUrl(continueUrl: String?): String {
+        val raw = continueUrl?.trim().orEmpty()
+        val safeContinue = if (raw.startsWith("https://") || raw.startsWith("http://")) raw else DEFAULT_FLOW_URL
+        val encoded = URLEncoder.encode(safeContinue, "UTF-8")
+        return "https://accounts.google.com/AccountChooser?continue=$encoded"
+    }
+
+    /** Rewrites a Flow / Google Labs URL to target a specific multi-login `authuser` slot (0, 1, 2...). */
+    fun buildGoogleFlowAuthUserUrl(rawUrl: String?, authUserIndex: Int): String {
+        val idx = authUserIndex.coerceIn(0, 9)
+        val trimmed = rawUrl?.trim().orEmpty()
+        val base = if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) trimmed else DEFAULT_FLOW_URL
+        val parsed = runCatching { URI(base) }.getOrNull() ?: return "$DEFAULT_FLOW_URL/?authuser=$idx"
+        val keptParams = parsed.rawQuery
+            ?.split('&')
+            ?.filter { it.isNotBlank() && !it.startsWith("authuser=", ignoreCase = true) }
+            .orEmpty()
+        val newQuery = (keptParams + "authuser=$idx").joinToString("&")
+        return URI(
+            parsed.scheme,
+            parsed.rawAuthority,
+            parsed.rawPath?.ifBlank { "/" } ?: "/",
+            newQuery,
+            parsed.rawFragment
+        ).toString()
+    }
+
+    /** WebView's own metadata, captured from the first WebView before anything was overridden. */
+    @Volatile
+    private var defaultMetadata: UserAgentMetadata? = null
 
     fun chromeFullVersion(userAgent: String): String {
         Regex("""Chrome/(\d+\.\d+\.\d+\.\d+)""").find(userAgent)?.groupValues?.get(1)?.let { return it }
@@ -87,7 +120,7 @@ object BrowserIdentity {
         }
         val builder = UserAgentMetadata.Builder(base).setBrandVersionList(brands)
         if (desktop) {
-            builder.setPlatform(L.browser.identity.linux).setPlatformVersion("").setArchitecture("x86").setBitness(64)
+            builder.setPlatform("Linux").setPlatformVersion("").setArchitecture("x86").setBitness(64)
                 .setModel("").setMobile(false).setWow64(false)
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA_FORM_FACTORS)) {

@@ -244,6 +244,7 @@ fun BrowserScreen(
                     tabs.firstNotNullOfOrNull { it.webView }?.resumeTimers()
                 }
                 Lifecycle.Event.ON_STOP -> {
+                    runCatching { android.webkit.CookieManager.getInstance().flush() }
                     // A temporary unlock of an AI-locked tab ends when the app goes to the background
                     tabs.forEach { it.userUnlocked = false }
                 }
@@ -848,8 +849,17 @@ fun BrowserScreen(
                 }
             },
             onClearTabCache = {
-                activeTab?.webView?.clearCache(true)
+                sessionManager.refreshCurrentSiteFresh(activeTab)
                 android.widget.Toast.makeText(context, L.browser.screen.tabCacheCleared, android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onOpenInChrome = {
+                sessionManager.openInGoogleChrome(context, activeTab?.url)
+            },
+            onSwitchGoogleAccount = {
+                sessionManager.openGoogleAccountChooser(context, activeTab?.id, activeTab?.url)
+            },
+            onSwitchAuthUserSecond = {
+                sessionManager.switchGoogleAuthUser(context, activeTab, authUserIndex = 1)
             },
             onClearBrowsingData = { showClearDataConfirm = true },
             onCloseBrowser = { onClose() }
@@ -958,6 +968,9 @@ private fun BrowserMenuSheet(
     onToggleDesktop: () -> Unit,
     onToggleDevTools: () -> Unit,
     onClearTabCache: () -> Unit,
+    onOpenInChrome: () -> Unit,
+    onSwitchGoogleAccount: () -> Unit,
+    onSwitchAuthUserSecond: () -> Unit,
     onClearBrowsingData: () -> Unit,
     onCloseBrowser: () -> Unit
 ) {
@@ -993,6 +1006,7 @@ private fun BrowserMenuSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 20.dp)
         ) {
@@ -1082,6 +1096,46 @@ private fun BrowserMenuSheet(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+
+            // Real Google Chrome link + Account Switcher group (for Flow / AI Studio multi-account credits)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = groupColor,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column {
+                    BrowserMenuRow(
+                        icon = Icons.Rounded.OpenInBrowser,
+                        title = "Google Chrome में खोलें",
+                        subtitle = "असली Chrome ऐप में लॉगिन Google Pro खाते से खोलें",
+                        onClick = { closeThen(onOpenInChrome) }
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 60.dp),
+                        thickness = 0.5.dp,
+                        color = dividerColor
+                    )
+                    BrowserMenuRow(
+                        icon = Icons.Rounded.AccountCircle,
+                        title = "Google खाता बदलें / लॉगिन करें",
+                        subtitle = "असली Google Account Chooser से दूसरा Pro खाता जोड़ें",
+                        onClick = { closeThen(onSwitchGoogleAccount) }
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 60.dp),
+                        thickness = 0.5.dp,
+                        color = dividerColor
+                    )
+                    BrowserMenuRow(
+                        icon = Icons.Rounded.Refresh,
+                        title = "खाता #2 व क्रेडिट रिफ़्रेश (authuser=1)",
+                        subtitle = "लॉगिन रखे बिना कैश साफ़ कर लाइव क्रेडिट लोड करें",
+                        onClick = { closeThen(onSwitchAuthUserSecond) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             Surface(
                 shape = RoundedCornerShape(18.dp),
