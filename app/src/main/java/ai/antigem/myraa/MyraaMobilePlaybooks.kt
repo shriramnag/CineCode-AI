@@ -1,0 +1,182 @@
+package ai.antigem.myraa
+
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+
+/**
+ * Rebranded MYRAA Mobile Skills Playbooks for CineCode-AI (by Shriram Nag).
+ *
+ * Ports all 8 Hinglish/Hindi mobile workflows (`daily-briefing`, `whatsapp-pro`,
+ * `call-secretary`, `photo-share`, `music-dj`, `phone-care`, `study-focus`, `ai-image-gen`)
+ * into a lightweight, zero-RAM-bloat Kotlin registry & one-shot briefing composer.
+ */
+object MyraaMobilePlaybooks {
+
+    data class MobilePlaybook(
+        val id: String,
+        val title: String,
+        val triggers: List<String>,
+        val summary: String,
+        val workflowSteps: String
+    ) {
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("id", id)
+            put("title", title)
+            put("summary", summary)
+            put("brand", "MYRAA · CineCode-AI")
+            put("steps", workflowSteps)
+        }
+    }
+
+    val ALL_PLAYBOOKS: List<MobilePlaybook> = listOf(
+        MobilePlaybook(
+            id = "daily-briefing",
+            title = "सुबह का दैनिक ब्रीफ़िंग (MYRAA Daily Briefing)",
+            triggers = listOf("good morning", "सुप्रभात", "morning briefing", "दिन का अपडेट", "din ka update"),
+            summary = "बैटरी %, पेंडिंग अलार्म/नोट्स, Git/बिल्ड अपडेट और एजेंट स्थिति एक ही संक्षिप्त हिंदी ब्रीफ़िंग में बोलें।",
+            workflowSteps = "1) डिवाइस बैटरी व स्टोरेज जांचें 2) Git व GitHub Actions बिल्ड स्टेटस देखें 3) सेव किए गए नोट्स व सुबह की @MahaPauranik स्क्रिप्ट जोड़ें 4) एक साथ 3-5 वाक्यों की सरल हिंदी समरी बोलें।"
+        ),
+        MobilePlaybook(
+            id = "whatsapp-pro",
+            title = "WhatsApp प्रो संदेश (MYRAA WhatsApp Pro)",
+            triggers = listOf("whatsapp", "व्हाट्सएप", "मैसेज भेजो", "message bhejo", "reply"),
+            summary = "सही कॉन्टैक्ट या फ़ोन नंबर खोजकर एक ही बार में भरोसेमंद WhatsApp संदेश ड्राफ्ट करना।",
+            workflowSteps = "1) नाम या सीधे फ़ोन नंबर से कॉन्टैक्ट चुनें 2) wa.me लिंक या ACTION_SEND से संदेश केवल एक बार ड्राफ्ट करें (कभी डुप्लीकेट स्पैम न भेजें) 3) उपयोगकर्ता की पुष्टि पर आगे बढ़ें।"
+        ),
+        MobilePlaybook(
+            id = "call-secretary",
+            title = "कॉल सेक्रेटरी नियम (MYRAA Call Secretary)",
+            triggers = listOf("call", "कॉल", "घंटी", "missed call", "कॉल उठाओ"),
+            summary = "इनकमिंग कॉल की सूचना संक्षेप में देना और कॉल के दौरान मायरा माइक म्यूट रखना।",
+            workflowSteps = "1) कॉलर का नाम संक्षेप में बोलें 2) कॉल उठते ही बैकग्राउंड बोलना बंद करें ताकि कॉल में शोर न जाए 3) कॉल के बाद संक्षिप्त रीकैप दें।"
+        ),
+        MobilePlaybook(
+            id = "photo-share",
+            title = "फ़ोटो व क्लिप शेयर (MYRAA Photo Share)",
+            triggers = listOf("photo", "फ़ोटो", "सेल्फी", "selfie", "gallery", "गैलरी"),
+            summary = "कैमरा या गैलरी से हाल की फ़ोटो/वीडियो को WhatsApp या शेयर शीट द्वारा भेजना।",
+            workflowSteps = "1) कैमरा/गैलरी अनुमति जांचें 2) सही क्लिप या हाल की फ़ोटो चुनें 3) एक बार में सुरक्षित शेयर करें।"
+        ),
+        MobilePlaybook(
+            id = "music-dj",
+            title = "म्यूज़िक व यूट्यूब डीजे (MYRAA Music DJ)",
+            triggers = listOf("music", "गाना", "gaana", "song", "youtube", "वीडियो चलाओ"),
+            summary = "CineCode-AI मीडिया या YouTube प्लेबैक चलाना, रोकना और आगे बढ़ाना।",
+            workflowSteps = "1) मूड या गाने का नाम समझें 2) cinecodeMediaControl या YouTube सर्च Intent चलाएं 3) संक्षेप में पुष्टि करें।"
+        ),
+        MobilePlaybook(
+            id = "phone-care",
+            title = "फ़ोन केयर व ऑप्टिमाइज़र (MYRAA Phone Care)",
+            triggers = listOf("battery", "बैटरी", "slow", "गर्म", "storage", "स्टोरेज", "4gb"),
+            summary = "4GB RAM व 64GB स्टोरेज फोन पर बैटरी, फ्री स्टोरेज और ब्राइटनेस सेटिंग्स सही रखना।",
+            workflowSteps = "1) बैटरी % व फ्री स्टोरेज जांचें 2) भारी बैकग्राउंड ओवरले जरूरत न होने पर बंद करने की सलाह दें 3) कभी Wi-Fi या मोबाइल डेटा स्वतः बंद न करें।"
+        ),
+        MobilePlaybook(
+            id = "study-focus",
+            title = "स्टडी व काम फोकस मोड (MYRAA Study Focus)",
+            triggers = listOf("focus", "फोकस", "पढ़ाई", "dnd", "disturb", "timer"),
+            summary = "DND सेटिंग्स खोलकर टाइमर लगाना और सत्र पूरा होने पर प्रगति सेव करना।",
+            workflowSteps = "1) अवधि पूछें (डिफ़ॉल्ट 45 मिनट) 2) DND पैनल और अलार्म/टाइमर खोलें 3) सत्र समाप्त होने पर मुख्य तथ्य MyraaMemoryStore में सहेजें।"
+        ),
+        MobilePlaybook(
+            id = "ai-image-gen",
+            title = "AI इमेज जेनरेशन ब्रिज (CineCode-AI Image Studio)",
+            triggers = listOf("image", "इमेज", "तस्वीर", "poster", "thumbnail", "थंबनेल"),
+            summary = "विस्तृत इंग्लिश प्रॉम्प्ट बनाकर CineCode-AI ब्राउज़र (Google Flow / Imagen) में तैयार करना।",
+            workflowSteps = "1) यूज़र के हिंदी विचार को साफ-सुथरे विस्तृत इमेज प्रॉम्प्ट में बदलें (बिना अनचाहे टेक्स्ट ओवरले के) 2) Google Flow / Image Studio में खोलें।"
+        )
+    )
+
+    fun matchPlaybooksForQuery(query: String, limit: Int = 2): List<MobilePlaybook> {
+        val lower = query.trim().lowercase(Locale.ROOT)
+        if (lower.isBlank()) return emptyList()
+        return ALL_PLAYBOOKS
+            .map { pb ->
+                val hits = pb.triggers.count { trig -> lower.contains(trig.lowercase(Locale.ROOT)) }
+                pb to hits
+            }
+            .filter { it.second > 0 }
+            .sortedByDescending { it.second }
+            .take(limit)
+            .map { it.first }
+    }
+
+    suspend fun handleToolJson(
+        context: Context,
+        action: String,
+        playbookId: String = "",
+        query: String = ""
+    ): JSONObject {
+        return when (action.trim().lowercase(Locale.ROOT)) {
+            "daily_briefing", "briefing" -> runDailyBriefingCompositeJson(context)
+            "get", "open" -> {
+                val found = ALL_PLAYBOOKS.firstOrNull { it.id.equals(playbookId.trim(), ignoreCase = true) }
+                    ?: matchPlaybooksForQuery(query.ifBlank { playbookId }, limit = 1).firstOrNull()
+                if (found != null) {
+                    JSONObject().put("ok", true).put("playbook", found.toJson())
+                } else {
+                    JSONObject().put("ok", false).put("error", "Playbook नहीं मिली।")
+                }
+            }
+            "match" -> {
+                val hits = matchPlaybooksForQuery(query, limit = 3)
+                val arr = JSONArray().apply { hits.forEach { put(it.toJson()) } }
+                JSONObject().put("ok", true).put("matches", arr)
+            }
+            else -> {
+                val arr = JSONArray().apply { ALL_PLAYBOOKS.forEach { put(it.toJson()) } }
+                JSONObject().put("ok", true).put("count", ALL_PLAYBOOKS.size).put("playbooks", arr)
+            }
+        }
+    }
+
+    /** Generates a clean single-turn spoken Hindi daily briefing matching MYRAA's daily-briefing workflow. */
+    suspend fun runDailyBriefingCompositeJson(context: Context): JSONObject {
+        val batteryPct = readBatteryPercent(context)
+        val agentSummary = MyraaAgentMonitor.toSpokenSummary()
+        val morningIdea = MyraaWorkScheduler.lastMorningIdea.value.take(180)
+        val diag = runCatching { MyraaSuperTools.deviceDiagnosticsJson("status") }.getOrNull()
+        val freeMb = diag?.optLong("homeFreeMb", -1L) ?: -1L
+        val buildInfo = MyraaDevTools.latestBuildStatus.value
+        val buildLine = if (buildInfo != null) {
+            "नवीनतम बिल्ड ${buildInfo.latestReleaseTag.ifBlank { buildInfo.status }} (${buildInfo.conclusion.ifBlank { "चल रहा है" }})"
+        } else {
+            "अभी कोई सक्रिय बिल्ड त्रुटि नहीं है"
+        }
+
+        val batteryNote = when {
+            batteryPct in 0..25 -> "बैटरी $batteryPct प्रतिशत है, कृपया चार्जर लगा लें।"
+            batteryPct >= 0 -> "बैटरी $batteryPct प्रतिशत है।"
+            else -> ""
+        }
+        val storageNote = if (freeMb > 0L) "फ़ोन में ${freeMb}MB स्पेस उपलब्ध है।" else ""
+        val contentNote = if (morningIdea.isNotBlank()) "आज की @MahaPauranik स्क्रिप्ट तैयार है।" else ""
+
+        val briefing = buildString {
+            append("सुप्रभात श्रीराम जी! ")
+            append(batteryNote).append(' ')
+            append(storageNote).append(' ')
+            append(buildLine).append("। ")
+            append(agentSummary).append(' ')
+            append(contentNote)
+        }.replace(Regex("\\s+"), " ").trim()
+
+        return JSONObject()
+            .put("ok", true)
+            .put("brand", "MYRAA Daily Briefing · CineCode-AI")
+            .put("batteryPercent", batteryPct)
+            .put("briefing", briefing)
+    }
+
+    private fun readBatteryPercent(context: Context): Int = runCatching {
+        val i = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return -1
+        val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        if (level >= 0 && scale > 0) (level * 100) / scale else -1
+    }.getOrDefault(-1)
+}

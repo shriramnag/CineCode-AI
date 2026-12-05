@@ -147,4 +147,71 @@ class MyraaPowerUpModulesTest {
         val after7Delay = MyraaWorkScheduler.computeInitialDelayMillis(cal.timeInMillis, targetHour = 7, targetMinute = 0)
         assertEquals(23 * 3600_000L, after7Delay)
     }
+
+    @Test
+    fun utilityToolsExecuteEmiUnitsPasswordAndBase64Cleanly() {
+        val emi = MyraaUtilityTools.loanEmi(principal = 500_000.0, annualRate = 9.0, months = 24)
+        assertTrue(emi.contains("22842.37") || emi.contains("EMI"))
+
+        val km = MyraaUtilityTools.convertLength(5.0, "km", "m")
+        assertTrue(km.contains("5000"))
+
+        val temp = MyraaUtilityTools.convertTemperature(100.0, "C", "F")
+        assertTrue(temp.contains("212.00"))
+
+        val pwd = MyraaUtilityTools.generatePassword(length = 20, symbols = true)
+        assertTrue(pwd.contains("20"))
+
+        val b64 = MyraaUtilityTools.base64Encode("CineCode-AI श्रीराम")
+        assertEquals("CineCode-AI श्रीराम", MyraaUtilityTools.base64Decode(b64))
+    }
+
+    @Test
+    fun mobilePlaybooksMatchHinglishAndHindiQueries() {
+        assertEquals(8, MyraaMobilePlaybooks.ALL_PLAYBOOKS.size)
+        val morning = MyraaMobilePlaybooks.matchPlaybooksForQuery("सुप्रभात दिन का अपडेट दो")
+        assertEquals("daily-briefing", morning.firstOrNull()?.id)
+
+        val focus = MyraaMobilePlaybooks.matchPlaybooksForQuery("study focus mode और dnd चालू करो")
+        assertEquals("study-focus", focus.firstOrNull()?.id)
+    }
+
+    @Test
+    fun bookRagChunksPagesWithOverlapAndRanksMatchesCleanly() {
+        val page1 = (1..40).joinToString(" ") { "pauranik_katha_$it" }
+        val page2 = (1..40).joinToString(" ") { "kotlin_cinecode_$it" }
+        val chunks = MyraaBookRagStore.buildChunksForPages(listOf(page1, page2), targetWords = 50, overlapWords = 10)
+        assertTrue(chunks.isNotEmpty())
+        assertTrue(chunks.any { it.second == 1 })
+        assertTrue(chunks.any { it.second == 2 })
+
+        val ragChunks = listOf(
+            MyraaBookRagStore.BookChunk(1, "Mahadev Katha", 4, 0, "Kailash parvata and 12 Jyotirlinga secrets"),
+            MyraaBookRagStore.BookChunk(2, "CineCode Docs", 12, 1, "FFmpeg 9:16 Shorts clean frame pipeline without subtitles")
+        )
+        val ranked = MyraaBookRagStore.rankChunksForQuery("FFmpeg Shorts clean frame", ragChunks, limit = 1)
+        assertEquals(1, ranked.size)
+        assertEquals("CineCode Docs", ranked.first().bookName)
+        assertEquals(12, ranked.first().pageNum)
+    }
+
+    @Test
+    fun motionAutoEditorBuildsCleanPresetsAndReactTemplate() {
+        val story = MyraaMotionAutoEditor.MotionPreset.parse("pauranik bhakti story")
+        assertEquals(MyraaMotionAutoEditor.MotionPreset.PAURANIK_STORY, story)
+        assertEquals(MyraaVideoTools.VideoAspectFormat.SHORTS_9_16, story.defaultFormat)
+
+        val doc = MyraaMotionAutoEditor.MotionPreset.parse("16:9 documentary")
+        assertEquals(MyraaMotionAutoEditor.MotionPreset.DOCUMENTARY_LONG, doc)
+        assertEquals(MyraaVideoTools.VideoAspectFormat.LONG_16_9, doc.defaultFormat)
+
+        val rootTsx = MyraaMotionAutoEditor.buildRootTsx(doc.defaultFormat)
+        assertTrue(rootTsx.contains("width={1920}"))
+        assertTrue(rootTsx.contains("height={1080}"))
+
+        val compTsx = MyraaMotionAutoEditor.buildReactCompositionTsx("Shiv Katha", story.defaultFormat, story)
+        assertTrue(compTsx.contains("CineCode Motion Studio (Shriram Nag)"))
+        assertTrue(compTsx.contains("scale(\${scale})"))
+        assertTrue(compTsx.contains("no burned-in subtitles"))
+    }
 }

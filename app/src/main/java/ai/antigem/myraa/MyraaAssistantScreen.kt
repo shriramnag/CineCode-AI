@@ -140,6 +140,7 @@ fun MyraaAssistantScreen(
     val morningEnabled by MyraaWorkScheduler.morningScheduleEnabled.collectAsState()
     val ciWatchEnabled by MyraaWorkScheduler.ciScheduleEnabled.collectAsState()
     val overlayVisionRunning by OverlayBubbleService.isRunning.collectAsState()
+    val bookRagChunks by MyraaBookRagStore.indexedChunksCount.collectAsState()
 
     var boardExpanded by remember { mutableStateOf(false) }
     var selectedAgent by remember { mutableStateOf("AGY") }
@@ -147,6 +148,7 @@ fun MyraaAssistantScreen(
     var quickMemoryNote by remember { mutableStateOf("") }
     var backupKeyDraft by remember { mutableStateOf("") }
     var localFactDraft by remember { mutableStateOf("") }
+    var ragQueryDraft by remember { mutableStateOf("") }
     var shivPkgDraft by remember { mutableStateOf(MyraaSystemBridge.getShivAiPackageOverride(context)) }
     val customVersionText = remember { MyraaVersioning.getCurrentVersion(context) }
     var checkingBuild by remember { mutableStateOf(false) }
@@ -1394,7 +1396,7 @@ fun MyraaAssistantScreen(
                         }
 
                         Text(
-                            text = "SQLite Memory: $localMemCount | API Pool: $apiPoolSize ($activeProviderLabel)",
+                            text = "SQLite Memory: $localMemCount | RAG Chunks: $bookRagChunks | API Pool: $apiPoolSize ($activeProviderLabel)",
                             color = Color.White.copy(alpha = 0.78f),
                             fontSize = 10.5.sp,
                             maxLines = 1,
@@ -1459,6 +1461,103 @@ fun MyraaAssistantScreen(
                                     res.optString("message", res.optString("error", "Shiv AI")),
                                     if (res.optBoolean("ok")) ChatToastType.SUCCESS else ChatToastType.INFO
                                 )
+                            }
+                            MiniActionButton(
+                                label = "ऑटो वीडियो 9:16",
+                                color = HudGreen,
+                                icon = Icons.Default.Movie
+                            ) {
+                                scope.launch {
+                                    AppToastHelper.showToast("CineCode Motion Auto Edit (9:16) शुरू...", ChatToastType.INFO)
+                                    val res = MyraaMotionAutoEditor.autoEditVideoJson(
+                                        context = context,
+                                        topic = "CineCode Shorts Auto Edit",
+                                        presetRaw = "kinetic_shorts",
+                                        formatOverride = "9:16",
+                                        autoRender = true
+                                    )
+                                    val msg = res.optString("outputPath").takeIf { it.isNotBlank() }?.let { "तैयार: $it" }
+                                        ?: res.optString("message", res.optString("error", "एडिट पूरा"))
+                                    AppToastHelper.showToast(msg.take(120), if (res.optBoolean("ok")) ChatToastType.SUCCESS else ChatToastType.INFO)
+                                }
+                            }
+                            MiniActionButton(
+                                label = "ऑटो वीडियो 16:9",
+                                color = HudCyan,
+                                icon = Icons.Default.Movie
+                            ) {
+                                scope.launch {
+                                    AppToastHelper.showToast("CineCode Motion Auto Edit (16:9) शुरू...", ChatToastType.INFO)
+                                    val res = MyraaMotionAutoEditor.autoEditVideoJson(
+                                        context = context,
+                                        topic = "CineCode Long Video Auto Edit",
+                                        presetRaw = "documentary_long",
+                                        formatOverride = "16:9",
+                                        autoRender = true
+                                    )
+                                    val msg = res.optString("outputPath").takeIf { it.isNotBlank() }?.let { "तैयार: $it" }
+                                        ?: res.optString("message", res.optString("error", "एडिट पूरा"))
+                                    AppToastHelper.showToast(msg.take(120), if (res.optBoolean("ok")) ChatToastType.SUCCESS else ChatToastType.INFO)
+                                }
+                            }
+                            MiniActionButton(
+                                label = "दैनिक ब्रीफ़िंग",
+                                color = HudGreen,
+                                icon = Icons.AutoMirrored.Filled.VolumeUp
+                            ) {
+                                scope.launch {
+                                    val res = MyraaMobilePlaybooks.runDailyBriefingCompositeJson(context)
+                                    val txt = res.optString("briefing", MyraaAgentMonitor.toSpokenSummary())
+                                    AppToastHelper.showToast(txt.take(120), ChatToastType.INFO)
+                                    MyraaStreamingVoice.speakNormalized(txt, wait = false)
+                                }
+                            }
+                        }
+
+                        // Query or Save note into MYRAA Book RAG (SQLite)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = ragQueryDraft,
+                                onValueChange = { ragQueryDraft = it },
+                                placeholder = { Text("Book RAG में सहेजें या प्रश्न पूछें...", color = Color.White.copy(alpha = 0.4f), fontSize = 11.sp) },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    cursorColor = HudAmber,
+                                    focusedBorderColor = HudAmber,
+                                    unfocusedBorderColor = Color.White.copy(alpha = 0.2f)
+                                )
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            MiniActionButton("Ask RAG", HudAmber, Icons.Default.Refresh) {
+                                val q = ragQueryDraft.trim()
+                                if (q.isNotEmpty()) {
+                                    scope.launch {
+                                        val res = MyraaBookRagStore.queryBooks(context, q, limit = 2)
+                                        val arr = res.optJSONArray("results")
+                                        val top = arr?.optJSONObject(0)
+                                        val msg = if (top != null) {
+                                            "${top.optString("citation")}: ${top.optString("content").take(110)}"
+                                        } else {
+                                            "Book RAG में कोई मेल खाता पेज नहीं मिला — पहले नोट/किताब सहेजें।"
+                                        }
+                                        AppToastHelper.showToast(msg, ChatToastType.INFO)
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            MiniActionButton("Index", HudCyan, Icons.Default.Check) {
+                                val txt = ragQueryDraft.trim()
+                                if (txt.isNotEmpty()) {
+                                    scope.launch {
+                                        val r = MyraaBookRagStore.ingestRawText(context, "Quick Note", listOf(txt))
+                                        ragQueryDraft = ""
+                                        AppToastHelper.showToast("Book RAG में इंडेक्स हुआ (${r.optInt("totalChunks")} कुल भाग)", ChatToastType.SUCCESS)
+                                    }
+                                }
                             }
                         }
 

@@ -153,7 +153,11 @@ class MyraaNativeBridge(
             "cinecodeSystemBridge",
             "cinecodeWorkScheduler",
             "cinecodeOverlayBubble",
-            "cinecodeApiPoolStatus"
+            "cinecodeApiPoolStatus",
+            "cinecodeUtilityTool",
+            "cinecodePlaybookSkill",
+            "cinecodeBookRag",
+            "cinecodeMotionAutoEdit"
         )
 
         @Volatile
@@ -696,6 +700,67 @@ class MyraaNativeBridge(
                     emptyList()
                 )
             )
+            decls.put(
+                toolSchema(
+                    "cinecodeUtilityTool",
+                    "Zero-latency native MYRAA utility toolkit (CineCode-AI): loan_emi, compound_interest, convert_length, convert_weight, convert_temperature, generate_password, generate_passphrase, text_stats, change_case, base64_encode, base64_decode, roll_dice, flip_coin, random_dad_joke.",
+                    listOf("tool"),
+                    "tool" to prop("STRING", "Utility tool name"),
+                    "principal" to prop("NUMBER", "Loan or investment principal"),
+                    "annualRate" to prop("NUMBER", "Annual interest %"),
+                    "months" to prop("INTEGER", "EMI months"),
+                    "years" to prop("NUMBER", "Compound interest years"),
+                    "value" to prop("NUMBER", "Unit numeric value"),
+                    "fromUnit" to prop("STRING", "Source unit (km, mi, kg, lb, C, F, K)"),
+                    "toUnit" to prop("STRING", "Target unit"),
+                    "length" to prop("INTEGER", "Password length"),
+                    "symbols" to prop("BOOLEAN", "Include symbols in password"),
+                    "text" to prop("STRING", "Input text for stats/case/base64"),
+                    "style" to prop("STRING", "upper, lower, title, or swap"),
+                    "sides" to prop("INTEGER", "Dice sides"),
+                    "count" to prop("INTEGER", "Dice count")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodePlaybookSkill",
+                    "Access MYRAA mobile Hinglish/Hindi playbooks (daily-briefing, whatsapp-pro, call-secretary, photo-share, music-dj, phone-care, study-focus, ai-image-gen) or generate the composite daily_briefing.",
+                    listOf("action"),
+                    "action" to prop("STRING", "daily_briefing, list, get, or match"),
+                    "playbookId" to prop("STRING", "Optional playbook id"),
+                    "query" to prop("STRING", "User intent query to match best playbook")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeBookRag",
+                    "MYRAA Book RAG (CineCode-AI): ingest PDF/Markdown/Text books/notes into local SQLite chunks with page numbers (`[Book, Page N]`) and search answers cleanly.",
+                    listOf("action"),
+                    "action" to prop("STRING", "query, ingest_file, ingest_text, list_books, or delete_book"),
+                    "bookName" to prop("STRING", "Book or document title"),
+                    "filePath" to prop("STRING", "Local path to .pdf, .txt, or .md file"),
+                    "text" to prop("STRING", "Raw text content when action is ingest_text"),
+                    "query" to prop("STRING", "Search question when action is query"),
+                    "limit" to prop("INTEGER", "Top retrieved page-cited chunks (default 5)")
+                )
+            )
+            decls.put(
+                toolSchema(
+                    "cinecodeMotionAutoEdit",
+                    "CineCode Motion Studio: automatically plan & render clean-frame 9:16 Shorts (1080x1920) or 16:9 Long Videos (1920x1080) using FFmpeg/MyraaVideoTools + motion curves & voiceover sync, read 72 motion skill guides, or export an optional React Motion project template.",
+                    listOf("action"),
+                    "action" to prop("STRING", "auto_edit, list_presets, list_skills, get_skill, or export_react_template"),
+                    "topic" to prop("STRING", "Video title or topic"),
+                    "sourcesCsv" to prop("STRING", "Comma-separated video paths (auto-scans recent videos if empty)"),
+                    "preset" to prop("STRING", "kinetic_shorts, pauranik_story, documentary_long, or tech_demo"),
+                    "format" to prop("STRING", "9:16 (Shorts) or 16:9 (Long Video)"),
+                    "voiceoverPath" to prop("STRING", "Optional .wav/.mp3 path (defaults to Shriram cloned sample if present)"),
+                    "bgmPath" to prop("STRING", "Optional background music file path"),
+                    "autoRender" to prop("BOOLEAN", "True to immediately render MP4 (default true)"),
+                    "draft" to prop("BOOLEAN", "True for quick draft preview render"),
+                    "skillName" to prop("STRING", "Skill markdown path inside cinecode_motion_skills")
+                )
+            )
             return decls
         }
 
@@ -993,6 +1058,39 @@ class MyraaNativeBridge(
                     .put("activeProvider", MyraaApiFallbackManager.activeProviderLabel.value)
                     .put("myraaCustomVersion", MyraaVersioning.getCurrentVersion(context))
                     .put("slots", MyraaApiFallbackManager.listPoolSlotsMasked(context))
+                "cinecodeUtilityTool" -> MyraaUtilityTools.executeJson(
+                    tool = fnArgs.optString("tool", ""),
+                    args = fnArgs
+                )
+                "cinecodePlaybookSkill" -> MyraaMobilePlaybooks.handleToolJson(
+                    context = context,
+                    action = fnArgs.optString("action", "list"),
+                    playbookId = fnArgs.optString("playbookId", ""),
+                    query = fnArgs.optString("query", "")
+                )
+                "cinecodeBookRag" -> MyraaBookRagStore.handleToolJson(
+                    context = context,
+                    action = fnArgs.optString("action", "list_books"),
+                    bookName = fnArgs.optString("bookName", ""),
+                    filePath = fnArgs.optString("filePath", ""),
+                    text = fnArgs.optString("text", ""),
+                    query = fnArgs.optString("query", ""),
+                    limit = fnArgs.optInt("limit", 5)
+                )
+                "cinecodeMotionAutoEdit" -> MyraaMotionAutoEditor.handleToolJson(
+                    context = context,
+                    action = fnArgs.optString("action", "auto_edit"),
+                    topic = fnArgs.optString("topic", ""),
+                    sourcesCsv = fnArgs.optString("sourcesCsv", ""),
+                    preset = fnArgs.optString("preset", "kinetic_shorts"),
+                    format = fnArgs.optString("format", "").takeIf { it.isNotBlank() },
+                    voiceoverPath = fnArgs.optString("voiceoverPath", "").takeIf { it.isNotBlank() },
+                    bgmPath = fnArgs.optString("bgmPath", "").takeIf { it.isNotBlank() },
+                    autoRender = fnArgs.optBoolean("autoRender", true),
+                    draft = fnArgs.optBoolean("draft", false),
+                    skillName = fnArgs.optString("skillName", ""),
+                    outputDir = fnArgs.optString("outputDir", "")
+                )
                 else -> JSONObject().put("ok", false).put("error", "Unknown tool $fnName")
             }
         }
