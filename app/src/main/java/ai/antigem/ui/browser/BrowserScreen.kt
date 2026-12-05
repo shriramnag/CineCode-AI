@@ -4,6 +4,7 @@ import android.accounts.AccountManager
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Bitmap
+import android.speech.RecognizerIntent
 import android.util.Log
 import android.view.ViewGroup
 import android.webkit.*
@@ -201,6 +202,25 @@ fun BrowserScreen(
         }
     }
 
+    val voiceSearchLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val matches = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val spokenQuery = matches?.firstOrNull()?.trim().orEmpty()
+            if (spokenQuery.isNotBlank()) {
+                navigateToUrl(spokenQuery)
+            }
+        }
+    }
+
+    LaunchedEffect(isAddressFocused) {
+        if (isAddressFocused) {
+            kotlinx.coroutines.delay(50)
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+
     DisposableEffect(isVisible) {
         if (isVisible) {
             ChromeCustomTabHelper.warmUp(context)
@@ -380,6 +400,7 @@ fun BrowserScreen(
         containerColor = barBackgroundColor,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
+            if (!isHomePage || isAddressFocused) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = barBackgroundColor
@@ -818,28 +839,50 @@ fun BrowserScreen(
                 }
             }
 
-            // Speed Dial Home View
-            if (isHomePage) {
-                Box(
+            // Authentic Chrome Mobile Dark Home / New Tab Landing Page
+            if (isHomePage && !isAddressFocused) {
+                ChromeNewTabLandingPage(
+                    shortcuts = sessionManager.shortcuts,
+                    recentHistory = sessionManager.typedHistory,
+                    activeGoogleAccount = knownGoogleAccounts.firstOrNull { it.isSelected } ?: knownGoogleAccounts.firstOrNull(),
+                    chromeCustomTabBound = chromeCustomTabBound,
+                    onOpenAccountSwitcher = {
+                        knownGoogleAccounts = GoogleAccountSwitcherHelper.loadAccounts(context)
+                        showGoogleSwitcherSheet = true
+                    },
+                    onFocusSearchBar = {
+                        shouldSelectAllOnNextValueChange = true
+                        isAddressFocused = true
+                    },
+                    onVoiceSearch = {
+                        val speechIntent = android.content.Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "बोलकर खोजें")
+                        }
+                        runCatching { voiceSearchLauncher.launch(speechIntent) }.onFailure {
+                            isAddressFocused = true
+                        }
+                    },
+                    onLensClick = {
+                        navigateToUrl("https://lens.google.com")
+                    },
+                    onOpenUrl = { url ->
+                        navigateToUrl(url)
+                    },
+                    onOpenInChromeCustomTab = { url ->
+                        sessionManager.openInChromeCustomTab(context, url)
+                    },
+                    onAddShortcut = { title, url ->
+                        sessionManager.addShortcut(context, title, url)
+                    },
+                    onRemoveShortcut = { id ->
+                        sessionManager.removeShortcut(context, id)
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(bottom = paddingValues.calculateBottomPadding())
-                        .hiddenWhileOffscreen(!isAddressFocused)
-                ) {
-                    SpeedDialHomeView(
-                        shortcuts = sessionManager.shortcuts,
-                        isDark = isDarkTheme,
-                        onOpenShortcut = { shortcut ->
-                            navigateToUrl(shortcut.url)
-                        },
-                        onAddShortcut = { title, url ->
-                            sessionManager.addShortcut(context, title, url)
-                        },
-                        onRemoveShortcut = { id ->
-                            sessionManager.removeShortcut(context, id)
-                        }
-                    )
-                }
+                )
             }
 
             // Search & Typed History Dropdown Overlay (Shown on search bar focus)
@@ -1971,6 +2014,7 @@ private fun TabOverviewScreen(
                         Text(L.common.done, fontWeight = FontWeight.Bold, color = ClaudeTerracotta)
                     }
                 }
+            }
             }
         },
         bottomBar = {

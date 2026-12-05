@@ -434,7 +434,8 @@ class BrowserSessionManager private constructor() {
 
     private val defaultShortcuts = listOf(
         SpeedDialShortcut(id = "google", title = L.browser.sessionManager.google, url = "https://www.google.com"),
-        SpeedDialShortcut(id = "youtube", title = "YouTube", url = "https://www.youtube.com")
+        SpeedDialShortcut(id = "youtube", title = "YouTube", url = "https://www.youtube.com"),
+        SpeedDialShortcut(id = "google_flow", title = "Google Flow", url = BrowserIdentity.DEFAULT_FLOW_URL)
     )
 
     val shortcuts = mutableStateListOf<SpeedDialShortcut>().apply {
@@ -467,6 +468,19 @@ class BrowserSessionManager private constructor() {
             if (list.isNotEmpty()) {
                 shortcuts.clear()
                 shortcuts.addAll(list)
+            }
+            if (!prefs.getBoolean("migrated_flow_shortcut_v1", false)) {
+                if (shortcuts.none { it.url.contains("flow.google.com", ignoreCase = true) }) {
+                    shortcuts.add(
+                        SpeedDialShortcut(
+                            id = "google_flow",
+                            title = "Google Flow",
+                            url = BrowserIdentity.DEFAULT_FLOW_URL
+                        )
+                    )
+                    saveShortcuts(context)
+                }
+                prefs.edit().putBoolean("migrated_flow_shortcut_v1", true).apply()
             }
         } catch (_: Exception) {}
     }
