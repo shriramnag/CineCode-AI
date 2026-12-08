@@ -4,7 +4,9 @@ import android.Manifest
 import android.accounts.AccountManager
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Bitmap
+import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.util.Log
 import android.view.ViewGroup
@@ -113,27 +115,8 @@ import androidx.compose.foundation.selection.toggleable
  */
 typealias BrowserTab = BrowserTabSession
 
-private fun formatBrowserUrl(input: String): String {
-    val trimmed = input.trim()
-    if (trimmed.isBlank()) return ""
-    if (trimmed.startsWith("http://", ignoreCase = true) ||
-        trimmed.startsWith("https://", ignoreCase = true) ||
-        trimmed.startsWith("file://", ignoreCase = true) ||
-        trimmed.startsWith("about:", ignoreCase = true)) {
-        return trimmed
-    }
-    // Check if it's localhost or an IP/host with optional port
-    if (trimmed.startsWith("localhost", ignoreCase = true) ||
-        trimmed.startsWith("127.0.0.1") ||
-        trimmed.startsWith("192.168.") ||
-        trimmed.startsWith("10.0.") ||
-        trimmed.matches(Regex("^[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}(/.*)?$")) ||
-        (trimmed.contains(":") && trimmed.substringBefore(":").all { it.isLetterOrDigit() || it == '.' })) {
-        return "http://$trimmed"
-    }
-    val encoded = try { URLEncoder.encode(trimmed, "UTF-8") } catch (_: Exception) { trimmed }
-    return "https://www.google.com/search?q=$encoded"
-}
+private fun formatBrowserUrl(input: String, category: ChromeSearchCategory = ChromeSearchCategory.ALL): String =
+    ChromeBrowserStore.formatInputAsUrlOrSearch(input, category = category)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
@@ -145,7 +128,7 @@ fun BrowserScreen(
 ) {
     val sessionManager = BrowserSessionManager.instance
     val tabs = sessionManager.tabs
-    val isDarkTheme = ai.antigem.theme.isAppInDarkTheme()
+    val appDarkTheme = ai.antigem.theme.isAppInDarkTheme()
     var activeTabId by remember { mutableStateOf(sessionManager.activeTabId) }
     
     // Use TextFieldValue to support select-all on click / focus
@@ -156,6 +139,12 @@ fun BrowserScreen(
     var showMoreMenu by remember { mutableStateOf(false) }
     var showGoogleSwitcherSheet by remember { mutableStateOf(false) }
     var showClearDataConfirm by remember { mutableStateOf(false) }
+    var activeFeatureSection by remember { mutableStateOf<ChromeFeatureSection?>(null) }
+    var homeSearchFocusSignal by remember { mutableIntStateOf(0) }
+    var showFindInPage by remember { mutableStateOf(false) }
+    var findInPageQuery by remember { mutableStateOf("") }
+    var findActiveMatch by remember { mutableIntStateOf(0) }
+    var findTotalMatches by remember { mutableIntStateOf(0) }
     var isControlsVisible by remember { mutableStateOf(true) }
     val chromeCustomTabBound by ChromeCustomTabHelper.isBound.collectAsState()
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -169,10 +158,17 @@ fun BrowserScreen(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    // Initialize speed dial shortcuts and typed history from storage
+    // Initialize speed dial shortcuts, Chrome store, and typed history from storage
     LaunchedEffect(Unit) {
         sessionManager.loadShortcutsIfNeeded(context)
         sessionManager.loadHistoryIfNeeded(context)
+        ChromeBrowserStore.loadIfNeeded(context)
+    }
+
+    val isDarkTheme = when (ChromeBrowserStore.settings.themeMode) {
+        ChromeThemeMode.LIGHT -> false
+        ChromeThemeMode.DARK -> true
+        ChromeThemeMode.SYSTEM -> appDarkTheme
     }
 
     // Ensure at least one tab exists when opening browser
@@ -212,9 +208,17 @@ fun BrowserScreen(
 
     LaunchedEffect(isAddressFocused) {
         if (isAddressFocused) {
-            kotlinx.coroutines.delay(50)
+            kotlinx.coroutines.delay(45)
             runCatching { focusRequester.requestFocus() }
+            keyboardController?.show()
         }
+    }
+
+    LaunchedEffect(activeTabId) {
+        showFindInPage = false
+        findInPageQuery = ""
+        findActiveMatch = 0
+        findTotalMatches = 0
     }
 
     DisposableEffect(isVisible) {
@@ -235,6 +239,8 @@ fun BrowserScreen(
 
     val activeTab = tabs.find { it.id == activeTabId } ?: tabs.firstOrNull()
     val isHomePage = activeTab == null || activeTab.url.isBlank() || activeTab.url == "about:blank"
+    val isIncognitoActive = activeTab?.isIncognito == true
+    val useDarkChromeBars = isDarkTheme || isIncognitoActive
 
     // When on home page or tab overview or address focused, always show controls
     LaunchedEffect(isHomePage, showTabOverview, isAddressFocused) {
@@ -245,18 +251,26 @@ fun BrowserScreen(
 
     // Sync status bar color with header
     val view = LocalView.current
-    val barBackgroundColor = MaterialTheme.colorScheme.background
+    val barBackgroundColor = when {
+        isIncognitoActive -> Color(0xFF202124)
+        isDarkTheme -> Color(0xFF1F1F1F)
+        else -> Color(0xFFFFFFFF)
+    }
+    val barContentColor = if (useDarkChromeBars) Color(0xFFE8EAED) else Color(0xFF1F1F1F)
+    val barSubColor = if (useDarkChromeBars) Color(0xFF9AA0A6) else Color(0xFF5F6368)
+    val barPillColor = if (useDarkChromeBars) Color(0xFF303134) else Color(0xFFF1F3F4)
+    val accentBlue = if (useDarkChromeBars) Color(0xFF8AB4F8) else Color(0xFF1A73E8)
     if (!view.isInEditMode) {
         val activity = view.context as? Activity
         if (activity != null && activity !is ai.antigem.ui.bubble.FloatingChatActivity && isVisible) {
-            DisposableEffect(isDarkTheme, isVisible, barBackgroundColor) {
+            DisposableEffect(useDarkChromeBars, isVisible, barBackgroundColor) {
                 val window = activity.window
                 val insetsController = WindowCompat.getInsetsController(window, view)
                 val originalStatusBarColor = window.statusBarColor
                 val originalIsLightStatusBars = insetsController.isAppearanceLightStatusBars
 
                 window.statusBarColor = barBackgroundColor.toArgb()
-                insetsController.isAppearanceLightStatusBars = !isDarkTheme
+                insetsController.isAppearanceLightStatusBars = !useDarkChromeBars
 
                 onDispose {
                     window.statusBarColor = originalStatusBarColor
@@ -328,11 +342,12 @@ fun BrowserScreen(
         }
     }
 
-    fun navigateToUrl(rawUrl: String) {
-        val targetUrl = formatBrowserUrl(rawUrl)
+    fun navigateToUrl(rawUrl: String, category: ChromeSearchCategory = ChromeSearchCategory.ALL) {
+        val targetUrl = formatBrowserUrl(rawUrl, category)
         if (targetUrl.isBlank()) return
-        // Save to typed history
-        sessionManager.addHistory(context, rawUrl, targetUrl)
+        if (activeTab?.isIncognito != true) {
+            sessionManager.addHistory(context, rawUrl, targetUrl)
+        }
         textFieldValue = TextFieldValue(text = targetUrl)
         isAddressFocused = false
         focusManager.clearFocus(force = true)
@@ -341,13 +356,32 @@ fun BrowserScreen(
         sessionManager.openUrl(targetUrl, tabId = activeTabId, newTab = false)
     }
 
-    fun addNewTab(url: String = "", title: String = "New Tab") {
+    fun addNewTab(url: String = "", title: String = "New Tab", isIncognito: Boolean = false) {
         activeTab?.capturePreview()
-        val newTab = sessionManager.addNewTab(url = url, title = title, activate = true)
+        val newTab = sessionManager.addNewTab(
+            url = url,
+            title = if (isIncognito && title == "New Tab") "Incognito Tab" else title,
+            activate = true,
+            isIncognito = isIncognito
+        )
         activeTabId = newTab.id
         textFieldValue = TextFieldValue(text = url)
         showTabOverview = false
         isControlsVisible = true
+    }
+
+    fun shareCurrentPage() {
+        val target = activeTab?.url?.takeIf { it.isNotBlank() && it != "about:blank" } ?: return
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, activeTab?.title.orEmpty())
+            putExtra(Intent.EXTRA_TEXT, target)
+        }
+        runCatching {
+            context.startActivity(
+                Intent.createChooser(shareIntent, "लिंक शेयर करें").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
     }
 
     fun closeTab(tabId: String) {
@@ -388,6 +422,9 @@ fun BrowserScreen(
             onNewTab = {
                 addNewTab()
             },
+            onNewIncognitoTab = {
+                addNewTab(isIncognito = true)
+            },
             onDeleteAllTabs = {
                 sessionManager.closeAllTabs()
                 showTabOverview = false
@@ -401,7 +438,7 @@ fun BrowserScreen(
     }
 
     val hasActivePage = activeTab != null && activeTab.url.isNotBlank() && activeTab.url != "about:blank"
-    val subtleDivider = ai.antigem.theme.AppColors.border.copy(alpha = if (isDarkTheme) 0.35f else 0.7f)
+    val subtleDivider = (if (useDarkChromeBars) Color(0xFF3C4043) else Color(0xFFDADCE0)).copy(alpha = 0.7f)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -421,16 +458,16 @@ fun BrowserScreen(
                     val isHttps = activeTab?.url?.startsWith("https://", ignoreCase = true) == true
                     val isLocal = activeTab?.url?.contains("localhost") == true || activeTab?.url?.contains("127.0.0.1") == true
                     val pillBorderColor by animateColorAsState(
-                        targetValue = if (isAddressFocused) ClaudeTerracotta.copy(alpha = 0.85f) else Color.Transparent,
+                        targetValue = if (isAddressFocused) accentBlue.copy(alpha = 0.9f) else Color.Transparent,
                         label = "pillBorder"
                     )
                     val showHostOnly = !isAddressFocused && hasActivePage
 
-                    // Address pill: security badge, host (full URL while editing), reload / clear
+                    // Address pill: security badge / Incognito emblem, host, Bookmark star, Share, Account, Reload
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
                             .height(44.dp)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -439,11 +476,11 @@ fun BrowserScreen(
                             ) {
                                 if (!isAddressFocused) {
                                     shouldSelectAllOnNextValueChange = true
-                                    focusRequester.requestFocus()
+                                    isAddressFocused = true
                                 }
                             },
                         shape = RoundedCornerShape(22.dp),
-                        color = ai.antigem.theme.AppColors.fill,
+                        color = barPillColor,
                         border = BorderStroke(1.5.dp, pillBorderColor)
                     ) {
                         Row(
@@ -453,29 +490,32 @@ fun BrowserScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val badgeTint = when {
-                                isAddressFocused || !hasActivePage -> MaterialTheme.colorScheme.onSurfaceVariant
+                                isIncognitoActive -> Color.White
+                                isAddressFocused || !hasActivePage -> barSubColor
                                 isHttps -> ai.antigem.theme.AppColors.success
                                 isLocal -> ClaudeTerracotta
                                 else -> ai.antigem.theme.AppColors.warning
                             }
                             Box(
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(30.dp)
                                     .clip(CircleShape)
                                     .background(
                                         if (isAddressFocused || !hasActivePage) Color.Transparent
-                                        else badgeTint.copy(alpha = 0.13f)
+                                        else badgeTint.copy(alpha = 0.14f)
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = when {
+                                        isIncognitoActive && !isAddressFocused -> Icons.Rounded.VisibilityOff
                                         isAddressFocused || !hasActivePage -> Icons.Rounded.Search
                                         isHttps -> Icons.Rounded.Lock
                                         isLocal -> Icons.Rounded.Computer
                                         else -> Icons.Rounded.Language
                                     },
                                     contentDescription = when {
+                                        isIncognitoActive -> "Incognito"
                                         !hasActivePage -> null
                                         isHttps -> L.browser.screen.secureConnection
                                         isLocal -> L.browser.screen.localServer
@@ -520,12 +560,12 @@ fun BrowserScreen(
                                         }
                                     },
                                 textStyle = TextStyle(
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = barContentColor,
                                     fontSize = 14.5.sp,
                                     fontWeight = FontWeight.Normal
                                 ),
                                 singleLine = true,
-                                cursorBrush = SolidColor(ClaudeTerracotta),
+                                cursorBrush = SolidColor(accentBlue),
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Uri,
                                     imeAction = ImeAction.Go
@@ -541,16 +581,15 @@ fun BrowserScreen(
                                         if (textFieldValue.text.isEmpty() && !isAddressFocused) {
                                             Text(
                                                 text = L.browser.screen.searchOrTypeUrl,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                                color = barSubColor.copy(alpha = 0.7f),
                                                 fontSize = 14.5.sp,
                                                 maxLines = 1
                                             )
                                         }
                                         if (showHostOnly) {
-                                            // Resting state shows just the site, like a modern browser; the full URL appears on tap
                                             Text(
                                                 text = browserDisplayHost(activeTab?.url.orEmpty()),
-                                                color = MaterialTheme.colorScheme.onSurface,
+                                                color = barContentColor,
                                                 fontSize = 14.5.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 maxLines = 1,
@@ -574,12 +613,40 @@ fun BrowserScreen(
                                             textFieldValue = TextFieldValue("")
                                             focusRequester.requestFocus()
                                         },
-                                        size = 36.dp,
+                                        size = 34.dp,
                                         iconSize = 18.dp,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                        tint = barSubColor
                                     )
                                 }
                             } else if (hasActivePage) {
+                                val isCurBookmarked = ChromeBrowserStore.isBookmarked(activeTab?.url.orEmpty())
+                                BrowserBarIconButton(
+                                    icon = if (isCurBookmarked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                    contentDescription = "Bookmark",
+                                    onClick = {
+                                        val added = ChromeBrowserStore.toggleBookmark(
+                                            context,
+                                            activeTab?.title.orEmpty(),
+                                            activeTab?.url.orEmpty()
+                                        )
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            if (added) "बुकमार्क सहेजा गया" else "बुकमार्क हटाया गया",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                    size = 32.dp,
+                                    iconSize = 18.dp,
+                                    tint = if (isCurBookmarked) Color(0xFFFBBC05) else barSubColor
+                                )
+                                BrowserBarIconButton(
+                                    icon = Icons.Rounded.Share,
+                                    contentDescription = "Share",
+                                    onClick = { shareCurrentPage() },
+                                    size = 32.dp,
+                                    iconSize = 17.dp,
+                                    tint = barSubColor
+                                )
                                 BrowserBarIconButton(
                                     icon = Icons.Rounded.AccountCircle,
                                     contentDescription = "Switch Google Account",
@@ -587,9 +654,9 @@ fun BrowserScreen(
                                         knownGoogleAccounts = GoogleAccountSwitcherHelper.loadAccounts(context)
                                         showGoogleSwitcherSheet = true
                                     },
-                                    size = 34.dp,
+                                    size = 32.dp,
                                     iconSize = 19.dp,
-                                    tint = ClaudeTerracotta
+                                    tint = accentBlue
                                 )
                                 val loading = activeTab?.isLoading == true
                                 BrowserBarIconButton(
@@ -602,12 +669,45 @@ fun BrowserScreen(
                                             sessionManager.reloadTab(activeTab.id)
                                         }
                                     },
-                                    size = 36.dp,
-                                    iconSize = 20.dp,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    size = 32.dp,
+                                    iconSize = 19.dp,
+                                    tint = barSubColor
                                 )
                             }
                         }
+                    }
+
+                    if (showFindInPage && hasActivePage) {
+                        ChromeFindInPageBar(
+                            query = findInPageQuery,
+                            activeMatchIndex = findActiveMatch,
+                            totalMatches = findTotalMatches,
+                            isDark = useDarkChromeBars,
+                            onQueryChange = { q ->
+                                findInPageQuery = q
+                                val wv = activeTab?.webView
+                                wv?.setFindListener { activeOrdinal, numberOfMatches, _ ->
+                                    findActiveMatch = activeOrdinal
+                                    findTotalMatches = numberOfMatches
+                                }
+                                if (q.isBlank()) {
+                                    wv?.clearMatches()
+                                    findActiveMatch = 0
+                                    findTotalMatches = 0
+                                } else {
+                                    wv?.findAllAsync(q)
+                                }
+                            },
+                            onPrevMatch = { activeTab?.webView?.findNext(false) },
+                            onNextMatch = { activeTab?.webView?.findNext(true) },
+                            onClose = {
+                                activeTab?.webView?.clearMatches()
+                                showFindInPage = false
+                                findInPageQuery = ""
+                                findActiveMatch = 0
+                                findTotalMatches = 0
+                            }
+                        )
                     }
 
                     HorizontalDivider(thickness = 0.5.dp, color = subtleDivider)
@@ -632,7 +732,7 @@ fun BrowserScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .height(56.dp)
+                            .height(54.dp)
                             .padding(horizontal = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -644,7 +744,8 @@ fun BrowserScreen(
                             icon = Icons.Rounded.ChevronLeft,
                             contentDescription = L.common.back,
                             enabled = canGoBack,
-                            iconSize = 30.dp,
+                            tint = barContentColor,
+                            iconSize = 28.dp,
                             onClick = {
                                 if (activeTab?.webView?.canGoBack() == true) {
                                     activeTab.webView?.goBack()
@@ -656,7 +757,8 @@ fun BrowserScreen(
                             icon = Icons.Rounded.ChevronRight,
                             contentDescription = L.browser.screen.forward,
                             enabled = canGoForward,
-                            iconSize = 30.dp,
+                            tint = barContentColor,
+                            iconSize = 28.dp,
                             onClick = {
                                 if (activeTab?.webView?.canGoForward() == true) {
                                     activeTab.webView?.goForward()
@@ -665,12 +767,17 @@ fun BrowserScreen(
                         )
 
                         BrowserBarIconButton(
-                            icon = if (isHomePage) Icons.Rounded.Home else Icons.Outlined.Home,
-                            contentDescription = L.common.home,
-                            tint = if (isHomePage) ClaudeTerracotta else null,
+                            icon = if (isHomePage) Icons.Rounded.Search else Icons.Outlined.Home,
+                            contentDescription = if (isHomePage) "Search" else L.common.home,
+                            tint = if (isHomePage) accentBlue else barContentColor,
                             onClick = {
-                                sessionManager.openUrl("about:blank", tabId = activeTabId, newTab = false)
-                                textFieldValue = TextFieldValue("")
+                                if (isHomePage) {
+                                    homeSearchFocusSignal++
+                                } else {
+                                    showFindInPage = false
+                                    sessionManager.openUrl("about:blank", tabId = activeTabId, newTab = false)
+                                    textFieldValue = TextFieldValue("")
+                                }
                             }
                         )
 
@@ -693,7 +800,7 @@ fun BrowserScreen(
                                 modifier = Modifier
                                     .size(23.dp)
                                     .border(
-                                        BorderStroke(1.8.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)),
+                                        BorderStroke(1.8.dp, barContentColor.copy(alpha = 0.85f)),
                                         RoundedCornerShape(7.dp)
                                     ),
                                 contentAlignment = Alignment.Center
@@ -702,7 +809,7 @@ fun BrowserScreen(
                                     text = if (tabCount > 99) ":)" else "$tabCount",
                                     fontSize = if (tabCount > 9) 10.sp else 11.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+                                    color = barContentColor.copy(alpha = 0.9f),
                                     modifier = Modifier.clearAndSetSemantics {
                                         contentDescription = L.browser.screen.tabsCount(tabCount)
                                     }
@@ -713,7 +820,7 @@ fun BrowserScreen(
                         BrowserBarIconButton(
                             icon = Icons.Rounded.MoreHoriz,
                             contentDescription = L.browser.screen.moreOptions,
-                            tint = if (showMoreMenu) ClaudeTerracotta else null,
+                            tint = if (showMoreMenu) accentBlue else barContentColor,
                             onClick = { showMoreMenu = true }
                         )
                     }
@@ -848,33 +955,56 @@ fun BrowserScreen(
                 }
             }
 
-            // Authentic Chrome Mobile Dark Home / New Tab Landing Page
+            // Authentic Real Chrome Home / New Tab Landing Page
             if (isHomePage && !isAddressFocused) {
                 ChromeNewTabLandingPage(
+                    isDark = isDarkTheme,
+                    isIncognito = isIncognitoActive,
+                    tabCount = tabs.size.coerceAtLeast(1),
+                    homeSearchFocusSignal = homeSearchFocusSignal,
                     shortcuts = sessionManager.shortcuts,
                     recentHistory = sessionManager.typedHistory,
+                    bookmarks = ChromeBrowserStore.bookmarks,
                     activeGoogleAccount = knownGoogleAccounts.firstOrNull { it.isSelected } ?: knownGoogleAccounts.firstOrNull(),
+                    activeProfile = ChromeBrowserStore.getActiveProfile(),
                     chromeCustomTabBound = chromeCustomTabBound,
+                    onToggleLightDarkQuick = {
+                        val cur = ChromeBrowserStore.settings
+                        val nextMode = if (isDarkTheme) ChromeThemeMode.LIGHT else ChromeThemeMode.DARK
+                        ChromeBrowserStore.updateSettings(context, cur.copy(themeMode = nextMode))
+                    },
                     onOpenAccountSwitcher = {
                         knownGoogleAccounts = GoogleAccountSwitcherHelper.loadAccounts(context)
                         showGoogleSwitcherSheet = true
                     },
-                    onFocusSearchBar = {
-                        shouldSelectAllOnNextValueChange = true
-                        isAddressFocused = true
+                    onOpenTabSwitcher = {
+                        activeTab?.capturePreview()
+                        showTabOverview = true
+                    },
+                    onOpenMoreMenu = {
+                        showMoreMenu = true
+                    },
+                    onOpenIncognitoTab = {
+                        addNewTab(isIncognito = true)
+                    },
+                    onOpenFeatureSection = { sec ->
+                        activeFeatureSection = sec
                     },
                     onVoiceSearch = {
-                        val speechIntent = android.content.Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
                             putExtra(RecognizerIntent.EXTRA_PROMPT, "बोलकर खोजें")
                         }
                         runCatching { voiceSearchLauncher.launch(speechIntent) }.onFailure {
-                            isAddressFocused = true
+                            homeSearchFocusSignal++
                         }
                     },
                     onLensClick = {
                         navigateToUrl("https://lens.google.com")
+                    },
+                    onSubmitQuery = { query, cat ->
+                        navigateToUrl(query, cat)
                     },
                     onOpenUrl = { url ->
                         navigateToUrl(url)
@@ -894,12 +1024,12 @@ fun BrowserScreen(
                 )
             }
 
-            // Search & Typed History Dropdown Overlay (Shown on search bar focus)
+            // Search & Typed History Dropdown Overlay (Shown on top Omnibox focus)
             if (isAddressFocused) {
                 SearchHistoryOverlay(
                     currentInput = textFieldValue.text,
                     historyItems = sessionManager.typedHistory,
-                    isDark = isDarkTheme,
+                    isDark = useDarkChromeBars,
                     onSelectHistory = { targetUrl ->
                         navigateToUrl(targetUrl)
                     },
@@ -929,11 +1059,34 @@ fun BrowserScreen(
         BrowserMenuSheet(
             activeTab = activeTab,
             hasActivePage = hasActivePage,
+            isBookmarked = ChromeBrowserStore.isBookmarked(activeTab?.url.orEmpty()),
             onDismiss = { showMoreMenu = false },
             onNewTab = { addNewTab() },
+            onNewIncognitoTab = { addNewTab(isIncognito = true) },
             onReload = {
                 if (activeTab != null && hasActivePage) sessionManager.reloadTab(activeTab.id)
             },
+            onToggleBookmark = {
+                if (hasActivePage) {
+                    val added = ChromeBrowserStore.toggleBookmark(context, activeTab?.title.orEmpty(), activeTab?.url.orEmpty())
+                    android.widget.Toast.makeText(
+                        context,
+                        if (added) "बुकमार्क सहेजा गया" else "बुकमार्क हटाया गया",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
+            onAddToReadingList = {
+                if (hasActivePage) {
+                    ChromeBrowserStore.addToReadingList(context, activeTab?.title.orEmpty(), activeTab?.url.orEmpty())
+                    android.widget.Toast.makeText(context, "रीडिंग लिस्ट में सहेजा गया", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            },
+            onOpenFeatureSection = { sec -> activeFeatureSection = sec },
+            onFindInPage = {
+                if (hasActivePage) showFindInPage = true
+            },
+            onSharePage = { shareCurrentPage() },
             onToggleDesktop = { sessionManager.toggleDesktopMode(activeTab, context) },
             onToggleDevTools = {
                 if (activeTab != null) {
@@ -968,11 +1121,42 @@ fun BrowserScreen(
         )
     }
 
+    activeFeatureSection?.let { sec ->
+        ChromeFeatureHubSheet(
+            initialSection = sec,
+            currentPageTitle = activeTab?.title.orEmpty(),
+            currentPageUrl = activeTab?.url.orEmpty(),
+            activeWebView = activeTab?.webView,
+            isDark = isDarkTheme,
+            onDismiss = { activeFeatureSection = null },
+            onOpenUrl = { url, newTab ->
+                if (newTab) {
+                    addNewTab(url = url)
+                } else {
+                    navigateToUrl(url)
+                }
+            },
+            onRestoreRecentTab = { recentItem ->
+                val restored = sessionManager.restoreClosedTab(context, recentItem)
+                activeTabId = restored.id
+                textFieldValue = TextFieldValue(restored.url)
+            },
+            onApplySettingsChanged = { _ ->
+                sessionManager.applySettingsToOpenTabs(context)
+            },
+            onClearAllBrowsingData = {
+                showClearDataConfirm = true
+            }
+        )
+    }
+
     if (showGoogleSwitcherSheet) {
         GoogleAccountSwitcherSheet(
             accounts = knownGoogleAccounts,
             hasDeviceAccountsPermission = hasAccountsPerm,
             chromeCustomTabBound = chromeCustomTabBound,
+            profiles = ChromeBrowserStore.profiles,
+            activeProfileId = ChromeBrowserStore.activeProfileId,
             onDismiss = { showGoogleSwitcherSheet = false },
             onRequestDeviceAccountsPermission = {
                 accountsPermLauncher.launch(
@@ -1000,6 +1184,13 @@ fun BrowserScreen(
                     sessionManager.openGoogleAccountChooser(context, activeTab?.id, activeTab?.url)
                 }
             },
+            onManageDeviceAccounts = {
+                runCatching {
+                    context.startActivity(
+                        Intent(Settings.ACTION_SYNC_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            },
             onManageGoogleAccount = {
                 sessionManager.openGoogleAccountManagePage(context, activeTab)
             },
@@ -1015,6 +1206,25 @@ fun BrowserScreen(
                         sessionManager.switchToGoogleAccountEmail(context, activeTab, email = email, continueUrl = activeTab?.url)
                     }
                 }
+            },
+            onSwitchProfile = { profId ->
+                val switched = sessionManager.switchProfile(context, profId)
+                activeTabId = switched.id
+                textFieldValue = TextFieldValue(switched.url)
+            },
+            onAddProfile = { name ->
+                val created = ChromeBrowserStore.addProfile(context, name)
+                val switched = sessionManager.switchProfile(context, created.id, "https://accounts.google.com/AccountChooser?continue=https://flow.google.com&prompt=select_account")
+                activeTabId = switched.id
+                textFieldValue = TextFieldValue(switched.url)
+            },
+            onOpenGuestProfile = {
+                val guest = sessionManager.openGuestTab(context)
+                activeTabId = guest.id
+                textFieldValue = TextFieldValue(guest.url)
+            },
+            onOpenFeatureSection = { sec ->
+                activeFeatureSection = sec
             },
             onSwitchAuthUserIndex = { slotIdx ->
                 sessionManager.switchGoogleAuthUser(context, activeTab, authUserIndex = slotIdx)
@@ -1121,9 +1331,16 @@ private fun BrowserBarIconButton(
 private fun BrowserMenuSheet(
     activeTab: BrowserTab?,
     hasActivePage: Boolean,
+    isBookmarked: Boolean,
     onDismiss: () -> Unit,
     onNewTab: () -> Unit,
+    onNewIncognitoTab: () -> Unit,
     onReload: () -> Unit,
+    onToggleBookmark: () -> Unit,
+    onAddToReadingList: () -> Unit,
+    onOpenFeatureSection: (ChromeFeatureSection) -> Unit,
+    onFindInPage: () -> Unit,
+    onSharePage: () -> Unit,
     onToggleDesktop: () -> Unit,
     onToggleDevTools: () -> Unit,
     onClearTabCache: () -> Unit,
@@ -1222,13 +1439,20 @@ private fun BrowserMenuSheet(
             // Quick action tiles
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 BrowserMenuTile(
                     icon = Icons.Rounded.Add,
                     label = L.common.newTab,
                     modifier = Modifier.weight(1f),
                     onClick = { closeThen(onNewTab) }
+                )
+                BrowserMenuTile(
+                    icon = Icons.Rounded.VisibilityOff,
+                    label = "Incognito",
+                    active = activeTab?.isIncognito == true,
+                    modifier = Modifier.weight(1f),
+                    onClick = { closeThen(onNewIncognitoTab) }
                 )
                 BrowserMenuTile(
                     icon = Icons.Rounded.Refresh,
@@ -1245,17 +1469,107 @@ private fun BrowserMenuSheet(
                     modifier = Modifier.weight(1f),
                     onClick = { closeThen(onToggleDesktop) }
                 )
-                BrowserMenuTile(
-                    icon = Icons.Rounded.Code,
-                    label = "DevTools",
-                    active = activeTab?.isDevToolsEnabled == true,
-                    isSwitch = true,
-                    modifier = Modifier.weight(1f),
-                    onClick = { closeThen(onToggleDevTools) }
-                )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Real Chrome Features Group (Bookmarks, Reading List, Recent Tabs, History, Downloads, Find in Page, Share, Settings)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = groupColor,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column {
+                    if (hasActivePage) {
+                        BrowserMenuRow(
+                            icon = if (isBookmarked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                            title = if (isBookmarked) "बुकमार्क से हटाएँ" else "इस पेज को बुकमार्क करें (Bookmark)",
+                            subtitle = "तुरंत खोलने के लिए बुकमार्क्स में सहेजें",
+                            tint = if (isBookmarked) Color(0xFFFBBC05) else ClaudeTerracotta,
+                            onClick = { closeThen(onToggleBookmark) }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = dividerColor)
+                        BrowserMenuRow(
+                            icon = Icons.Rounded.BookmarkAdd,
+                            title = "बाद में पढ़ें (Read Later)",
+                            subtitle = "इस पेज को रीडिंग लिस्ट में सहेजें",
+                            onClick = { closeThen(onAddToReadingList) }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = dividerColor)
+                        BrowserMenuRow(
+                            icon = Icons.Rounded.Search,
+                            title = "पेज में शब्द खोजें (Find in Page)",
+                            subtitle = "खुले हुए वेबपेज के अंदर शब्द ढूँढें",
+                            onClick = { closeThen(onFindInPage) }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = dividerColor)
+                        BrowserMenuRow(
+                            icon = Icons.Rounded.Share,
+                            title = "लिंक शेयर करें (Share)",
+                            subtitle = "WhatsApp या अन्य ऐप पर भेजें",
+                            onClick = { closeThen(onSharePage) }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = dividerColor)
+                    }
+                    BrowserMenuRow(
+                        icon = Icons.Rounded.Bookmarks,
+                        title = "Bookmarks",
+                        subtitle = "${ChromeBrowserStore.bookmarks.size} सहेजे गए बुकमार्क",
+                        onClick = { closeThen { onOpenFeatureSection(ChromeFeatureSection.BOOKMARKS) } }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = dividerColor)
+                    BrowserMenuRow(
+                        icon = Icons.Rounded.Bookmark,
+                        title = "Reading List",
+                        subtitle = "${ChromeBrowserStore.readingList.size} पढ़ने के लिए सहेजे गए लेख",
+                        onClick = { closeThen { onOpenFeatureSection(ChromeFeatureSection.READING_LIST) } }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = dividerColor)
+                    BrowserMenuRow(
+                        icon = Icons.Rounded.Restore,
+                        title = "Recent Tabs",
+                        subtitle = "${ChromeBrowserStore.recentClosedTabs.size} हाल ही में बंद किए गए टैब",
+                        onClick = { closeThen { onOpenFeatureSection(ChromeFeatureSection.RECENT_TABS) } }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = dividerColor)
+                    BrowserMenuRow(
+                        icon = Icons.Rounded.History,
+                        title = "History",
+                        subtitle = "${ChromeBrowserStore.visitedHistory.size} विज़िट की गई वेबसाइटें",
+                        onClick = { closeThen { onOpenFeatureSection(ChromeFeatureSection.HISTORY) } }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = dividerColor)
+                    BrowserMenuRow(
+                        icon = Icons.Rounded.Download,
+                        title = "Downloads",
+                        subtitle = "${ChromeBrowserStore.downloads.size} डाउनलोड फ़ाइलें देखें",
+                        onClick = { closeThen { onOpenFeatureSection(ChromeFeatureSection.DOWNLOADS) } }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = dividerColor)
+                    BrowserMenuRow(
+                        icon = Icons.Rounded.Key,
+                        title = "Passwords & Autofill",
+                        subtitle = "${ChromeBrowserStore.savedCredentials.size} सहेजे गए लॉगिन और ऑटोफिल",
+                        onClick = { closeThen { onOpenFeatureSection(ChromeFeatureSection.PASSWORDS) } }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = dividerColor)
+                    BrowserMenuRow(
+                        icon = Icons.Rounded.Settings,
+                        title = "Settings",
+                        subtitle = "सर्च इंजन (${ChromeBrowserStore.settings.searchEngine.label}), थीम व सुरक्षा",
+                        onClick = { closeThen { onOpenFeatureSection(ChromeFeatureSection.SETTINGS) } }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = dividerColor)
+                    BrowserMenuRow(
+                        icon = Icons.Rounded.Code,
+                        title = "DevTools (Eruda)",
+                        subtitle = if (activeTab?.isDevToolsEnabled == true) "सक्रिय है (बंद/टॉगल करें)" else "वेब इंस्पेक्टर खोलें",
+                        onClick = { closeThen(onToggleDevTools) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Real Google Chrome link + Account Switcher group (for Flow / AI Studio multi-account credits)
             Surface(
@@ -1477,6 +1791,21 @@ private fun SearchHistoryOverlay(
     modifier: Modifier = Modifier
 ) {
     val trimmed = currentInput.trim()
+    var liveSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(trimmed) {
+        if (trimmed.length < 2) {
+            liveSuggestions = emptyList()
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(180)
+        liveSuggestions = ChromeBrowserStore.fetchGoogleSuggestions(trimmed)
+    }
+    val matchingBookmarks = remember(trimmed, ChromeBrowserStore.bookmarks.size) {
+        if (trimmed.isBlank()) emptyList()
+        else ChromeBrowserStore.bookmarks.filter {
+            it.title.contains(trimmed, true) || it.url.contains(trimmed, true)
+        }.take(4)
+    }
     val filteredHistory = remember(trimmed, historyItems.size) {
         if (trimmed.isBlank()) {
             historyItems.take(15)
@@ -1553,7 +1882,7 @@ private fun SearchHistoryOverlay(
                     HorizontalDivider(color = ai.antigem.theme.AppColors.border)
                 }
 
-                if (filteredHistory.isEmpty()) {
+                if (filteredHistory.isEmpty() && matchingBookmarks.isEmpty() && liveSuggestions.isEmpty()) {
                     if (trimmed.isBlank()) {
                         Box(
                             modifier = Modifier
@@ -1602,6 +1931,40 @@ private fun SearchHistoryOverlay(
                             .fillMaxWidth()
                             .heightIn(max = 280.dp)
                     ) {
+                        items(matchingBookmarks, key = { "bm_${it.id}" }) { bm ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(role = Role.Button) { onSelectHistory(bm.url) }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Star, contentDescription = null, tint = Color(0xFFFBBC05), modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(bm.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(bm.url, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                        items(liveSuggestions, key = { "sug_$it" }) { suggestion ->
+                            if (!suggestion.equals(trimmed, ignoreCase = true)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(role = Role.Button) { onSelectHistory(suggestion) }
+                                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(suggestion, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    IconButton(onClick = { onInsertHistory(suggestion) }, modifier = Modifier.size(26.dp)) {
+                                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = L.browser.screen.insert, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), modifier = Modifier.size(14.dp).graphicsLayer { rotationZ = 45f })
+                                    }
+                                }
+                            }
+                        }
                         items(filteredHistory, key = { it.id }) { item ->
                             Row(
                                 modifier = Modifier
@@ -1955,6 +2318,7 @@ private fun TabOverviewScreen(
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
     onNewTab: () -> Unit,
+    onNewIncognitoTab: () -> Unit,
     onDeleteAllTabs: () -> Unit,
     onCloseOverview: () -> Unit
 ) {
@@ -2068,19 +2432,31 @@ private fun TabOverviewScreen(
                         Text(L.browser.screen.deleteAll, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
 
-                    // "+" New Tab on bottom right
-                    Button(
-                        onClick = onNewTab,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ClaudeTerracotta,
-                            contentColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(L.common.newTab, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(
+                            onClick = onNewIncognitoTab,
+                            shape = RoundedCornerShape(20.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Rounded.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Incognito", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+
+                        // "+" New Tab on bottom right
+                        Button(
+                            onClick = onNewTab,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ClaudeTerracotta,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(20.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(L.common.newTab, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -2260,10 +2636,18 @@ private fun TabCardView(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = if (tab.url.startsWith("https://")) Icons.Default.Lock else Icons.Outlined.Language,
+                        imageVector = when {
+                            tab.isIncognito -> Icons.Rounded.VisibilityOff
+                            tab.url.startsWith("https://") -> Icons.Default.Lock
+                            else -> Icons.Outlined.Language
+                        },
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
-                        tint = if (tab.url.startsWith("https://")) ai.antigem.theme.AppColors.success else MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = when {
+                            tab.isIncognito -> Color(0xFF8AB4F8)
+                            tab.url.startsWith("https://") -> ai.antigem.theme.AppColors.success
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(

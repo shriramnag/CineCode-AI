@@ -2,6 +2,7 @@ package ai.antigem.ui.browser
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.DownloadManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.MutableContextWrapper
@@ -11,6 +12,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -27,6 +29,10 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.webkit.*
+import android.widget.Toast
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -121,7 +127,9 @@ class BrowserJsDialog(
 class BrowserTabSession(
     val id: String = java.util.UUID.randomUUID().toString(),
     initialUrl: String = "",
-    initialTitle: String = "New Tab"
+    initialTitle: String = "New Tab",
+    val isIncognito: Boolean = false,
+    val profileName: String = ChromeBrowserStore.DEFAULT_PROFILE_ID
 ) {
     var url by mutableStateOf(initialUrl)
     var title by mutableStateOf(initialTitle)
@@ -242,6 +250,8 @@ class BrowserTabSession(
         put("url", url)
         put("title", title)
         put("isDesktopMode", isDesktopMode)
+        put("isIncognito", isIncognito)
+        put("profileName", profileName)
         put("viewMode", if (isDesktopMode) "desktop" else "mobile")
         put("isLoading", isLoading)
         put("progress", progress)
@@ -396,25 +406,8 @@ class BrowserSessionManager private constructor() {
         fun formatUrl(input: String): String {
             val trimmed = input.trim()
             if (trimmed.isBlank()) return ""
-            if (trimmed.startsWith("http://", ignoreCase = true) ||
-                trimmed.startsWith("https://", ignoreCase = true) ||
-                trimmed.startsWith("file://", ignoreCase = true) ||
-                trimmed.startsWith("about:", ignoreCase = true) ||
-                trimmed.startsWith("data:", ignoreCase = true)
-            ) {
-                return trimmed
-            }
-            if (trimmed.startsWith("localhost", ignoreCase = true) ||
-                trimmed.startsWith("127.0.0.1") ||
-                trimmed.startsWith("192.168.") ||
-                trimmed.startsWith("10.0.") ||
-                trimmed.matches(Regex("^[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}(/.*)?$")) ||
-                (trimmed.contains(":") && trimmed.substringBefore(":").all { it.isLetterOrDigit() || it == '.' })
-            ) {
-                return "http://$trimmed"
-            }
-            val encoded = try { URLEncoder.encode(trimmed, "UTF-8") } catch (_: Exception) { trimmed }
-            return "https://www.google.com/search?q=$encoded"
+            if (trimmed.startsWith("data:", ignoreCase = true)) return trimmed
+            return ChromeBrowserStore.formatInputAsUrlOrSearch(trimmed)
         }
     }
 
@@ -618,6 +611,22 @@ class BrowserSessionManager private constructor() {
         // no longer on for good: only while plugins, browser_mcp or REA use DevTools (WebDebug); debug builds keep it on
         if (ai.antigem.BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         loadShortcutsIfNeeded(context)
+        ChromeBrowserStore.loadIfNeeded(context)
+    }
+
+    private fun effectiveProfileName(tab: BrowserTabSession): String =
+        if (tab.isIncognito) ChromeBrowserStore.INCOGNITO_PROFILE_ID else tab.profileName
+
+    fun cookieManagerForTab(tab: BrowserTabSession): CookieManager {
+        val profileId = effectiveProfileName(tab)
+        if (profileId != ChromeBrowserStore.DEFAULT_PROFILE_ID &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+        ) {
+            runCatching {
+                return ProfileStore.getInstance().getOrCreateProfile(profileId).cookieManager
+            }
+        }
+        return CookieManager.getInstance()
     }
 
     fun getActiveTab(): BrowserTabSession? {
@@ -641,15 +650,28 @@ class BrowserSessionManager private constructor() {
 
     fun getMainHandler(): Handler = mainHandler
 
-    fun addNewTab(url: String = "", title: String = "New Tab", activate: Boolean = true, desktopMode: Boolean? = null): BrowserTabSession {
-        val formatted = if (url.isNotBlank()) formatUrl(url) else ""
+    fun addNewTab(
+        url: String = "",
+        title: String = "New Tab",
+        activate: Boolean = true,
+        desktopMode: Boolean? = null,
+        isIncognito: Boolean = false,
+        profileName: String = ChromeBrowserStore.activeProfileId
+    ): BrowserTabSession {
+        val effectiveHome = url.ifBlank { if (!isIncognito) ChromeBrowserStore.settings.homeUrl else "" }
+        val formatted = if (effectiveHome.isNotBlank()) formatUrl(effectiveHome) else ""
+        val effectiveTitle = when {
+            formatted.isNotBlank() -> formatted
+            isIncognito -> "Incognito Tab"
+            else -> title
+        }
         val newTab = BrowserTabSession(
             initialUrl = formatted,
-            initialTitle = if (formatted.isNotBlank()) formatted else title
+            initialTitle = effectiveTitle,
+            isIncognito = isIncognito,
+            profileName = if (isIncognito) ChromeBrowserStore.INCOGNITO_PROFILE_ID else profileName
         )
-        if (desktopMode != null) {
-            newTab.isDesktopMode = desktopMode
-        }
+        newTab.isDesktopMode = desktopMode ?: ChromeBrowserStore.settings.desktopDefault
         tabs.add(newTab)
         if (activate || activeTabId == null) {
             activeTabId = newTab.id
@@ -658,6 +680,34 @@ class BrowserSessionManager private constructor() {
             loadUrlInTab(newTab, formatted)
         }
         return newTab
+    }
+
+    fun openIncognitoTab(url: String = "", title: String = "Incognito Tab"): BrowserTabSession =
+        addNewTab(url = url, title = title, activate = true, isIncognito = true)
+
+    fun restoreClosedTab(context: Context, item: BrowserRecentTabItem): BrowserTabSession {
+        ChromeBrowserStore.removeRecentClosedTab(context, item.id)
+        return addNewTab(
+            url = item.url,
+            title = item.title,
+            activate = true,
+            desktopMode = item.isDesktopMode,
+            isIncognito = false,
+            profileName = item.profileName
+        )
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun applySettingsToOpenTabs(context: Context) {
+        val cfg = ChromeBrowserStore.settings
+        mainHandler.post {
+            tabs.forEach { t ->
+                t.webView?.settings?.apply {
+                    javaScriptEnabled = cfg.javaScriptEnabled || BrowserIdentity.isGoogleSignInUrl(t.url)
+                    javaScriptCanOpenWindowsAutomatically = !cfg.blockPopups || BrowserIdentity.isStrictInAppGoogleDomain(t.url)
+                }
+            }
+        }
     }
 
     fun switchTab(tabId: String): Boolean {
@@ -709,6 +759,15 @@ class BrowserSessionManager private constructor() {
             }
         }
         tabs.removeAt(index)
+        if (!tabToRemove.isIncognito) {
+            appContext?.let { ChromeBrowserStore.recordClosedTab(it, tabToRemove) }
+        } else if (tabs.none { it.isIncognito }) {
+            mainHandler.post {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                    runCatching { ProfileStore.getInstance().deleteProfile(ChromeBrowserStore.INCOGNITO_PROFILE_ID) }
+                }
+            }
+        }
 
         if (tabs.isEmpty()) {
             activeTabId = null
@@ -877,7 +936,7 @@ class BrowserSessionManager private constructor() {
     fun openGoogleAccountChooser(context: Context, tabId: String? = null, continueUrl: String? = null) {
         val tab = getTab(tabId) ?: getActiveTab() ?: addNewTab(BrowserIdentity.DEFAULT_FLOW_URL, "Google Flow", activate = true)
         val target = BrowserIdentity.buildGoogleAccountChooserUrl(continueUrl ?: tab.url, forceSelectAccount = true)
-        runCatching { CookieManager.getInstance().flush() }
+        runCatching { cookieManagerForTab(tab).flush() }
         loadUrlInTab(tab, target, context)
     }
 
@@ -907,7 +966,7 @@ class BrowserSessionManager private constructor() {
             runCatching {
                 targetTab.webView?.clearCache(true)
             }
-            val cookies = CookieManager.getInstance()
+            val cookies = cookieManagerForTab(targetTab)
             val switchedDifferent = previousEmail.isNotBlank() && !previousEmail.equals(email.trim(), ignoreCase = true)
             if (clearPreviousSession && switchedDifferent) {
                 runCatching { WebStorage.getInstance().deleteAllData() }
@@ -946,7 +1005,7 @@ class BrowserSessionManager private constructor() {
             BrowserIdentity.DEFAULT_FLOW_URL
         }
         val url = BrowserIdentity.buildAddAnotherAccountUrl(safeContinue, email = email)
-        runCatching { CookieManager.getInstance().flush() }
+        runCatching { cookieManagerForTab(targetTab).flush() }
         loadUrlInTab(targetTab, url, context)
     }
 
@@ -968,7 +1027,7 @@ class BrowserSessionManager private constructor() {
                 targetTab.webView?.clearCache(true)
                 WebStorage.getInstance().deleteAllData()
             }
-            val cookies = CookieManager.getInstance()
+            val cookies = cookieManagerForTab(targetTab)
             cookies.removeAllCookies {
                 cookies.flush()
                 val chooserUrl = BrowserIdentity.buildGoogleAccountChooserUrl(fallbackContinue, forceSelectAccount = true)
@@ -983,6 +1042,103 @@ class BrowserSessionManager private constructor() {
         return openInGoogleChrome(context, rawUrl)
     }
 
+    /** Switches active Chrome Multi-Profile container and opens a tab scoped to that isolated profile. */
+    fun switchProfile(context: Context, profileId: String, initialUrl: String = ""): BrowserTabSession {
+        ChromeBrowserStore.setActiveProfile(context, profileId)
+        val existing = tabs.firstOrNull { !it.isIncognito && it.profileName == profileId }
+        if (existing != null && initialUrl.isBlank()) {
+            activeTabId = existing.id
+            return existing
+        }
+        return addNewTab(url = initialUrl, activate = true, isIncognito = false, profileName = profileId)
+    }
+
+    fun openGuestTab(context: Context, initialUrl: String = "https://www.google.com"): BrowserTabSession {
+        ChromeBrowserStore.setActiveProfile(context, ChromeBrowserStore.GUEST_PROFILE_ID)
+        return addNewTab(
+            url = initialUrl,
+            title = "Guest Tab",
+            activate = true,
+            isIncognito = false,
+            profileName = ChromeBrowserStore.GUEST_PROFILE_ID
+        )
+    }
+
+    private fun handleWebViewDownload(
+        context: Context,
+        tab: BrowserTabSession,
+        downloadUrl: String?,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimetype: String?
+    ) {
+        val rawUrl = downloadUrl?.trim().orEmpty()
+        if (rawUrl.isBlank()) return
+        val guessedName = runCatching {
+            URLUtil.guessFileName(rawUrl, contentDisposition, mimetype)
+        }.getOrNull().orEmpty().ifBlank { "download_${System.currentTimeMillis()}" }
+
+        if (rawUrl.startsWith("http://", ignoreCase = true) || rawUrl.startsWith("https://", ignoreCase = true)) {
+            runCatching {
+                val req = DownloadManager.Request(Uri.parse(rawUrl)).apply {
+                    setMimeType(mimetype)
+                    val cookies = runCatching { cookieManagerForTab(tab).getCookie(rawUrl) }.getOrNull()
+                    if (!cookies.isNullOrBlank()) addRequestHeader("Cookie", cookies)
+                    if (!userAgent.isNullOrBlank()) addRequestHeader("User-Agent", userAgent)
+                    setTitle(guessedName)
+                    setDescription("CineCode-AI Browser Download")
+                    setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "CineCode-AI/$guessedName")
+                }
+                val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                val downloadId = dm.enqueue(req)
+                ChromeBrowserStore.recordDownload(
+                    context = context,
+                    fileName = guessedName,
+                    url = rawUrl,
+                    mimeType = mimetype.orEmpty(),
+                    systemDownloadId = downloadId
+                )
+                Toast.makeText(context, "डाउनलोड शुरू हुआ: $guessedName", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Log.w(TAG, "DownloadManager failed, falling back to system open: ${err.message}")
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(rawUrl))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            }
+        } else if (rawUrl.startsWith("data:", ignoreCase = true)) {
+            runCatching {
+                val commaIdx = rawUrl.indexOf(',')
+                if (commaIdx > 0) {
+                    val header = rawUrl.substring(5, commaIdx)
+                    val payload = rawUrl.substring(commaIdx + 1)
+                    val bytes = if (header.contains(";base64", ignoreCase = true)) {
+                        Base64.decode(payload, Base64.DEFAULT)
+                    } else {
+                        java.net.URLDecoder.decode(payload, "UTF-8").toByteArray()
+                    }
+                    val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "CineCode-AI")
+                    dir.mkdirs()
+                    val out = File(dir, guessedName)
+                    out.writeBytes(bytes)
+                    ChromeBrowserStore.recordDownload(
+                        context = context,
+                        fileName = guessedName,
+                        url = "file://${out.absolutePath}",
+                        mimeType = mimetype.orEmpty(),
+                        localPath = out.absolutePath
+                    )
+                    Toast.makeText(context, "फ़ाइल सहेजी गई: ${out.name}", Toast.LENGTH_SHORT).show()
+                }
+            }.onFailure {
+                Toast.makeText(context, "डेटा फ़ाइल सहेजने में त्रुटि: ${it.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     /** Switches the active Google Web/Flow page to another signed-in `authuser` slot without clearing cookies. */
     fun switchGoogleAuthUser(context: Context, tab: BrowserTabSession? = null, authUserIndex: Int = 1) {
         val t = tab ?: getActiveTab() ?: return
@@ -990,7 +1146,7 @@ class BrowserSessionManager private constructor() {
         mainHandler.post {
             runCatching {
                 t.webView?.clearCache(true)
-                CookieManager.getInstance().flush()
+                cookieManagerForTab(t).flush()
             }
             loadUrlInTab(t, nextUrl, context)
         }
@@ -1001,7 +1157,7 @@ class BrowserSessionManager private constructor() {
         val t = tab ?: getActiveTab() ?: return
         mainHandler.post {
             runCatching {
-                CookieManager.getInstance().flush()
+                cookieManagerForTab(t).flush()
                 t.webView?.clearCache(true)
                 t.webView?.reload()
             }
@@ -1168,11 +1324,22 @@ class BrowserSessionManager private constructor() {
                 }
             }
         }.apply {
-            setBackgroundColor(Color.WHITE)
+            val effProfile = effectiveProfileName(tab)
+            if (effProfile != ChromeBrowserStore.DEFAULT_PROFILE_ID &&
+                WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+            ) {
+                runCatching {
+                    val store = ProfileStore.getInstance()
+                    store.getOrCreateProfile(effProfile)
+                    WebViewCompat.setProfile(this, effProfile)
+                }
+            }
+            setBackgroundColor(if (tab.isIncognito) Color.parseColor("#202124") else Color.WHITE)
             layoutParams = ViewGroup.LayoutParams(1080, 1920)
 
+            val browserCfg = ChromeBrowserStore.settings
             settings.apply {
-                javaScriptEnabled = true
+                javaScriptEnabled = browserCfg.javaScriptEnabled || BrowserIdentity.isGoogleSignInUrl(tab.url)
                 domStorageEnabled = true
                 databaseEnabled = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
@@ -1187,7 +1354,7 @@ class BrowserSessionManager private constructor() {
                 mediaPlaybackRequiresUserGesture = false
                 // Popup sign-in flows ("Sign in with Google" on other sites) need window.open + window.opener
                 setSupportMultipleWindows(true)
-                javaScriptCanOpenWindowsAutomatically = true
+                javaScriptCanOpenWindowsAutomatically = !browserCfg.blockPopups || BrowserIdentity.isStrictInAppGoogleDomain(tab.url)
 
                 BrowserIdentity.applyTo(this, context, tab.isDesktopMode)
 
@@ -1199,9 +1366,14 @@ class BrowserSessionManager private constructor() {
                 }
             }
 
-            CookieManager.getInstance().setAcceptCookie(true)
+            val tabCookies = cookieManagerForTab(tab)
+            tabCookies.setAcceptCookie(true)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                tabCookies.setAcceptThirdPartyCookies(this, true)
+            }
+
+            setDownloadListener { downloadUrl, userAgent, contentDisposition, mimetype, _ ->
+                handleWebViewDownload(context, tab, downloadUrl, userAgent, contentDisposition, mimetype)
             }
 
             webViewClient = object : WebViewClient() {
@@ -1250,7 +1422,10 @@ class BrowserSessionManager private constructor() {
                     }
                     setAutomationInput(tab, tab.aiBusy)
                     if (tab.agentInputLock) view?.evaluateJavascript(BrowserAutomationScripts.agentInputLock(true, tab.agentZoomPinned), null)
-                    runCatching { CookieManager.getInstance().flush() }
+                    runCatching { cookieManagerForTab(tab).flush() }
+                    if (!url.isNullOrBlank() && url != "about:blank" && !url.startsWith("data:")) {
+                        ChromeBrowserStore.recordVisit(context, tab.title, url, isIncognito = tab.isIncognito)
+                    }
                     view?.postDelayed({
                         tab.capturePreview()
                     }, 400)
@@ -1470,12 +1645,21 @@ class BrowserSessionManager private constructor() {
                 }
 
                 // window.open / target=_blank: open a real tab that keeps window.opener, like Chrome.
-                // Popups without a user gesture are blocked, as Chrome does.
+                // Popups without a user gesture are blocked unless from Google OAuth / trusted sign-in flows.
                 override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean {
                     val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                    if (!isUserGesture && !BrowserIdentity.isStrictInAppGoogleDomain(view?.url)) return false
-                    runCatching { CookieManager.getInstance().flush() }
-                    val popupTab = BrowserTabSession(initialUrl = "", initialTitle = "New Tab").also {
+                    val openerUrl = view?.url.orEmpty()
+                    val isOAuthContext = BrowserIdentity.isStrictInAppGoogleDomain(openerUrl) ||
+                        openerUrl.contains("oauth", ignoreCase = true) ||
+                        openerUrl.contains("signin", ignoreCase = true)
+                    if (!isUserGesture && (ChromeBrowserStore.settings.blockPopups || !isOAuthContext)) return false
+                    runCatching { cookieManagerForTab(tab).flush() }
+                    val popupTab = BrowserTabSession(
+                        initialUrl = "",
+                        initialTitle = if (tab.isIncognito) "Incognito Tab" else "New Tab",
+                        isIncognito = tab.isIncognito,
+                        profileName = tab.profileName
+                    ).also {
                         it.isDesktopMode = tab.isDesktopMode
                     }
                     // the opener's context: the Activity it is shown in now, not the one it was made on
@@ -1512,7 +1696,7 @@ class BrowserSessionManager private constructor() {
                     keepDialog("beforeunload", url, message, null, result) || super.onJsBeforeUnload(view, url, message, result)
 
                 override fun onCloseWindow(window: WebView?) {
-                    runCatching { CookieManager.getInstance().flush() }
+                    runCatching { cookieManagerForTab(tab).flush() }
                     tabs.firstOrNull { it.webView === window }?.let { closeTab(it.id) }
                 }
 

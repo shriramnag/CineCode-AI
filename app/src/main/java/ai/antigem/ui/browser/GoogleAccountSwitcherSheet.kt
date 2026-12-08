@@ -27,8 +27,13 @@ import androidx.compose.material.icons.rounded.CallMade
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.ManageAccounts
+import androidx.compose.material.icons.rounded.PersonOutline
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -38,6 +43,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -64,14 +70,21 @@ fun GoogleAccountSwitcherSheet(
     accounts: List<GoogleAccountSwitcherHelper.GoogleAccountEntry>,
     hasDeviceAccountsPermission: Boolean,
     chromeCustomTabBound: Boolean,
+    profiles: List<ChromeProfileMeta>,
+    activeProfileId: String,
     onDismiss: () -> Unit,
     onRequestDeviceAccountsPermission: () -> Unit,
     onSyncWithChromeCustomTab: () -> Unit,
     onSelectAccount: (GoogleAccountSwitcherHelper.GoogleAccountEntry) -> Unit,
     onOpenSystemAccountPicker: () -> Unit,
+    onManageDeviceAccounts: () -> Unit,
     onManageGoogleAccount: () -> Unit,
     onAddAnotherAccountInBrowser: () -> Unit,
     onManualJoinEmail: (email: String, joinAlongside: Boolean) -> Unit,
+    onSwitchProfile: (String) -> Unit,
+    onAddProfile: (String) -> Unit,
+    onOpenGuestProfile: () -> Unit,
+    onOpenFeatureSection: (ChromeFeatureSection) -> Unit,
     onSwitchAuthUserIndex: (Int) -> Unit,
     onResetWebViewCookies: () -> Unit
 ) {
@@ -82,6 +95,8 @@ fun GoogleAccountSwitcherSheet(
     val accentBlue = Color(0xFF8AB4F8)
 
     var manualEmailDraft by remember { mutableStateOf("") }
+    var showAddProfileDialog by remember { mutableStateOf(false) }
+    var profileNameDraft by remember { mutableStateOf("") }
 
     val selected = accounts.firstOrNull { it.isSelected } ?: accounts.firstOrNull()
     val greetingName = selected?.displayName ?: "Shriram"
@@ -546,6 +561,126 @@ fun GoogleAccountSwitcherSheet(
 
             Spacer(Modifier.height(12.dp))
 
+            // Quick Passwords, Settings & Manage accounts on device row (Matching Screenshots 7, 8, 9)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = cardBg,
+                    border = BorderStroke(1.dp, borderStrokeColor),
+                    modifier = Modifier.weight(1f).clickable {
+                        onDismiss()
+                        onOpenFeatureSection(ChromeFeatureSection.PASSWORDS)
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Rounded.Key, contentDescription = null, tint = accentBlue, modifier = Modifier.size(16.dp))
+                        Text("Passwords", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = cardBg,
+                    border = BorderStroke(1.dp, borderStrokeColor),
+                    modifier = Modifier.weight(1f).clickable {
+                        onDismiss()
+                        onManageDeviceAccounts()
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Rounded.ManageAccounts, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(16.dp))
+                        Text("Device Accounts", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Chrome Isolated Multi-Profiles ("Other People" + Guest Window, Matching Screenshot 8)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = cardBg,
+                border = BorderStroke(1.dp, borderStrokeColor),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Chrome प्रोफ़ाइल (अलग लॉगिन सत्र)",
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { onOpenFeatureSection(ChromeFeatureSection.SETTINGS) }, modifier = Modifier.size(26.dp)) {
+                            Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = accentBlue, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    profiles.forEach { profile ->
+                        val isCur = profile.id == activeProfileId
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onDismiss()
+                                    onSwitchProfile(profile.id)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.PersonOutline, contentDescription = null, tint = if (isCur) accentBlue else Color.White.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text(profile.displayName, color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (isCur) {
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = accentBlue, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = borderStrokeColor)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.clickable {
+                                onDismiss()
+                                onOpenGuestProfile()
+                            },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.AccountCircle, contentDescription = null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Guest विंडो", color = Color.White, fontSize = 12.5.sp)
+                        }
+                        Row(
+                            modifier = Modifier.clickable { showAddProfileDialog = true },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = accentBlue, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("नया प्रोफ़ाइल जोड़ें", color = accentBlue, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
             // Multi-login authuser quick chips + Cookie reset action
             Row(
                 modifier = Modifier
@@ -591,5 +726,34 @@ fun GoogleAccountSwitcherSheet(
                 }
             }
         }
+    }
+
+    if (showAddProfileDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddProfileDialog = false },
+            title = { Text("नया Chrome प्रोफ़ाइल बनाएँ") },
+            text = {
+                OutlinedTextField(
+                    value = profileNameDraft,
+                    onValueChange = { profileNameDraft = it },
+                    label = { Text("प्रोफ़ाइल नाम (जैसे काम / दूसरा खाता)") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val name = profileNameDraft.trim()
+                    if (name.isNotEmpty()) {
+                        profileNameDraft = ""
+                        showAddProfileDialog = false
+                        onDismiss()
+                        onAddProfile(name)
+                    }
+                }) { Text("बनाएँ") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddProfileDialog = false }) { Text("रद्द करें") }
+            }
+        )
     }
 }
