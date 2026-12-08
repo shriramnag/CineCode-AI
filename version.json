@@ -7,15 +7,15 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341186,
-    "version_name": "2.0.6-beta.19",
+    "version_code": 341187,
+    "version_name": "2.0.6-beta.20",
     "changelog": [
+      "fix(browser): show all device Gmail accounts & enable reliable 2nd account join/switch",
       "fix(myraa): mark BookRag ingestFile and extractPdfPages suspend",
       "fix(browser): declare voiceSearchLauncher after navigateToUrl",
       "feat(browser): add dark Material Google Account Switcher, CustomTabsClient chrome binding, & domain lock",
       "feat(browser): add 1-tap Switch Google Account toolbar button",
-      "feat(myraa-voice): integrate Google AI Studio multi-character Hindi TTS + STT and KikiVoice.ai browser helper",
-      "fix(myraa): use typed NarrationBlueprint data class for JVM-safe unit testing"
+      "feat(myraa-voice): integrate Google AI Studio multi-character Hindi TTS + STT and KikiVoice.ai browser helper"
     ]
   }
 }
