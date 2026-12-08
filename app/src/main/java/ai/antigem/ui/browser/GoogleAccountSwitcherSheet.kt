@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -27,21 +28,29 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ManageAccounts
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,13 +62,16 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun GoogleAccountSwitcherSheet(
     accounts: List<GoogleAccountSwitcherHelper.GoogleAccountEntry>,
+    hasDeviceAccountsPermission: Boolean,
     chromeCustomTabBound: Boolean,
     onDismiss: () -> Unit,
+    onRequestDeviceAccountsPermission: () -> Unit,
     onSyncWithChromeCustomTab: () -> Unit,
     onSelectAccount: (GoogleAccountSwitcherHelper.GoogleAccountEntry) -> Unit,
     onOpenSystemAccountPicker: () -> Unit,
     onManageGoogleAccount: () -> Unit,
     onAddAnotherAccountInBrowser: () -> Unit,
+    onManualJoinEmail: (email: String, joinAlongside: Boolean) -> Unit,
     onSwitchAuthUserIndex: (Int) -> Unit,
     onResetWebViewCookies: () -> Unit
 ) {
@@ -68,6 +80,8 @@ fun GoogleAccountSwitcherSheet(
     val cardBg = Color(0xFF262831)
     val borderStrokeColor = Color(0xFF3E4250)
     val accentBlue = Color(0xFF8AB4F8)
+
+    var manualEmailDraft by remember { mutableStateOf("") }
 
     val selected = accounts.firstOrNull { it.isSelected } ?: accounts.firstOrNull()
     val greetingName = selected?.displayName ?: "Shriram"
@@ -190,7 +204,7 @@ fun GoogleAccountSwitcherSheet(
 
             Spacer(Modifier.height(16.dp))
 
-            // Highlighted "Sync with Google Account" Chrome Custom Tab Card (Matches Reference Image 1)
+            // Highlighted "Sync with Google Account" Chrome Custom Tab Card
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = Color(0xFF232836),
@@ -258,9 +272,42 @@ fun GoogleAccountSwitcherSheet(
                 }
             }
 
+            if (!hasDeviceAccountsPermission) {
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF1F2D24),
+                    border = BorderStroke(1.dp, Color(0xFF34D399).copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onRequestDeviceAccountsPermission() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.Sync, null, tint = Color(0xFF34D399), modifier = Modifier.size(20.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "फ़ोन के सभी Gmail खाते यहाँ दिखाएं",
+                                color = Color.White,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "दूसरी ईमेल आईडी देखने व चुनने के लिए टैप कर अनुमति दें",
+                                color = Color(0xFFA7F3D0),
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
+
             Spacer(Modifier.height(14.dp))
 
-            // Accounts List Container (Matches Reference Image 2)
+            // Accounts List Container
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = cardBg,
@@ -372,7 +419,7 @@ fun GoogleAccountSwitcherSheet(
 
             Spacer(Modifier.height(10.dp))
 
-            // "+ Add another account" card (Native System Account Chooser + In-App AddSession)
+            // "+ Add another account" card (Native System Account Chooser + Direct Email Join + AddSession)
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = cardBg,
@@ -391,13 +438,13 @@ fun GoogleAccountSwitcherSheet(
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Add / Pick Device Gmail Account",
+                                text = "फ़ोन से दूसरी Gmail ID चुनें / जोड़ें",
                                 color = Color.White,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "फ़ोन के आधिकारिक Google खाते जोड़ें या चुनें",
+                                text = "Android की आधिकारिक सभी Gmail सूची खोलता है",
                                 color = Color.White.copy(alpha = 0.62f),
                                 fontSize = 11.sp
                             )
@@ -417,11 +464,82 @@ fun GoogleAccountSwitcherSheet(
                         Icon(Icons.Rounded.AccountCircle, null, tint = accentBlue, modifier = Modifier.size(19.dp))
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            text = "इन-ऐप WebView में नया Google खाता लॉगिन करें",
+                            text = "इन-ऐप WebView में दूसरा Gmail खाता जोड़ें (AddSession)",
                             color = accentBlue,
-                            fontSize = 13.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium
                         )
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = borderStrokeColor)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = manualEmailDraft,
+                            onValueChange = { manualEmailDraft = it },
+                            placeholder = {
+                                Text(
+                                    "दूसरा Gmail लिखकर सीधे जोड़ें (जैसे example@gmail.com)...",
+                                    color = Color.White.copy(alpha = 0.45f),
+                                    fontSize = 11.5.sp
+                                )
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                cursorColor = accentBlue,
+                                focusedBorderColor = accentBlue,
+                                unfocusedBorderColor = borderStrokeColor
+                            )
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "नया स्विच करें (Fresh)",
+                                color = Color(0xFF0F172A),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(accentBlue)
+                                    .clickable {
+                                        val mail = manualEmailDraft.trim()
+                                        if (mail.contains('@')) {
+                                            manualEmailDraft = ""
+                                            onDismiss()
+                                            onManualJoinEmail(mail, false)
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                            Text(
+                                text = "साथ जोड़ें (Join)",
+                                color = accentBlue,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .border(1.dp, accentBlue.copy(alpha = 0.6f), RoundedCornerShape(50))
+                                    .clickable {
+                                        val mail = manualEmailDraft.trim()
+                                        if (mail.contains('@')) {
+                                            manualEmailDraft = ""
+                                            onDismiss()
+                                            onManualJoinEmail(mail, true)
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
             }

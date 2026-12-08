@@ -1,16 +1,19 @@
 package ai.antigem.ui.browser
 
+import android.Manifest
 import android.accounts.AccountManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import java.util.Locale
 
 /**
- * Lightweight manager for Android device Google accounts + persistent switcher selection.
+ * Device Google Account discovery + Switcher state helper.
  *
- * Uses Android's zero-permission system `AccountManager.newChooseAccountIntent` for `"com.google"`
- * accounts (no Google Cloud Web Client ID required) and merges any discovered/chosen Gmail accounts
- * cleanly into a local ordered list for the dark Material You `"Switch Account"` bottom sheet.
+ * Uses Android `GET_ACCOUNTS` (when permitted) + official `AccountManager.newChooseAccountIntent`
+ * (with `selectedAccount = null` so EVERY Gmail on the phone is always listed for selection),
+ * plus manual multi-email storage so the user can view, add, and join multiple Gmail IDs cleanly.
  */
 object GoogleAccountSwitcherHelper {
     private const val PREFS_NAME = "cinecode_google_account_hub"
@@ -25,20 +28,31 @@ object GoogleAccountSwitcherHelper {
         val isSelected: Boolean
     )
 
-    /** Official system Android Google account chooser Intent (lists all device Gmail accounts + Add account). */
-    fun buildAndroidGooglePickerIntent(selectedEmail: String? = null): Intent {
-        val preselected = selectedEmail?.trim()?.takeIf { it.contains("@") }
-            ?.let { android.accounts.Account(it, "com.google") }
-        return AccountManager.newChooseAccountIntent(
-            preselected,
+    fun hasDeviceAccountsPermission(context: Context): Boolean {
+        val getAcc = ContextCompat.checkSelfPermission(context, Manifest.permission.GET_ACCOUNTS) ==
+            PackageManager.PERMISSION_GRANTED
+        val readContacts = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
+            PackageManager.PERMISSION_GRANTED
+        return getAcc || readContacts
+    }
+
+    /**
+     * Official system Android Google account chooser Intent.
+     * Intentionally passes `selectedAccount = null` and `alwaysPromptForAccount = true` (Bundle / flag)
+     * so Android ALWAYS shows ALL device Gmail accounts plus "+ Add account" instead of skipping with 1 ID.
+     */
+    @Suppress("DEPRECATION")
+    fun buildAndroidGooglePickerIntent(): Intent =
+        AccountManager.newChooseAccountIntent(
+            null,
             null,
             arrayOf("com.google"),
-            null,
+            true,
+            "CineCode-AI के लिए अपना Google खाता चुनें",
             null,
             null,
             null
         )
-    }
 
     fun getActiveEmail(context: Context): String =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -48,7 +62,7 @@ object GoogleAccountSwitcherHelper {
 
     fun setActiveEmail(context: Context, email: String) {
         val clean = email.trim()
-        if (clean.isBlank()) return
+        if (!clean.contains('@')) return
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val saved = sp.getString(PREF_EMAILS, "").orEmpty()
             .split('\n')
@@ -62,6 +76,13 @@ object GoogleAccountSwitcherHelper {
             .putString(PREF_ACTIVE_EMAIL, clean)
             .putString(PREF_EMAILS, saved.joinToString("\n"))
             .apply()
+    }
+
+    fun addManualEmail(context: Context, rawEmail: String): Boolean {
+        val clean = rawEmail.trim()
+        if (!clean.contains('@') || clean.startsWith("@") || clean.endsWith("@")) return false
+        setActiveEmail(context, clean)
+        return true
     }
 
     fun loadAccounts(context: Context): List<GoogleAccountEntry> {

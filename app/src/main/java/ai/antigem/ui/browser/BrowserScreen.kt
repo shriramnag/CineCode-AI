@@ -1,5 +1,6 @@
 package ai.antigem.ui.browser
 
+import android.Manifest
 import android.accounts.AccountManager
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -183,6 +184,13 @@ fun BrowserScreen(
     }
 
     var knownGoogleAccounts by remember { mutableStateOf(GoogleAccountSwitcherHelper.loadAccounts(context)) }
+    var hasAccountsPerm by remember { mutableStateOf(GoogleAccountSwitcherHelper.hasDeviceAccountsPermission(context)) }
+    val accountsPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        hasAccountsPerm = GoogleAccountSwitcherHelper.hasDeviceAccountsPermission(context)
+        knownGoogleAccounts = GoogleAccountSwitcherHelper.loadAccounts(context)
+    }
     val googleAccountPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { res ->
@@ -281,6 +289,8 @@ fun BrowserScreen(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
+                    hasAccountsPerm = GoogleAccountSwitcherHelper.hasDeviceAccountsPermission(context)
+                    knownGoogleAccounts = GoogleAccountSwitcherHelper.loadAccounts(context)
                     tabs.forEach { tab ->
                         tab.webView?.onResume()
                     }
@@ -961,8 +971,14 @@ fun BrowserScreen(
     if (showGoogleSwitcherSheet) {
         GoogleAccountSwitcherSheet(
             accounts = knownGoogleAccounts,
+            hasDeviceAccountsPermission = hasAccountsPerm,
             chromeCustomTabBound = chromeCustomTabBound,
             onDismiss = { showGoogleSwitcherSheet = false },
+            onRequestDeviceAccountsPermission = {
+                accountsPermLauncher.launch(
+                    arrayOf(Manifest.permission.GET_ACCOUNTS, Manifest.permission.READ_CONTACTS)
+                )
+            },
             onSyncWithChromeCustomTab = {
                 sessionManager.openInChromeCustomTab(context, activeTab?.url)
             },
@@ -976,9 +992,8 @@ fun BrowserScreen(
             },
             onOpenSystemAccountPicker = {
                 runCatching {
-                    val activeEmail = knownGoogleAccounts.firstOrNull { it.isSelected }?.email
                     googleAccountPickerLauncher.launch(
-                        GoogleAccountSwitcherHelper.buildAndroidGooglePickerIntent(activeEmail)
+                        GoogleAccountSwitcherHelper.buildAndroidGooglePickerIntent()
                     )
                 }.onFailure {
                     showGoogleSwitcherSheet = false
@@ -990,6 +1005,16 @@ fun BrowserScreen(
             },
             onAddAnotherAccountInBrowser = {
                 sessionManager.openAddAnotherGoogleAccountTab(context, activeTab, activeTab?.url)
+            },
+            onManualJoinEmail = { email, joinAlongside ->
+                if (GoogleAccountSwitcherHelper.addManualEmail(context, email)) {
+                    knownGoogleAccounts = GoogleAccountSwitcherHelper.loadAccounts(context)
+                    if (joinAlongside) {
+                        sessionManager.openAddAnotherGoogleAccountTab(context, activeTab, activeTab?.url, email = email)
+                    } else {
+                        sessionManager.switchToGoogleAccountEmail(context, activeTab, email = email, continueUrl = activeTab?.url)
+                    }
+                }
             },
             onSwitchAuthUserIndex = { slotIdx ->
                 sessionManager.switchGoogleAuthUser(context, activeTab, authUserIndex = slotIdx)

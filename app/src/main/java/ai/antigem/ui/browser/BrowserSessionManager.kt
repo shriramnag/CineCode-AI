@@ -881,13 +881,19 @@ class BrowserSessionManager private constructor() {
         loadUrlInTab(tab, target, context)
     }
 
-    /** Targets a selected device Gmail account cleanly via Google's AccountChooser inside the in-app WebView. */
+    /**
+     * Switches the active in-app WebView session to [email].
+     * When switching away from another active account, clears stale Google WebView cookies so Google
+     * loads the target account cleanly instead of bouncing back to the old session.
+     */
     fun switchToGoogleAccountEmail(
         context: Context,
         tab: BrowserTabSession? = null,
         email: String,
-        continueUrl: String? = null
+        continueUrl: String? = null,
+        clearPreviousSession: Boolean = true
     ) {
+        val previousEmail = GoogleAccountSwitcherHelper.getActiveEmail(context)
         GoogleAccountSwitcherHelper.setActiveEmail(context, email)
         val targetTab = tab ?: getActiveTab() ?: addNewTab(BrowserIdentity.DEFAULT_FLOW_URL, "Google Flow", activate = true)
         val rawContinue = continueUrl ?: targetTab.url
@@ -896,13 +902,23 @@ class BrowserSessionManager private constructor() {
         } else {
             BrowserIdentity.DEFAULT_FLOW_URL
         }
-        val target = BrowserIdentity.buildTargetedGoogleChooserUrl(email, safeContinue, forceSelectAccount = false)
+        val target = BrowserIdentity.buildTargetedGoogleChooserUrl(email, safeContinue, forceSelectAccount = true)
         mainHandler.post {
             runCatching {
                 targetTab.webView?.clearCache(true)
-                CookieManager.getInstance().flush()
             }
-            loadUrlInTab(targetTab, target, context)
+            val cookies = CookieManager.getInstance()
+            val switchedDifferent = previousEmail.isNotBlank() && !previousEmail.equals(email.trim(), ignoreCase = true)
+            if (clearPreviousSession && switchedDifferent) {
+                runCatching { WebStorage.getInstance().deleteAllData() }
+                cookies.removeAllCookies {
+                    cookies.flush()
+                    loadUrlInTab(targetTab, target, context)
+                }
+            } else {
+                runCatching { cookies.flush() }
+                loadUrlInTab(targetTab, target, context)
+            }
         }
     }
 
@@ -912,10 +928,25 @@ class BrowserSessionManager private constructor() {
         loadUrlInTab(targetTab, BrowserIdentity.MANAGE_ACCOUNT_URL, context)
     }
 
-    /** Opens Google's official "Add another account" sign-in flow in-place inside the WebView container. */
-    fun openAddAnotherGoogleAccountTab(context: Context, tab: BrowserTabSession? = null, continueUrl: String? = null) {
+    /** Opens Google's official "Add another account" (`AddSession`) flow in-place alongside current logins. */
+    fun openAddAnotherGoogleAccountTab(
+        context: Context,
+        tab: BrowserTabSession? = null,
+        continueUrl: String? = null,
+        email: String? = null
+    ) {
+        if (!email.isNullOrBlank()) {
+            GoogleAccountSwitcherHelper.setActiveEmail(context, email)
+        }
         val targetTab = tab ?: getActiveTab() ?: addNewTab(BrowserIdentity.DEFAULT_FLOW_URL, "Google Flow", activate = true)
-        val url = BrowserIdentity.buildAddAnotherAccountUrl(continueUrl ?: targetTab.url)
+        val rawContinue = continueUrl ?: targetTab.url
+        val safeContinue = if (rawContinue.startsWith("http") && !BrowserIdentity.isGoogleSignInUrl(rawContinue)) {
+            rawContinue
+        } else {
+            BrowserIdentity.DEFAULT_FLOW_URL
+        }
+        val url = BrowserIdentity.buildAddAnotherAccountUrl(safeContinue, email = email)
+        runCatching { CookieManager.getInstance().flush() }
         loadUrlInTab(targetTab, url, context)
     }
 
@@ -1442,7 +1473,7 @@ class BrowserSessionManager private constructor() {
                 // Popups without a user gesture are blocked, as Chrome does.
                 override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean {
                     val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                    if (!isUserGesture) return false
+                    if (!isUserGesture && !BrowserIdentity.isStrictInAppGoogleDomain(view?.url)) return false
                     runCatching { CookieManager.getInstance().flush() }
                     val popupTab = BrowserTabSession(initialUrl = "", initialTitle = "New Tab").also {
                         it.isDesktopMode = tab.isDesktopMode

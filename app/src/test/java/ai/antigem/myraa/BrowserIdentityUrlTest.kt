@@ -30,10 +30,18 @@ class BrowserIdentityUrlTest {
         )
         assertTrue(targeted.contains("Email=shriram.dev%40gmail.com"))
         assertTrue(targeted.contains("continue=https%3A%2F%2Fflow.google.com"))
+        assertTrue(targeted.contains("prompt=select_account"))
 
         val addUrl = BrowserIdentity.buildAddAnotherAccountUrl("https://flow.google.com/project/1")
         assertTrue(addUrl.startsWith("https://accounts.google.com/AddSession?continue="))
         assertTrue(addUrl.contains("flow.google.com"))
+
+        val addWithEmailUrl = BrowserIdentity.buildAddAnotherAccountUrl(
+            continueUrl = "https://flow.google.com/project/1",
+            email = "second.account@gmail.com"
+        )
+        assertTrue(addWithEmailUrl.startsWith("https://accounts.google.com/AddSession?continue="))
+        assertTrue(addWithEmailUrl.contains("Email=second.account%40gmail.com"))
     }
 
     @Test

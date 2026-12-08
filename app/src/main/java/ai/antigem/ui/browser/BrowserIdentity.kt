@@ -74,7 +74,7 @@ object BrowserIdentity {
     fun buildTargetedGoogleChooserUrl(
         email: String?,
         continueUrl: String? = DEFAULT_FLOW_URL,
-        forceSelectAccount: Boolean = false
+        forceSelectAccount: Boolean = true
     ): String {
         val cleanEmail = email?.trim().orEmpty()
         if (cleanEmail.isBlank()) return buildGoogleAccountChooserUrl(continueUrl, forceSelectAccount = true)
@@ -86,11 +86,14 @@ object BrowserIdentity {
         return "https://accounts.google.com/AccountChooser?Email=$encodedEmail&continue=$encodedContinue$promptParam"
     }
 
-    /** Official Google AddSession flow for adding another Gmail account inside the WebView container. */
-    fun buildAddAnotherAccountUrl(continueUrl: String? = DEFAULT_FLOW_URL): String {
+    /** Official Google AddSession flow for adding another Gmail account side-by-side inside WebView. */
+    fun buildAddAnotherAccountUrl(continueUrl: String? = DEFAULT_FLOW_URL, email: String? = null): String {
         val raw = continueUrl?.trim().orEmpty()
         val safeContinue = if (raw.startsWith("https://") || raw.startsWith("http://")) raw else DEFAULT_FLOW_URL
-        return "https://accounts.google.com/AddSession?continue=${URLEncoder.encode(safeContinue, "UTF-8")}"
+        val emailParam = email?.trim()?.takeIf { it.contains('@') }
+            ?.let { "&Email=${URLEncoder.encode(it, "UTF-8")}" }
+            .orEmpty()
+        return "https://accounts.google.com/AddSession?continue=${URLEncoder.encode(safeContinue, "UTF-8")}$emailParam"
     }
 
     /**
@@ -159,20 +162,28 @@ object BrowserIdentity {
         return if (fromUa != "0.0.0.0") fromUa else "131.0.0.0"
     }
 
+    /** Matches WebView's real Chromium major version so User-Agent & Sec-CH-UA headers never conflict. */
+    private fun chromeMajorVersion(context: Context): String {
+        val uaMajor = chromeFullVersion(WebSettings.getDefaultUserAgent(context)).substringBefore('.')
+        if (uaMajor != "0" && uaMajor.isNotBlank()) return uaMajor
+        val pkgMajor = installedChromeVersion(context).substringBefore('.')
+        return pkgMajor.ifBlank { "131" }
+    }
+
     /**
-     * Clean Android Chrome User-Agent using the phone's installed Chrome version string and `; wv` stripped.
+     * Clean Android Chrome User-Agent aligned with WebView's Client Hints version and `; wv` stripped.
      */
     fun mobileUserAgent(context: Context): String {
         val mobile = if (WebSettings.getDefaultUserAgent(context).contains(" Mobile")) " Mobile" else ""
         return sanitizeChromeUserAgent(
-            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${installedChromeVersion(context)}$mobile Safari/537.36"
+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajorVersion(context)}.0.0.0$mobile Safari/537.36"
         )
     }
 
     /** The UA Chrome for Android sends for "Desktop site". */
     fun desktopUserAgent(context: Context): String =
         sanitizeChromeUserAgent(
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${installedChromeVersion(context)} Safari/537.36"
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajorVersion(context)}.0.0.0 Safari/537.36"
         )
 
     /** True when client hints (header and navigator.userAgentData) can be set natively. */
