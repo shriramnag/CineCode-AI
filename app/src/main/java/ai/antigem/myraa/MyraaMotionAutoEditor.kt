@@ -65,12 +65,22 @@ object MyraaMotionAutoEditor {
             trimSilence = true,
             bgmVolume = 0.12,
             description = "कोडिंग और ऐप ट्यूटोरियल (16:9) के लिए फुर्तीला कट व क्रिस्प वॉयसओवर।"
+        ),
+        TALKING_HEAD(
+            id = "talking_head",
+            defaultFormat = MyraaVideoTools.VideoAspectFormat.SHORTS_9_16,
+            speed = 1.00,
+            zoomFactor = 1.03,
+            trimSilence = true,
+            bgmVolume = 0.12,
+            description = "टॉकिंग-हेड रील व शॉर्ट्स (9:16 1080x1920): स्पीच कट प्वाइंट, हल्का 1.03x पंच-इन ज़ूम, शब्दानुसार मोशन कार्ड व साफ़ फ़्रेम (बिना स्क्रीन सबटाइटल)।"
         );
 
         companion object {
             fun parse(raw: String?): MotionPreset {
                 val k = raw?.trim()?.lowercase(Locale.ROOT).orEmpty()
                 return when {
+                    k.contains("talking") || k.contains("head") || k.contains("reel") -> TALKING_HEAD
                     k.contains("pauranik") || k.contains("bhakti") || k.contains("story") -> PAURANIK_STORY
                     k.contains("doc") || k.contains("long") || k.contains("16:9") -> DOCUMENTARY_LONG
                     k.contains("tech") || k.contains("demo") || k.contains("tutorial") -> TECH_DEMO
@@ -110,6 +120,11 @@ object MyraaMotionAutoEditor {
                 topic = topic.ifBlank { "CineCode Motion Video" },
                 presetRaw = preset,
                 formatOverride = format,
+                targetDir = outputDir
+            )
+            "export_talking_head", "talking_head_kit" -> exportTalkingHeadKitJson(
+                context = context,
+                topic = topic.ifBlank { "talking-head-edit" },
                 targetDir = outputDir
             )
             "list_skills", "skills" -> listBundledSkillsJson(context)
@@ -257,6 +272,57 @@ object MyraaMotionAutoEditor {
             .put("projectDir", baseDir.absolutePath)
             .put("format", fmt.id)
             .put("files", JSONArray().put("package.json").put("src/Root.tsx").put("src/CineCodeScene.tsx"))
+    }
+
+    /**
+     * Copies the lightweight `talking-head-motion-graphics` skill bundle (`SKILL.md`, `references/`,
+     * `scripts/`, `assets/remotion-template/`) out of app assets into [targetDir] so agents or Node/FFmpeg
+     * pipelines can edit talking-head footage directly on device.
+     */
+    fun exportTalkingHeadKitJson(
+        context: Context,
+        topic: String = "talking-head-edit",
+        targetDir: String = ""
+    ): JSONObject {
+        val slug = topic.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "-").trim('-').ifBlank { "talking-head-edit" }
+        val baseDir = File(
+            targetDir.trim().ifBlank { "/sdcard/CineCode-AI/talking_head_projects/$slug" }
+        ).apply { mkdirs() }
+
+        val copiedFiles = ArrayList<String>()
+        fun copyAssetTree(assetPath: String, destDir: File) {
+            val children = context.assets.list(assetPath).orEmpty()
+            if (children.isEmpty()) {
+                // Leaf file
+                destDir.parentFile?.mkdirs()
+                context.assets.open(assetPath).use { input ->
+                    destDir.outputStream().use { out -> input.copyTo(out) }
+                }
+                copiedFiles.add(destDir.relativeTo(baseDir).path)
+            } else {
+                destDir.mkdirs()
+                for (child in children) {
+                    copyAssetTree("$assetPath/$child", File(destDir, child))
+                }
+            }
+        }
+
+        return runCatching {
+            copyAssetTree("$ASSET_DIR/talking-head-motion-graphics", baseDir)
+            val arr = JSONArray()
+            copiedFiles.forEach { arr.put(it) }
+            JSONObject()
+                .put("ok", true)
+                .put("brand", "CineCode-AI Talking-Head Motion Studio (Shriram Nag)")
+                .put("projectDir", baseDir.absolutePath)
+                .put("filesCount", copiedFiles.size)
+                .put("files", arr)
+                .put("message", "टॉकिंग-हेड वीडियो एडिटिंग स्किल व टेम्पलेट तैयार है (${copiedFiles.size} फ़ाइलें): ${baseDir.absolutePath}")
+        }.getOrElse { err ->
+            JSONObject()
+                .put("ok", false)
+                .put("error", "टॉकिंग-हेड स्किल निर्यात विफल: ${err.message}")
+        }
     }
 
     fun listBundledSkillsJson(context: Context): JSONObject {

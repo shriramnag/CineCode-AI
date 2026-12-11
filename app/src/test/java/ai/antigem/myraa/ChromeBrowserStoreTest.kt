@@ -54,4 +54,12 @@ class ChromeBrowserStoreTest {
         assertTrue(ChromeBrowserStore.parseGoogleSuggestionsJson("").isEmpty())
         assertTrue(ChromeBrowserStore.parseGoogleSuggestionsJson("not-json").isEmpty())
     }
+
+    @Test
+    fun talkingHeadMotionPresetParsesCorrectly() {
+        val preset = MyraaMotionAutoEditor.MotionPreset.parse("talking_head")
+        assertEquals(MyraaMotionAutoEditor.MotionPreset.TALKING_HEAD, preset)
+        assertEquals("talking_head", preset.id)
+        assertTrue(preset.trimSilence)
+    }
 }

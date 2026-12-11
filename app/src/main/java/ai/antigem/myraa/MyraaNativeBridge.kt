@@ -747,18 +747,19 @@ class MyraaNativeBridge(
             decls.put(
                 toolSchema(
                     "cinecodeMotionAutoEdit",
-                    "CineCode Motion Studio: automatically plan & render clean-frame 9:16 Shorts (1080x1920) or 16:9 Long Videos (1920x1080) using FFmpeg/MyraaVideoTools + motion curves & voiceover sync, read 72 motion skill guides, or export an optional React Motion project template.",
+                    "CineCode Motion Studio: automatically plan & render clean-frame 9:16 Shorts (1080x1920), Talking-Head reels, or 16:9 Long Videos (1920x1080) using FFmpeg/MyraaVideoTools + motion curves & voiceover sync, read motion skill guides (including talking-head-motion-graphics), or export the talking-head / React Motion project template.",
                     listOf("action"),
-                    "action" to prop("STRING", "auto_edit, list_presets, list_skills, get_skill, or export_react_template"),
+                    "action" to prop("STRING", "auto_edit, list_presets, list_skills, get_skill, export_react_template, or export_talking_head"),
                     "topic" to prop("STRING", "Video title or topic"),
                     "sourcesCsv" to prop("STRING", "Comma-separated video paths (auto-scans recent videos if empty)"),
-                    "preset" to prop("STRING", "kinetic_shorts, pauranik_story, documentary_long, or tech_demo"),
+                    "preset" to prop("STRING", "talking_head, kinetic_shorts, pauranik_story, documentary_long, or tech_demo"),
                     "format" to prop("STRING", "9:16 (Shorts) or 16:9 (Long Video)"),
                     "voiceoverPath" to prop("STRING", "Optional .wav/.mp3 path (defaults to Shriram cloned sample if present)"),
                     "bgmPath" to prop("STRING", "Optional background music file path"),
                     "autoRender" to prop("BOOLEAN", "True to immediately render MP4 (default true)"),
                     "draft" to prop("BOOLEAN", "True for quick draft preview render"),
-                    "skillName" to prop("STRING", "Skill markdown path inside cinecode_motion_skills")
+                    "skillName" to prop("STRING", "Skill markdown path inside cinecode_motion_skills (e.g. talking-head-motion-graphics/SKILL.md)"),
+                    "outputDir" to prop("STRING", "Optional output directory when exporting talking-head/React template")
                 )
             )
             return decls

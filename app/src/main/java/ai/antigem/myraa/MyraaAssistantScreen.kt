@@ -1482,6 +1482,25 @@ fun MyraaAssistantScreen(
                                 }
                             }
                             MiniActionButton(
+                                label = "टॉकिंग हेड एडिट",
+                                color = HudAmber,
+                                icon = Icons.Default.Movie
+                            ) {
+                                scope.launch {
+                                    AppToastHelper.showToast("CineCode टॉकिंग-हेड एडिटिंग शुरू...", ChatToastType.INFO)
+                                    val res = MyraaMotionAutoEditor.autoEditVideoJson(
+                                        context = context,
+                                        topic = "CineCode Talking Head Reel",
+                                        presetRaw = "talking_head",
+                                        formatOverride = "9:16",
+                                        autoRender = true
+                                    )
+                                    val msg = res.optString("outputPath").takeIf { it.isNotBlank() }?.let { "तैयार: $it" }
+                                        ?: res.optString("message", res.optString("error", "टॉकिंग-हेड एडिट तैयार"))
+                                    AppToastHelper.showToast(msg.take(120), if (res.optBoolean("ok")) ChatToastType.SUCCESS else ChatToastType.INFO)
+                                }
+                            }
+                            MiniActionButton(
                                 label = "ऑटो वीडियो 16:9",
                                 color = HudCyan,
                                 icon = Icons.Default.Movie

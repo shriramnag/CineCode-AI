@@ -7,6 +7,10 @@ description: CineCode Motion Studio (by Shriram Nag) — automatic 9:16 Shorts &
 
 On 4GB RAM Android phones, use `cinecodeMotionAutoEdit` (which compiles motion presets cleanly to FFmpeg `MyraaVideoTools` / `rea-video` with zero heavy headless Chrome runtime and keeps frames clean without subtitles by default). Optional `@remotion` React scaffolds can be exported when needed.
 
+## Talking-Head Video Editing (CineCode Editorial Motion Style)
+
+When editing a talking-head video (Reels, 9:16 Shorts, 16:9 explainers, Hindi/Hinglish word-synced punch-ins, timing alignment, cut detection, and visual cards), ALWAYS load [Talking-Head Motion Graphics](./talking-head-motion-graphics/SKILL.md) (or in plugin root `../talking-head-motion-graphics/SKILL.md`) or invoke `cinecodeMotionAutoEdit(action="export_talking_head")` / `preset="talking_head"`.
+
 ---
 name: remotion-best-practices
 description: Router for all Remotion skills

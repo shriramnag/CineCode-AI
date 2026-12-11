@@ -8,6 +8,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -680,11 +684,11 @@ object ChromeBrowserStore {
     fun parseGoogleSuggestionsJson(rawJson: String): List<String> {
         if (rawJson.isBlank()) return emptyList()
         return runCatching {
-            val root = JSONArray(rawJson)
-            val arr = root.optJSONArray(1) ?: return emptyList()
+            val root = Json.parseToJsonElement(rawJson).jsonArray
+            val arr = root.getOrNull(1)?.jsonArray ?: return emptyList()
             buildList {
-                for (i in 0 until arr.length()) {
-                    val s = arr.optString(i).trim()
+                for (el in arr) {
+                    val s = el.jsonPrimitive.contentOrNull?.trim().orEmpty()
                     if (s.isNotBlank()) add(s)
                 }
             }
