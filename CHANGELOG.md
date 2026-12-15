@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.3 (beta) · 2026-12-15
+
+1. fix(branding): replace remaining AntiGem UI text including Security Review with CineCode-AI
+2. chore(ci): increase Kotlin compiler daemon heap to 6GB to prevent OOM
+3. feat(core): merge AntiGem 2.0.9-beta.7 core (long-chat OOM pagination, Message Queue, Teams, VScreen, DeepSeek Harness, 16KB Termux, Community Plugins details) with privacy hardening & CineCode-AI download branding
+4. feat(video-skill): integrate rebranded talking-head motion graphics editing skill & fix Chrome suggestions unit test
+5. fix(browser): show all device Gmail accounts & enable reliable 2nd account join/switch
+6. fix(myraa): mark BookRag ingestFile and extractPdfPages suspend
+
 ## 2.0.9-beta.2 (beta) · 2026-12-15
 
 1. chore(ci): increase Kotlin compiler daemon heap to 6GB to prevent OOM
