@@ -1924,6 +1924,8 @@ object MyraaAgentMonitor {
             raw.contains("CLAUDE") -> AgentKind.CLAUDE
             raw.contains("OPEN") -> AgentKind.OPENCODE
             raw.contains("CODEX") || raw.contains("OPENAI") -> AgentKind.CODEX
+            raw.contains("DEEP") || raw == "DSH" -> AgentKind.DSH
+            raw.contains("LOCAL") -> AgentKind.LOCAL
             else -> AgentKind.AGY
         }
     }
@@ -1933,6 +1935,8 @@ object MyraaAgentMonitor {
         AgentKind.CLAUDE -> "Claude Code"
         AgentKind.OPENCODE -> "OpenCode"
         AgentKind.CODEX -> "Codex"
+        AgentKind.DSH -> "DeepSeek"
+        AgentKind.LOCAL -> "Local Model"
         null -> "AGY"
     }
 }
