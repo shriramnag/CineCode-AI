@@ -36,7 +36,7 @@ class CineCodeKineticTextTest {
         val parsed = CineCodeKineticTextEngine.parseScriptCues(
             "We [behind:RAISED] [count:240->550] *companies* और [पीछे:सफलता] पाएँ"
         )
-        assertEquals(6, parsed.size)
+        assertEquals(7, parsed.size)
         assertEquals(CineCodeKineticTextEngine.WordRole.AUTO, parsed[0].role)
         assertEquals("RAISED", parsed[1].word)
         assertEquals(CineCodeKineticTextEngine.WordRole.HERO_BEHIND, parsed[1].role)
@@ -45,8 +45,10 @@ class CineCodeKineticTextTest {
         assertEquals(550L, parsed[2].counterTo)
         assertEquals(CineCodeKineticTextEngine.WordRole.ITALIC_GLOW, parsed[3].role)
         assertEquals("companies", parsed[3].word)
+        assertEquals("और", parsed[4].word)
         assertEquals(CineCodeKineticTextEngine.WordRole.HERO_BEHIND, parsed[5].role)
         assertEquals("सफलता", parsed[5].word)
+        assertEquals("पाएँ", parsed[6].word)
     }
 
     @Test
@@ -74,10 +76,12 @@ class CineCodeKineticTextTest {
             durationSec = 5.0
         )
 
-        assertNotNull(res.behindAss)
+        val behind = res.behindAss
+        assertNotNull(behind)
+        requireNotNull(behind)
         assertTrue(res.behindCueCount >= 5)
-        assertTrue(res.behindAss!!.contains("RAISED"))
-        assertTrue(res.behindAss!!.contains("550"))
+        assertTrue(behind.contains("RAISED"))
+        assertTrue(behind.contains("550"))
         assertTrue(res.frontEventCount >= 2)
         // Ensures Devanagari ligature safety (\fsp0) and vector underline drawing ({\p1})
         assertTrue(res.frontAss.contains("\\fsp0"))
