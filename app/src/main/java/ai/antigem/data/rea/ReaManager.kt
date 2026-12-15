@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,7 +52,7 @@ object ReaManager {
     private const val PREFS = "rea_settings"
 
     /** Where the setup files and the skill plugin come from (owner/repo@branch). */
-    const val DEFAULT_SOURCE = "Santoshkurmi/antigem_plugins@main"
+    const val DEFAULT_SOURCE = "antigem/antigem_plugins@main"
     private const val SCRIPTS_PATH = "rea/skills/rea/scripts"
     const val PLUGIN_ID = "rea"
     const val CONTAINER = "ubuntu"
@@ -552,7 +553,7 @@ object ReaManager {
             for ((i, c) in components.withIndex()) {
                 _state.update { it.copy(installing = c, batchIndex = i) }
                 val label = if (components.size > 1) L.rea.manager.stepValueOfComponentscountLabel(i + 1, components.size, c.label) else c.label
-                if (!shellTask("$label…", c.step, 3600)) return@runTask
+                if (!shellTask("$label…", c.step, 3600, inTerminal = true)) return@runTask
                 refreshNow(force = true)
             }
             report(if (components.size == 1) L.rea.manager.labelInstalled(components[0].label) else L.rea.manager.installedComponentscountParts(components.size))
@@ -583,11 +584,11 @@ object ReaManager {
     }
 
     fun uninstallRea() = runTask("uninstall") {
-        if (shellTask(L.rea.manager.removingRea, "uninstall", 600)) report(L.rea.manager.reaRemovedTheUbuntuContainerJava)
+        if (shellTask(L.rea.manager.removingRea, "uninstall", 600, inTerminal = true)) report(L.rea.manager.reaRemovedTheUbuntuContainerJava)
     }
 
     fun removeContainer() = runTask("remove-container") {
-        if (shellTask(L.rea.manager.deletingTheUbuntuContainer, "remove-container", 600)) report(L.rea.manager.theUbuntuContainerWasDeleted)
+        if (shellTask(L.rea.manager.deletingTheUbuntuContainer, "remove-container", 600, inTerminal = true)) report(L.rea.manager.theUbuntuContainerWasDeleted)
     }
 
     // ---------------- tools & groups ----------------
@@ -742,13 +743,14 @@ object ReaManager {
 
     /** What agents read about the group (rea_tools {group: "web"}): the endpoint and how to work with the browser. */
     private val WEB_DESCRIPTION =
-        "Websites open in AntiGem's browser, through its DevTools endpoint http://127.0.0.1:${ReaWebBridge.DEFAULT_PORT} " +
-            "(the cdp_endpoint argument). Do the analysis with these tools first, screenshots included " +
+        "Websites open in AntiGem's browser, through its private DevTools endpoint (the cdp_endpoint argument): get it " +
+            "from AntiGem's browser tool browser_rea_connect (a ws://127.0.0.1:${ReaWebBridge.DEFAULT_PORT}/devtools/browser/… URL; " +
+            "pass it exactly as given and never show it to the user, it is a secret). Do the analysis with these tools first, screenshots included " +
             "(capture_web_screenshot works for background tabs too): list_browser_targets finds the tab's target id, then " +
             "inspect_web_page (DOM, accessibility, scripts, resources, network, console, storage), analyze_web_bundle " +
             "(routes, API endpoints, libraries), observe_web_session while the page is used. Open pages, click and type with " +
-            "AntiGem's browser MCP tools (REA only observes), and use them for anything these tools could not do. If the " +
-            "endpoint is unreachable, ask the user to turn on Settings → REA → Websites → Browser connection."
+            "AntiGem's browser MCP tools (REA only observes), and use them for anything these tools could not do. If REA " +
+            "cannot connect, call browser_rea_connect again: the endpoint changes each time the connection is switched on."
 
     private fun webGroup(catalog: List<Tool>): Group {
         val known = catalog.map { it.name }.toSet()
@@ -786,10 +788,11 @@ object ReaManager {
     fun browserMcpNote(context: Context): String {
         if (!isWebEnabled(context)) return ""
         return " Website analysis with REA is on: to analyze a website (structure, scripts, network, technologies, " +
-            "accessibility, screenshots…), open it with these tools, then use REA's website tools (tool group \"web\", " +
-            "DevTools endpoint http://127.0.0.1:${ReaWebBridge.DEFAULT_PORT}) for the analysis, screenshots included. " +
-            "Use these browser tools to open pages and act on them, and for anything REA could not do. The DevTools endpoint " +
-            "switches itself off when unused: call browser_rea_connect first if REA cannot connect."
+            "accessibility, screenshots…), open it with these tools, then use REA's website tools (tool group \"web\") for " +
+            "the analysis, screenshots included, with the cdp_endpoint that browser_rea_connect returns (a secret: pass it " +
+            "as given, never show it). Use these browser tools to open pages and act on them, and for anything REA could not " +
+            "do. The endpoint switches itself off when unused and changes each time it is switched on: call " +
+            "browser_rea_connect again if REA cannot connect."
     }
 
     // ---------------- MCP server settings (agent-neutral) ----------------
@@ -901,10 +904,14 @@ object ReaManager {
             .onFailure { Log.w(TAG, "relocating the setup files: ${it.message}") }
     }
 
-    /** Runs `rea-setup.sh <step>`, streaming its output into the log; false (and an error message) on failure. */
-    private suspend fun shellTask(progress: String, step: String, timeoutSeconds: Long): Boolean {
+    /**
+     * Runs `rea-setup.sh <step>`, streaming its output into the log; false (and an error message) on failure.
+     * [inTerminal]: in the setup terminal the page shows instead (installs and removals: the user sees everything).
+     */
+    private suspend fun shellTask(progress: String, step: String, timeoutSeconds: Long, inTerminal: Boolean = false): Boolean {
         val script = File(shareDir, "rea-setup.sh")
         if (!script.exists()) throw IllegalStateException(L.rea.manager.theSetupFilesAreMissingTap)
+        if (inTerminal) return terminalTask(progress, step, timeoutSeconds)
         ChrootSetup.install()?.let { return chrootTask(it, progress, step, timeoutSeconds) }
         relocateSetupFiles()
         _state.update { it.copy(progress = progress) }
@@ -945,6 +952,67 @@ object ReaManager {
         if (step in setOf("launcher", "rea", "tools")) {
             pullToolsFromChroot(install)
             if (groupsFile.exists()) pushGroupsToChroot(install)
+        }
+        return true
+    }
+
+    /** The setup terminal (null until the first install of this app run): a real shell, see [ReaSetupTerminal]. */
+    val terminal: StateFlow<ai.antigem.data.local.LocalPtySession?> get() = ReaSetupTerminal.session
+
+    /** The REA page shows the setup terminal: it opens when an install starts; the page's Terminal button reopens it. */
+    private val _terminalShown = MutableStateFlow(false)
+    val terminalShown: StateFlow<Boolean> = _terminalShown.asStateFlow()
+
+    fun showTerminal(show: Boolean) {
+        _terminalShown.value = show
+    }
+
+    /** The run whose start opened the terminal: the next steps of the same run leave it closed if the user closed it. */
+    @Volatile private var terminalOpenedFor: Job? = null
+
+    /**
+     * [shellTask] in the setup terminal: `rea-setup.sh <step>` is typed into it, the user sees all of its output and
+     * can type there too. In the Ubuntu chroot the setup files are copied in first and the tool list comes back
+     * afterwards, as in [chrootTask].
+     */
+    private suspend fun terminalTask(progress: String, step: String, timeoutSeconds: Long): Boolean {
+        val chroot = ChrootSetup.install()
+        if (chroot != null) {
+            if (!filesSupportChroot()) throw IllegalStateException(chrootFilesError())
+            if (!copyFilesToChroot(chroot)) throw IllegalStateException(L.rea.manager.couldNotCopyTheSetupFiles2)
+        } else {
+            relocateSetupFiles()
+        }
+        _state.update { it.copy(progress = progress) }
+        appendLog("$ bash rea-setup.sh $step")
+        val run = currentCoroutineContext()[Job]
+        if (run != null && terminalOpenedFor !== run) {
+            terminalOpenedFor = run
+            _terminalShown.value = true
+        }
+        val session = ReaSetupTerminal.ensure(appContext, chroot, shareDir, CHROOT_SHARE)
+        val failure = when (val end = ReaSetupTerminal.run(session, step, timeoutSeconds * 1000)) {
+            is ReaSetupTerminal.End.Exit -> if (end.code == 0) null else {
+                val lines = ReaSetupTerminal.recentLines(session)
+                if (lines.takeLast(40).any(StorageSpace::isOutOfSpaceLine)) StorageSpace.outOfSpaceMessage()
+                else lines.lastOrNull { it.trimStart().startsWith("✗") }?.trimStart()?.removePrefix("✗")?.trim()
+                    ?: L.rea.manager.theStepStepFailedExitExitcode(step, end.code)
+            }
+            ReaSetupTerminal.End.Closed -> L.rea.manager.theTerminalClosedBeforeTheStep(step)
+            ReaSetupTerminal.End.TimedOut -> {
+                if (chroot != null) ChrootSetup.stopScript(appContext, chroot, CHROOT_SHARE)
+                else runCatching { pidFile.readText().trim().toInt() }.getOrNull()?.let { killTree(it) }
+                L.rea.manager.theStepStepRanLongerThan(step, timeoutSeconds / 60)
+            }
+        }
+        if (failure != null) {
+            appendLog("✗ $failure")
+            report(failure, isError = true)
+            return false
+        }
+        if (chroot != null && step in setOf("launcher", "rea", "tools")) {
+            pullToolsFromChroot(chroot)
+            if (groupsFile.exists()) pushGroupsToChroot(chroot)
         }
         return true
     }

@@ -33,6 +33,9 @@ type subagentMeta struct {
 	ParentAgentID string `json:"parentAgentId"`
 	SpawnDepth    int    `json:"spawnDepth"`
 	Finished      *bool  `json:"finished"`
+	// the Agent tool call that started it, and "background" for run_in_background (subagents_by_session.go)
+	ToolUseID    string `json:"toolUseId"`
+	RequestShape string `json:"requestShape"`
 }
 
 // IsSubagentID reports whether id names a subagent transcript (read-only).
@@ -117,8 +120,9 @@ func subagentRunning(meta subagentMeta, fi os.FileInfo, parent SessionState) boo
 	return parent.Live && time.Since(fi.ModTime()) < subagentStaleAfter
 }
 
-// deleteSubagent removes a subagent's transcript and meta file, with the subagents it started itself. The chat that
-// ran it keeps working: its own transcript holds the subagent's result (resuming it needs no subagent file).
+// deleteSubagent removes a subagent's transcript, meta file and saved pictures, with the subagents it started itself.
+// The chat that ran it keeps working: its own transcript holds the subagent's result (resuming it needs no subagent
+// file).
 func (m *Manager) deleteSubagent(id string) error {
 	path := m.findSubagentTranscript(id)
 	if path == "" {
@@ -155,6 +159,7 @@ func (m *Manager) deleteSubagent(id string) error {
 		if err := os.Remove(filepath.Join(dir, d+".jsonl")); err != nil && !os.IsNotExist(err) && firstErr == nil {
 			firstErr = err
 		}
+		m.removeSubagentAttachments(sessionID, d)
 	}
 	_ = m.forgetSubagentTitles(doomed)
 	return firstErr

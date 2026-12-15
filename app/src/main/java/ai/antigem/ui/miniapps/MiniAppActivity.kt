@@ -15,7 +15,8 @@ import android.view.WindowManager
 import android.webkit.WebChromeClient
 import android.widget.FrameLayout
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import ai.antigem.SafeComponentActivity
+import ai.antigem.ui.components.registerFilePickerLauncher
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -99,7 +100,7 @@ sealed class NativeDialog {
  * pages opened with AntiGem.nav.push are [MiniAppPageActivity] in the same task, so back/swipe and the
  * slide transitions are the system's.
  */
-open class MiniAppActivity : ComponentActivity(), MiniAppHost {
+open class MiniAppActivity : SafeComponentActivity(), MiniAppHost {
     companion object {
         const val EXTRA_APP_ID = "mini_app_id"
         const val EXTRA_PATH = "mini_app_path"
@@ -156,8 +157,8 @@ open class MiniAppActivity : ComponentActivity(), MiniAppHost {
 
     // ---- activity results as suspend functions
     private var pickCont: CancellableContinuation<List<Uri>>? = null
-    private val pickOne = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> pickCont?.resume(listOfNotNull(uri)); pickCont = null }
-    private val pickMany = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> pickCont?.resume(uris); pickCont = null }
+    private val pickOne = registerFilePickerLauncher(ActivityResultContracts.GetContent()) { uri -> finishFilePick(listOfNotNull(uri)) }
+    private val pickMany = registerFilePickerLauncher(ActivityResultContracts.GetMultipleContents(), ::finishFilePick)
     private var permCont: CancellableContinuation<Boolean>? = null
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> permCont?.resume(r.values.all { it }); permCont = null }
 
@@ -341,8 +342,14 @@ open class MiniAppActivity : ComponentActivity(), MiniAppHost {
         runCatching { if (video) takeVideo.launch(uri) else takePicture.launch(uri) }.onFailure { captureCont = null; if (c.isActive) c.resume(null) }
     }
 
+    private fun finishFilePick(uris: List<Uri>) {
+        val continuation = pickCont
+        pickCont = null
+        continuation?.resume(uris)
+    }
+
     override suspend fun pickFiles(accept: String, multiple: Boolean): List<Uri> = suspendCancellableCoroutine { c ->
-        pickCont?.resume(emptyList())
+        finishFilePick(emptyList())
         pickCont = c
         if (multiple) pickMany.launch(accept) else pickOne.launch(accept)
     }
@@ -498,6 +505,7 @@ open class MiniAppActivity : ComponentActivity(), MiniAppHost {
         LaunchedEffect(ThemeManager.lightId, ThemeManager.darkId, ThemeManager.customThemes) {
             backgroundColor = themeColor("background"); applySystemBars(); page.pushTheme()
         }
+        ai.antigem.i18n.ProvideAppLanguageDirection {
         MaterialTheme(colorScheme = scheme, typography = ai.antigem.theme.Typography) {
             Box(Modifier.fillMaxSize().background(Color(backgroundColor))) {
                 AndroidView(factory = { page.webView.also { (it.parent as? ViewGroup)?.removeView(it) } }, modifier = Modifier.fillMaxSize())
@@ -511,6 +519,8 @@ open class MiniAppActivity : ComponentActivity(), MiniAppHost {
                 dialogs.lastOrNull()?.let { d -> NativeDialogHost(d) }
                 // an agent's / Jarvis' / a mini app's question that only the user may answer (UserConfirm)
                 ai.antigem.ui.components.UserConfirmHost()
+                // "Add to home screen" from the app's menu or App info: the icon dialog first
+                ai.antigem.ui.homescreen.ShortcutIconHost()
                 if (consoleOpen) ConsoleSheet(app.id, onEval = { code, done -> page.evaluate(code, done) }, onDevtools = { consoleOpen = false; page.openDevtools() }, onDismiss = { consoleOpen = false })
                 if (devMenuOpen) DevMenu()
                 if (infoOpen) AppInfoSheet(app, onDismiss = { infoOpen = false; page.pushPermissions(); if (!isPushed) loadIfAllowed() }, onClearData = { page.reload() })
@@ -530,6 +540,7 @@ open class MiniAppActivity : ComponentActivity(), MiniAppHost {
                     )
                 }
             }
+        }
         }
     }
 

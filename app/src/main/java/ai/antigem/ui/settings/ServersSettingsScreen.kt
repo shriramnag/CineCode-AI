@@ -7,7 +7,7 @@ import ai.antigem.ui.components.toggleRowSemantics
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
+import ai.antigem.ui.components.rememberFilePickerLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -97,6 +97,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
 import ai.antigem.i18n.L
+import ai.antigem.ui.settings.search.searchableSetting
 
 // ==========================================
 // SUB-SCREEN 2: SERVERS & CONNECTIVITY
@@ -379,7 +380,7 @@ internal fun ServersSubScreen(
     LaunchedEffect(hasUnsavedChanges) { onUnsavedChanged(hasUnsavedChanges) }
     DisposableEffect(Unit) { onDispose { onUnsavedChanged(false) } }
 
-    val keyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val keyPicker = rememberFilePickerLauncher(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val text = runCatching {
                 context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
@@ -581,16 +582,15 @@ internal fun ServersSubScreen(
         AlertDialog(
             onDismissRequest = { confirmNewPhoneKey = false },
             title = { Text(L.settings.serversSettings.makeANewKey, fontWeight = FontWeight.Bold, fontSize = 17.sp) },
-            text = { Text(L.settings.serversSettings.theAntigemMcpServersYouAdded, fontSize = 13.5.sp) },
+            text = { Text(L.settings.serversSettings.newKeyMcpWarning, fontSize = 13.5.sp) },
             confirmButton = {
                 Button(
                     onClick = {
                         confirmNewPhoneKey = false
                         ai.antigem.data.remote.LocalServerAuth.rotate(context)
-                        // what the app hands the key to itself follows; the agents' MCP servers are left for the user to add again
                         coroutineScope.launch(Dispatchers.IO) { runCatching { ai.antigem.data.adb.DeviceAccess.ensureTerminalCommands(context) } }
                         ai.antigem.ui.browser.BrowserExtensionManager.instance.restartHost()
-                        Toast.makeText(context, L.settings.serversSettings.newKeyMadeRemoveTheAntigem, Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, L.settings.serversSettings.newKeyMcpRepair, Toast.LENGTH_LONG).show()
                     },
                     shape = RoundedCornerShape(8.dp)
                 ) { Text(L.settings.serversSettings.makeNewKey, fontWeight = FontWeight.Bold) }
@@ -609,7 +609,9 @@ internal fun ServersSubScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // ----- Where does the server run? -----
-        Card(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
+        Card(Modifier.searchableSetting(
+            SettingsSection.SERVERS, L.settings.serversSettings.agentsRunOn, keywords = "runtime local chroot ssh tunnel mode"
+        ).fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Dns, null, tint = QuotaGreen, modifier = Modifier.size(22.dp))
@@ -655,7 +657,10 @@ internal fun ServersSubScreen(
                         val n = remember(profileTick) { authPrefs.listProfiles(true).size + authPrefs.listProfiles(false).size }
                         Text("Saved profiles ($n)", fontSize = 12.sp)
                     }
-                    OutlinedButton(onClick = { profileName = loadedProfile?.takeIf { it.first == remote }?.second.orEmpty(); showSaveProfile = true }, shape = RoundedCornerShape(8.dp)) {
+                    OutlinedButton(
+                        onClick = { profileName = loadedProfile?.takeIf { it.first == remote }?.second.orEmpty(); showSaveProfile = true }, shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.searchableSetting(SettingsSection.SERVERS, L.settings.serversSettings.saveAsProfile, hint = L.settings.serversSettings.pickingAProfileSwitchesToIts, keywords = "preset saved settings")
+                    ) {
                         Text(L.settings.serversSettings.saveAsProfile, fontSize = 12.sp)
                     }
                 }
@@ -687,7 +692,7 @@ internal fun ServersSubScreen(
         FactoryResetDialogs(showFactoryReset) { showFactoryReset = false }
 
         // ----- The two addresses -----
-        Card(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
+        Card(Modifier.searchableSetting(SettingsSection.SERVERS, L.settings.serversSettings.serverAddresses, keywords = "bridge hub url ip").fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
             Column(Modifier.padding(16.dp)) {
                 Text(L.settings.serversSettings.serverAddresses, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                 Text(
@@ -726,7 +731,10 @@ internal fun ServersSubScreen(
 
                 if (remote && !tunnel) {
                     Spacer(Modifier.height(14.dp))
-                    Text(L.settings.serversSettings.portsOnTheServer, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        L.settings.serversSettings.portsOnTheServer, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.searchableSetting(SettingsSection.SERVERS, L.settings.serversSettings.portsOnTheServer, keywords = "listen bind bridge hub")
+                    )
                     Text(
                         L.settings.serversSettings.theAddressesAboveAreWhatThe(BuildConfig.BRIDGE_PORT, BuildConfig.HUB_PORT),
                         fontSize = 11.sp, color = subtle
@@ -795,7 +803,10 @@ internal fun ServersSubScreen(
 
         if (remote) {
             // ----- Proxy access header: a second lock in front of the bridge and the hub (no proxy in tunnel mode) -----
-            if (!tunnel) Card(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
+            if (!tunnel) Card(Modifier.searchableSetting(
+                SettingsSection.SERVERS, L.settings.serversSettings.proxyAccessHeaderSecondLayer, hint = L.settings.serversSettings.optionalTheAppAddsThisHeader,
+                keywords = "nginx reverse secret caddy"
+            ).fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Security, null, tint = QuotaGreen, modifier = Modifier.size(22.dp))
@@ -849,7 +860,9 @@ internal fun ServersSubScreen(
             }
 
             // ----- SSH -----
-            Card(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
+            Card(Modifier.searchableSetting(
+                SettingsSection.SERVERS, L.settings.serversSettings.sshAccess, hint = L.settings.serversSettings.usedToInstallStartAndStop, keywords = "login key password host"
+            ).fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Terminal, null, tint = ClaudeTerracotta, modifier = Modifier.size(22.dp))
@@ -957,7 +970,9 @@ internal fun ServersSubScreen(
                                 SshSessionFactory.forgetHostKey(sshHost.trim(), sshPort.toIntOrNull() ?: 22)
                                 Toast.makeText(context, L.settings.serversSettings.savedHostKeyForgottenTheNext, Toast.LENGTH_LONG).show()
                             },
-                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp)
+                            modifier = Modifier.searchableSetting(
+                                SettingsSection.SERVERS, L.settings.serversSettings.forgetHostKey, hint = L.settings.serversSettings.theServersSshKeyIsPinned, keywords = "fingerprint known hosts reset"
+                            ).weight(1f), shape = RoundedCornerShape(8.dp)
                         ) { Text(L.settings.serversSettings.forgetHostKey, fontSize = 12.sp) }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -970,7 +985,8 @@ internal fun ServersSubScreen(
                     HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
                     Spacer(Modifier.height(10.dp))
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).let { it },
+                        Modifier.searchableSetting(SettingsSection.SERVERS, L.settings.serversSettings.advancedServerPathsAndPorts, keywords = "binary install folder listen")
+                            .fillMaxWidth().clip(RoundedCornerShape(8.dp)).let { it },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(L.settings.serversSettings.advancedServerPathsAndPorts, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -1025,7 +1041,10 @@ internal fun ServersSubScreen(
             })
         } else if (phoneChroot) {
             // ----- the Ubuntu chroot's agent paths (paths inside the chroot) -----
-            Card(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
+            Card(Modifier.searchableSetting(
+                SettingsSection.SERVERS, L.settings.serversSettings.agentPathsInTheUbuntuChroot, hint = L.settings.serversSettings.forAdvancedUseOnlyLeaveThem,
+                keywords = "binary location claude codex"
+            ).fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Terminal, null, tint = ClaudeTerracotta, modifier = Modifier.size(22.dp))
@@ -1074,7 +1093,10 @@ internal fun ServersSubScreen(
             }
         } else {
             // ----- local binaries (AntiGem's built-in environment) -----
-            Card(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
+            Card(Modifier.searchableSetting(
+                SettingsSection.SERVERS, L.settings.serversSettings.agentPathsInAntigem, hint = L.settings.serversSettings.forAdvancedUseOnlyLeaveThem,
+                keywords = "binary location claude codex"
+            ).fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Terminal, null, tint = ClaudeTerracotta, modifier = Modifier.size(22.dp))
@@ -1136,7 +1158,9 @@ internal fun ServersSubScreen(
         }
 
         // ----- Security token -----
-        Card(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
+        Card(Modifier.searchableSetting(
+            SettingsSection.SERVERS, L.settings.serversSettings.securityTokenHeaderObfuscation, keywords = "secret auth password randomize"
+        ).fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Security, null, tint = ClaudeTerracotta, modifier = Modifier.size(22.dp))
@@ -1193,7 +1217,10 @@ internal fun ServersSubScreen(
         }
 
         // ----- Phone tools key (LocalServerAuth): the other direction, agents -> this phone's MCP / REST server -----
-        Card(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
+        Card(Modifier.searchableSetting(
+            SettingsSection.SERVERS, L.settings.serversSettings.phoneToolsKey, hint = L.settings.serversSettings.protectsThisPhonesToolsAgentsSend,
+            keywords = "mcp device id rotate new"
+        ).fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Key, null, tint = ClaudeTerracotta, modifier = Modifier.size(22.dp))
@@ -1327,7 +1354,7 @@ internal fun ServersSubScreen(
                 }
                 saveAll(hub, bridge)
             },
-            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.searchableSetting(SettingsSection.SERVERS, L.settings.serversSettings.saveServerSecuritySettings, keywords = "apply store connection").fillMaxWidth(), shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta)
         ) {
             Icon(Icons.Default.Save, null, modifier = Modifier.size(16.dp))
@@ -1380,7 +1407,7 @@ private fun PortForwardsCard(cardBg: Color, cardBorder: BorderStroke, subtle: Co
         RemoteServerManager.resyncTunnels()
     }
 
-    Card(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
+    Card(Modifier.searchableSetting(SettingsSection.SERVERS, L.settings.serversSettings.portForwardsServerThisPhone, keywords = "tunnel dev localhost ssh").fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Dns, null, tint = ClaudeTerracotta, modifier = Modifier.size(22.dp))
@@ -1413,7 +1440,7 @@ private fun PortForwardsCard(cardBg: Color, cardBorder: BorderStroke, subtle: Co
                     !ssh.connected -> L.settings.serversSettings.waitingForSsh
                     else -> "opening…"
                 }
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().toggleRowSemantics(f.enabled, { on -> persist(list.toMutableList().also { it[index] = f.copy(enabled = on) }) }).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Surface(Modifier.size(8.dp), shape = CircleShape, color = dot) {}
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
@@ -1426,7 +1453,8 @@ private fun PortForwardsCard(cardBg: Color, cardBorder: BorderStroke, subtle: Co
                     Switch(
                         checked = f.enabled,
                         onCheckedChange = { on -> persist(list.toMutableList().also { it[index] = f.copy(enabled = on) }) },
-                        colors = SwitchDefaults.colors(checkedTrackColor = QuotaGreen)
+                        colors = SwitchDefaults.colors(checkedTrackColor = QuotaGreen),
+                        modifier = Modifier.mergedIntoRow()
                     )
                     androidx.compose.material3.IconButton(onClick = { persist(list.filterIndexed { i, _ -> i != index }) }) {
                         Icon(Icons.Outlined.DeleteOutline, L.common.remove, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
@@ -1503,7 +1531,7 @@ private fun RemoteServerCard(cardBg: Color, cardBorder: BorderStroke, subtle: Co
         is LocalServerStatus.Idle -> L.settings.serversSettings.notStarted to ai.antigem.theme.AppColors.textSecondary
     }
 
-    Card(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
+    Card(Modifier.searchableSetting(SettingsSection.SERVERS, L.settings.serversSettings.serverControl, keywords = "start stop restart log remote").fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
         Column(Modifier.padding(16.dp)) {
             Text(L.settings.serversSettings.serverControl, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.height(10.dp))

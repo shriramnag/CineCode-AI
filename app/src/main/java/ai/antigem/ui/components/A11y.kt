@@ -10,9 +10,11 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -21,7 +23,12 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -163,12 +170,73 @@ fun rememberTalkBackOn(): Boolean {
 }
 
 /**
+ * [rememberTalkBackOn] read once at the activity's root (MainActivity, the floating chat window) and handed down, for
+ * rows and list items that need it: `Modifier.a11yMinTouchTarget(LocalTalkBackOn.current)`. One listener for the whole
+ * app instead of one per item; elsewhere (other activities) it stays false, so nothing changes there.
+ */
+val LocalTalkBackOn = compositionLocalOf { false }
+
+/** The name [talkBackFocusMark] gives a node, for [moveTalkBackFocus] to find it by. */
+private val TalkBackFocusMarkKey = SemanticsPropertyKey<String>("AntigemTalkBackFocusMark")
+private var SemanticsPropertyReceiver.focusMark by TalkBackFocusMarkKey
+
+/**
+ * Names this node for [moveTalkBackFocus]. Semantics only: nothing is drawn differently and touch is untouched; add it
+ * only while TalkBack is on (`if (talkBackOn) Modifier.talkBackFocusMark(…) else Modifier`) so it isn't there otherwise.
+ */
+fun Modifier.talkBackFocusMark(mark: String): Modifier = semantics { focusMark = mark }
+
+/**
+ * Puts TalkBack on the node named [mark] by [talkBackFocusMark] (or on the item it is part of: the row TalkBack reads as
+ * one; for a wrapper around a row, the first item inside it), and TalkBack reads it out. For when what TalkBack was on
+ * goes away: a search result that opened its page, a button that hides itself once pressed. Call it on the main thread,
+ * once that node is on screen. False when TalkBack is off or the node isn't there: say something instead then.
+ */
+fun moveTalkBackFocus(view: android.view.View, mark: String): Boolean {
+    val owner = (view as? androidx.compose.ui.node.RootForTest)?.semanticsOwner ?: return false
+    return try {
+        val target = findMarked(owner.unmergedRootSemanticsNode, mark)?.let { talkBackItemFor(it) }
+        target != null && !target.isRoot && view.accessibilityNodeProvider?.performAction(
+            target.id, android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null
+        ) == true
+    } catch (e: Exception) {
+        false
+    }
+}
+
+private fun findMarked(node: SemanticsNode, mark: String): SemanticsNode? {
+    if (node.config.getOrNull(TalkBackFocusMarkKey) == mark) return node
+    for (child in node.children) findMarked(child, mark)?.let { return it }
+    return null
+}
+
+/** What TalkBack stops on for [marked]: the closest node that reads its insides as one item, else the first one inside. */
+private fun talkBackItemFor(marked: SemanticsNode): SemanticsNode? {
+    var n: SemanticsNode? = marked
+    while (n != null) {
+        if (n.config.isMergingSemanticsOfDescendants) return n
+        n = n.parent
+    }
+    return firstItemIn(marked)
+}
+
+private fun firstItemIn(node: SemanticsNode): SemanticsNode? {
+    val c = node.config
+    if (c.isMergingSemanticsOfDescendants || c.contains(SemanticsProperties.Text) ||
+        c.contains(SemanticsProperties.EditableText) || c.contains(SemanticsProperties.ContentDescription)
+    ) return node
+    for (child in node.children) firstItemIn(child)?.let { return it }
+    return null
+}
+
+/**
  * At least 48 × 48dp while [talkBackOn]; nothing changes otherwise. Put it BEFORE size() / height() in the chain
  * (size() then gives way to it). Icons keep their size; a button's press highlight or a key's background grows with
- * it. Pass the result of one [rememberTalkBackOn] per screen, not one per button.
+ * it. Pass the result of one [rememberTalkBackOn] per screen, not one per button. [minSize]: for content drawn with a
+ * scaled LocalDensity (the floating switcher's size setting), pass 48dp divided by that scale so it is 48dp on screen.
  */
-fun Modifier.a11yMinTouchTarget(talkBackOn: Boolean): Modifier =
-    if (talkBackOn) this.sizeIn(minWidth = 48.dp, minHeight = 48.dp) else this
+fun Modifier.a11yMinTouchTarget(talkBackOn: Boolean, minSize: Dp = 48.dp): Modifier =
+    if (talkBackOn) this.sizeIn(minWidth = minSize, minHeight = minSize) else this
 
 /**
  * A bottom sheet's state that opens at full height while TalkBack is on (half-open sheets need a two-finger drag under
@@ -196,15 +264,23 @@ fun rememberSheetStateFullUnderTalkBack(): SheetState {
 }
 
 /**
+ * True while the pages are covered by something drawn over all of them (the page overview): MainActivity provides it
+ * around the pages. [HideFromTalkBackWhile] hides its view then too; other native views read it themselves (the
+ * browser's WebView).
+ */
+val LocalCoveredForTalkBack = compositionLocalOf { false }
+
+/**
  * A native View shown through AndroidView (the terminal, the code editor): Compose's semantics don't reach inside it, so
- * while [hidden] (a drawer or panel drawn over it, or its screen hidden) it is taken out of TalkBack's reach here,
- * with everything inside it. Nothing is drawn differently.
+ * while [hidden] (a drawer or panel drawn over it, or its screen hidden) or [LocalCoveredForTalkBack] it is taken out
+ * of TalkBack's reach here, with everything inside it. Nothing is drawn differently.
  */
 @Composable
 fun HideFromTalkBackWhile(view: android.view.View?, hidden: Boolean) {
-    DisposableEffect(view, hidden) {
+    val hide = hidden || LocalCoveredForTalkBack.current
+    DisposableEffect(view, hide) {
         view?.importantForAccessibility =
-            if (hidden) android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            if (hide) android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             else android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         onDispose { }
     }

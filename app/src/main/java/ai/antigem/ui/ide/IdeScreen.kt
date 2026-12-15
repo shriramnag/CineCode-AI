@@ -1531,6 +1531,8 @@ fun IdeScreen(
                                 factory = { ctx ->
                                     CodeEditorView(ctx).apply {
                                         applyThemeColors(editorThemeColors)
+                                        // the pinch-zoomed size carries over to the next tab
+                                        rememberTextSize()
                                         isWordWrapEnabled = isWordWrap
                                         isReadOnly = activeTab.isReadOnly
                                         setFile(activeTab.name, activeTab.content)
@@ -2025,7 +2027,7 @@ fun IdeScreen(
                         LocalTerminalContent(
                             customSession = session,
                             showFloatingPill = false,
-                            backgroundColor = ai.antigem.theme.AppColors.terminalBg,
+                            backgroundColor = ai.antigem.theme.ThemeTerminal.bg,
                             isMaximized = isRunnerMaximized,
                             // TalkBack: out of reach while the sidebar is drawn over it
                             coveredForA11y = sidebarOpen,

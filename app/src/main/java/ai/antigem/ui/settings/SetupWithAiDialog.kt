@@ -53,6 +53,8 @@ import ai.antigem.ui.components.ClaudeAccent
 import ai.antigem.ui.components.CodexAccent
 import ai.antigem.ui.components.OpenCodeAccent
 import ai.antigem.i18n.L
+import ai.antigem.ui.components.LocalTalkBackOn
+import ai.antigem.ui.components.a11yMinTouchTarget
 
 /** What the user wants out of a repository AntiGem could not install by itself. */
 enum class RepoSetupKind(private val labelText: () -> String) { ALL({ L.settings.setupWithAi.all }), SKILLS({ L.common.skills }), PLUGINS({ L.settings.setupWithAi.pluginMarketplace }) ;
@@ -64,6 +66,8 @@ private fun agentName(agent: AgentKind) = when (agent) {
     AgentKind.CODEX -> L.common.codex
     AgentKind.AGY -> L.settings.setupWithAi.antigravityAgy
     AgentKind.OPENCODE -> "OpenCode"
+    AgentKind.LOCAL -> L.common.onDevice
+    AgentKind.DSH -> L.common.deepseekHarness
 }
 
 private fun agentAccent(agent: AgentKind) = when (agent) {
@@ -71,6 +75,8 @@ private fun agentAccent(agent: AgentKind) = when (agent) {
     AgentKind.CODEX -> CodexAccent
     AgentKind.AGY -> AgyAccent
     AgentKind.OPENCODE -> OpenCodeAccent
+    AgentKind.LOCAL -> ai.antigem.ui.components.LocalAccent
+    AgentKind.DSH -> ai.antigem.ui.components.DshAccent
 }
 
 /** owner/repo, owner/repo@branch or a GitHub link → a link any agent can open. */
@@ -102,6 +108,8 @@ fun repoSetupPrompt(source: String, agent: AgentKind, kind: RepoSetupKind): Stri
         AgentKind.CODEX -> "copy each skill folder (the folder holding SKILL.md, with all its files) to ~/.codex/skills/<skill-name>/"
         AgentKind.AGY -> "copy each skill folder (the folder holding SKILL.md, with all its files) to ~/.gemini/antigravity/skills/<skill-name>/"
         AgentKind.OPENCODE -> "copy each skill folder (the folder holding SKILL.md, with all its files) to ~/.config/opencode/skills/<skill-name>/"
+        AgentKind.LOCAL -> "skip skills: the on-device chat has none"
+        AgentKind.DSH -> "copy each skill folder (the folder holding SKILL.md, with all its files) to ~/.dsh/skills/<skill-name>/"
     }
     val plugins = when (agent) {
         AgentKind.CLAUDE -> listOf(
@@ -122,12 +130,18 @@ fun repoSetupPrompt(source: String, agent: AgentKind, kind: RepoSetupKind): Stri
             "OpenCode plugins are JavaScript packages: `opencode plugin add <npm package or git link>`.",
             "OpenCode can't load Claude Code, Codex or Antigravity plugin bundles: install their skills (their skills/ folders) and MCP servers separately instead."
         )
+        AgentKind.LOCAL -> listOf("Skip plugins: the on-device chat has none.")
+        AgentKind.DSH -> listOf(
+            "DeepSeek Harness plugins are npm packages installed in AntiGem (Settings → DeepSeek Harness → Plugins); it can't load Claude Code, Codex or Antigravity plugin bundles: install their skills and MCP servers separately instead."
+        )
     }
     val mcp = when (agent) {
         AgentKind.CLAUDE -> "`claude mcp add --scope user <name> -- <command> [args]`, or `claude mcp add --scope user --transport http <name> <url>`; check with `claude mcp list`"
         AgentKind.CODEX -> "`codex mcp add <name> -- <command> [args]`, or `codex mcp add <name> --url <url>`; check with `codex mcp list`"
         AgentKind.AGY -> "`agy mcp add <name> <command> [args]` (flags go before the name), or `agy mcp add <name> <url>`; check with `agy mcp list`"
         AgentKind.OPENCODE -> "`opencode mcp add --global <name> -- <command> [args]`, or `opencode mcp add --global <name> --url <url>`; check with `opencode mcp list`"
+        AgentKind.LOCAL -> "skip MCP servers: the on-device chat has no tools"
+        AgentKind.DSH -> "don't add MCP servers yourself: tell the user to add them in AntiGem (Settings → DeepSeek Harness → MCP servers), with the command or URL to use"
     }
     return buildString {
         appendLine("Set up this GitHub repository for ${name}: ${url}")
@@ -187,7 +201,7 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                 Spacer(Modifier.height(12.dp))
                 Text(L.settings.setupWithAi.installItFor, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AgentKind.entries.forEach { a ->
+                    AgentKind.entries.filter { it != AgentKind.LOCAL }.forEach { a ->
                         FilterChip(
                             selected = target == a, onClick = { target = a }, label = { Text(agentName(a), fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(selectedContainerColor = agentAccent(a).copy(alpha = 0.18f), selectedLabelColor = agentAccent(a))
@@ -228,7 +242,7 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                         ) {
                             androidx.compose.material3.IconButton(onClick = {
                                 if (copyText(context, prompt)) copied = true
-                            }, modifier = Modifier.size(36.dp)) {
+                            }, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(36.dp)) {
                                 Icon(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, L.common.copy, tint = accent, modifier = Modifier.size(18.dp))
                             }
                         }

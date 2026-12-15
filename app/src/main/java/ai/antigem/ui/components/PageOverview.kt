@@ -63,6 +63,8 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Icon
@@ -277,6 +279,8 @@ private fun overviewPage(id: String): OverviewPage? = when (id.lowercase()) {
     "files" -> OverviewPage("files", AppViewMode.FILES, L.common.files, Icons.Outlined.FolderOpen)
     "run" -> OverviewPage("run", AppViewMode.RUN, L.common.run, Icons.Outlined.PlayCircle)
     "private" -> OverviewPage("private", AppViewMode.PRIVATE_SPACE, L.privateSpace.title, Icons.Outlined.Shield)
+    "network" -> OverviewPage("network", AppViewMode.NETWORK, L.netcap.ui.title, Icons.Outlined.SwapVert)
+    "teams" -> OverviewPage("teams", AppViewMode.TEAMS, L.common.teams, Icons.Outlined.Groups)
     else -> null
 }
 
@@ -435,6 +439,7 @@ fun PageOverview(
 /** The header's layout switch: Large cards, Fit screen, List. */
 @Composable
 private fun LayoutSwitch(selected: String, onSelect: (String) -> Unit) {
+    val talkBackOn = rememberTalkBackOn()
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
@@ -447,6 +452,7 @@ private fun LayoutSwitch(selected: String, onSelect: (String) -> Unit) {
             val isSelected = id == selected
             Box(
                 modifier = Modifier
+                    .a11yMinTouchTarget(talkBackOn)
                     .size(34.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (isSelected) ClaudeTerracotta.copy(alpha = 0.16f) else Color.Transparent)
@@ -1055,6 +1061,13 @@ private fun pageStatus(
                 ai.antigem.data.privatespace.SpaceStatus.LOCKED -> L.privateSpace.overview.locked
                 ai.antigem.data.privatespace.SpaceStatus.NOT_SET_UP -> L.privateSpace.overview.notSetUp
             }
+        )
+    }
+    "network" -> {
+        val st by ai.antigem.data.netcap.NetcapManager.state.collectAsState()
+        PageStatus(
+            if (st.capturing) L.netcap.ui.overviewCapturing(st.flows) else L.netcap.screen.notCapturing,
+            live = st.capturing
         )
     }
     else -> PageStatus("")

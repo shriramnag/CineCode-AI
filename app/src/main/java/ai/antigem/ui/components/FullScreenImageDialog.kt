@@ -57,37 +57,9 @@ fun FullScreenImageDialog(
     val dialogSnackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
-    val memKey = remember(imageUrl) { ai.antigem.data.remote.HubMediaResolver.normalizeKey(imageUrl) }
-    var resolvedUri by remember(imageUrl) {
-        mutableStateOf(if (imageUrl.isNotBlank()) ai.antigem.data.remote.HubMediaResolver.getResolvedUriSync(context, imageUrl) else "")
-    }
-
-    LaunchedEffect(imageUrl) {
-        if (imageUrl.isNotBlank() && !ai.antigem.data.remote.HubMediaResolver.isLocalOrCached(context, imageUrl)) {
-            val res = ai.antigem.data.remote.HubMediaResolver.resolveMediaUri(context, imageUrl)
-            if (res.isNotBlank()) {
-                resolvedUri = res
-            }
-        }
-    }
-
-    val finalUri = resolvedUri.ifBlank { imageUrl }
-    val coilData: Any? = remember(finalUri, memKey) {
-        val cachedFile = ai.antigem.data.remote.HubMediaResolver.cachedFile(memKey)
-        when {
-            cachedFile != null -> cachedFile
-            finalUri.startsWith("data:image/") -> {
-                try {
-                    val b64 = finalUri.substringAfter("base64,")
-                    android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
-                } catch (_: Exception) {
-                    finalUri
-                }
-            }
-            finalUri.isNotBlank() -> finalUri
-            else -> null
-        }
-    }
+    val finalUri = chatImageSource(imageUrl).orEmpty()
+    val coilData = finalUri.takeIf { it.isNotBlank() }
+    val memKey = remember(finalUri) { if (finalUri.startsWith("data:")) "" else ai.antigem.data.remote.HubMediaResolver.normalizeKey(finalUri) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -136,7 +108,7 @@ fun FullScreenImageDialog(
                 if (coilData != null) {
                     AsyncImage(
                         model = ImageRequest.Builder(context)
-                            .data(coilData)
+                            .chatData(coilData)
                             .memoryCacheKey(memKey.ifBlank { null })
                             .setHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36 AntiGem/1.0")
                             .decoderFactory(SvgDecoder.Factory())
@@ -169,14 +141,15 @@ fun FullScreenImageDialog(
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier
+                        .a11yMinTouchTarget(LocalTalkBackOn.current)
                         .size(38.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.15f))
+                        .background(ai.antigem.theme.AppColors.onTerminal(Color.White.copy(alpha = 0.15f)))
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = L.common.close,
-                        tint = Color.White
+                        tint = ai.antigem.theme.AppColors.onTerminal(Color.White)
                     )
                 }
 
@@ -184,7 +157,7 @@ fun FullScreenImageDialog(
 
                 Text(
                     text = title.ifBlank { L.components.fullScreenImage.imageViewer },
-                    color = Color.White,
+                    color = ai.antigem.theme.AppColors.onTerminal(Color.White),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -199,14 +172,15 @@ fun FullScreenImageDialog(
                             offset = Offset.Zero
                         },
                         modifier = Modifier
+                            .a11yMinTouchTarget(LocalTalkBackOn.current)
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.12f))
+                            .background(ai.antigem.theme.AppColors.onTerminal(Color.White.copy(alpha = 0.12f)))
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = L.components.fullScreenImage.resetZoom,
-                            tint = Color.White,
+                            tint = ai.antigem.theme.AppColors.onTerminal(Color.White),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -224,14 +198,15 @@ fun FullScreenImageDialog(
                         )
                     },
                     modifier = Modifier
+                        .a11yMinTouchTarget(LocalTalkBackOn.current)
                         .size(38.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.15f))
+                        .background(ai.antigem.theme.AppColors.onTerminal(Color.White.copy(alpha = 0.15f)))
                 ) {
                     Icon(
                         imageVector = Icons.Default.Download,
                         contentDescription = L.common.download,
-                        tint = Color.White,
+                        tint = ai.antigem.theme.AppColors.onTerminal(Color.White),
                         modifier = Modifier.size(18.dp)
                     )
                 }

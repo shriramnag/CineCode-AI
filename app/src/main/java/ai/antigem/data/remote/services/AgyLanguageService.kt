@@ -2,8 +2,6 @@ package ai.antigem.data.remote.services
 
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.core.AgyCsrfManager
-import ai.antigem.data.remote.core.AgyOkHttpClient
-import com.squareup.wire.GrpcClient
 import exa.language_server_pb.GrpcLanguageServerServiceClient
 import exa.language_server_pb.LanguageServerServiceClient
 
@@ -17,12 +15,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flowOn
 import java.io.IOException
 
 /**
  * Single shared typed entrypoint for Antigravity LanguageServerService gRPC APIs.
- * Connects to the active Hub URL using the shared OkHttpClient connection pool.
+ * Connects to the active Hub URL using the shared OkHttpClient connection pool, over gRPC (HTTP/2) or, when the user
+ * turned it on, the hub's WebSocket ([ai.antigem.data.remote.core.hubws.HubTransport]).
  */
 val AgyLanguageService: LanguageServerServiceClient by lazy {
     val hubUrl = AuthPreferences.currentHubUrl.ifBlank { AuthPreferences.DEFAULT_HUB_URL }
@@ -32,12 +32,7 @@ val AgyLanguageService: LanguageServerServiceClient by lazy {
         hubUrl
     }.trimEnd('/')
 
-    GrpcLanguageServerServiceClient(
-        GrpcClient.Builder()
-            .client(AgyOkHttpClient.client)
-            .baseUrl(normalizedUrl)
-            .build()
-    )
+    GrpcLanguageServerServiceClient(ai.antigem.data.remote.core.hubws.HubTransport.grpcClient(normalizedUrl))
 }
 
 /**
@@ -155,6 +150,6 @@ fun <Req : Any, Resp : Any> GrpcStreamingCall<Req, Resp>.asFlowSafely(
         requestChannel.close()
         cancel()
     }
-}.flowOn(Dispatchers.IO)
+}.buffer(1).flowOn(Dispatchers.IO)
 
 

@@ -37,6 +37,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import ai.antigem.i18n.L
+import ai.antigem.ui.settings.search.searchableSetting
 
 /** Longer than this, a saved chat is shown read-only (a text field that big is too slow to edit). */
 private const val HISTORY_EDIT_LIMIT = 300_000
@@ -119,8 +120,8 @@ fun AgentHistoryScreen() {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             val count = when {
                 chats.isEmpty() -> ""
-                q.isEmpty() -> L.settings.agentHistory.chatscountSavedChatValue(chats.size, if (chats.size == 1) "" else "s")
-                else -> L.settings.agentHistory.showncountOfChatscountSavedChatValue(shown.size, chats.size, if (chats.size == 1) "" else "s")
+                q.isEmpty() -> L.settings.agentHistory.savedChats(chats.size)
+                else -> L.settings.agentHistory.shownOfSavedChats(chats.size, shown.size)
             }
             Text(count, fontSize = 12.sp, color = muted, modifier = Modifier.weight(1f))
             if (loading) CircularProgressIndicator(Modifier.size(18.dp).semantics { contentDescription = L.common.loading }, strokeWidth = 2.dp)
@@ -153,6 +154,9 @@ fun AgentHistoryScreen() {
         if (chats.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
             OutlinedButton(
+                modifier = Modifier.searchableSetting(
+                    SettingsSection.AGENT_HISTORY, L.settings.agentHistory.removeAllSavedChats, keywords = "delete clear history"
+                ),
                 onClick = { clearError = null; confirmClear = true },
                 enabled = !clearing,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)

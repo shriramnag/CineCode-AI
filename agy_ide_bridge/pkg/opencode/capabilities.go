@@ -28,11 +28,12 @@ import (
 // caps is what one source knows about a model; nil / 0 means it does not say.
 type caps struct {
 	Images, Reasoning, Tools *bool
+	Efforts                  []string
 	Context, Output          int64
 }
 
 func (c caps) empty() bool {
-	return c.Images == nil && c.Reasoning == nil && c.Tools == nil && c.Context == 0 && c.Output == 0
+	return c.Images == nil && c.Reasoning == nil && c.Tools == nil && len(c.Efforts) == 0 && c.Context == 0 && c.Output == 0
 }
 
 // fill takes the fields c does not know yet from o; whether o added a capability (images, reasoning, tools), which is
@@ -44,6 +45,13 @@ func (c *caps) fill(o caps) bool {
 	}
 	if c.Reasoning == nil && o.Reasoning != nil {
 		c.Reasoning, added = o.Reasoning, true
+	}
+	if len(c.Efforts) == 0 && len(o.Efforts) > 0 {
+		c.Efforts = o.Efforts
+		if c.Reasoning == nil && hasThinkingEffort(o.Efforts) {
+			c.Reasoning = boolPtr(true)
+		}
+		added = true
 	}
 	if c.Tools == nil && o.Tools != nil {
 		c.Tools, added = o.Tools, true
@@ -59,7 +67,11 @@ func (c *caps) fill(o caps) bool {
 
 func (c caps) apply(md *CustomModel) {
 	md.Images = c.Images != nil && *c.Images
-	md.Reasoning = c.Reasoning != nil && *c.Reasoning
+	md.Efforts = normalizeEfforts(c.Efforts)
+	md.Reasoning = hasThinkingEffort(md.Efforts) || (c.Reasoning != nil && *c.Reasoning)
+	if !md.Reasoning {
+		md.Efforts = nil
+	}
 	md.NoTools = c.Tools != nil && !*c.Tools
 	if md.ContextLength == 0 {
 		md.ContextLength = c.Context
@@ -70,6 +82,35 @@ func (c caps) apply(md *CustomModel) {
 }
 
 func boolPtr(b bool) *bool { return &b }
+
+// ModelCaps is what is known about one model of a custom endpoint: nil / 0 = not known. Detected names the sources
+// ("endpoint", "models.dev", joined by " + ").
+type ModelCaps struct {
+	Images, Reasoning, Tools *bool
+	Context, Output          int64
+	Detected                 string
+}
+
+// DescribeModels tells what each entry of an endpoint's /models answer can do: what the entry itself says, then the
+// models.dev catalog by model id. Other agents' custom providers (Codex) use it too.
+func (m *Manager) DescribeModels(ctx context.Context, entries []map[string]interface{}) []ModelCaps {
+	cat := m.loadCatalog(ctx)
+	out := make([]ModelCaps, len(entries))
+	for i, d := range entries {
+		var c caps
+		var from []string
+		if c.fill(endpointCaps(d)) {
+			from = append(from, "endpoint")
+		}
+		if cat != nil {
+			if cc, ok := cat.lookup(strOf(d["id"])); ok && c.fill(cc) {
+				from = append(from, "models.dev")
+			}
+		}
+		out[i] = ModelCaps{Images: c.Images, Reasoning: c.Reasoning, Tools: c.Tools, Context: c.Context, Output: c.Output, Detected: strings.Join(from, " + ")}
+	}
+	return out
+}
 
 // ---------------------------------------------------------------- 1. the endpoint's own model list
 
@@ -219,6 +260,12 @@ func endpointCaps(d map[string]interface{}) caps {
 	if c.Reasoning == nil {
 		c.Reasoning = firstBool(d, "supports_reasoning", "reasoning")
 	}
+	if efforts := endpointEfforts(d); len(efforts) > 0 {
+		c.Efforts = efforts
+		if c.Reasoning == nil && hasThinkingEffort(efforts) {
+			c.Reasoning = boolPtr(true)
+		}
+	}
 	if c.Tools == nil {
 		c.Tools = firstBool(d, "supports_tools", "supports_function_calling", "function_calling", "tool_call")
 	}
@@ -232,6 +279,40 @@ func endpointCaps(d map[string]interface{}) caps {
 		c.Output = firstInt(d, "max_output_tokens", "max_completion_tokens", "output_token_limit", "outputTokenLimit")
 	}
 	return c
+}
+
+// endpointEfforts reads reasoning levels reported by an endpoint's /models entry.
+func endpointEfforts(d map[string]interface{}) []string {
+	rs := jsonObj(d["reasoning"])
+	for _, v := range []interface{}{
+		rs["supported_efforts"], rs["efforts"],
+		d["supported_reasoning_efforts"], d["reasoning_efforts"],
+		d["supported_reasoning_levels"], d["supportedReasoningEfforts"],
+		jsonObj(d["capabilities"])["reasoning_efforts"],
+	} {
+		arr, ok := v.([]interface{})
+		if !ok || len(arr) == 0 {
+			continue
+		}
+		var raw []string
+		for _, x := range arr {
+			s := strings.TrimSpace(strOf(x))
+			if o := jsonObj(x); o != nil {
+				for _, k := range []string{"effort", "reasoningEffort", "id", "name"} {
+					if s = strings.TrimSpace(strOf(o[k])); s != "" {
+						break
+					}
+				}
+			}
+			if s != "" {
+				raw = append(raw, s)
+			}
+		}
+		if out := normalizeEfforts(raw); len(out) > 0 {
+			return out
+		}
+	}
+	return nil
 }
 
 func strOf(v interface{}) string {
@@ -250,6 +331,25 @@ func ollamaRoot(base string) string {
 		}
 	}
 	return base
+}
+
+// OllamaModelCaps is ollamaCaps for other agents' custom providers (DeepSeek Harness): what an Ollama server says each
+// model can do, or nil when the endpoint does not look like Ollama. Ollama's context is left unknown (see ollamaCaps).
+func OllamaModelCaps(ctx context.Context, base, key string, entries []map[string]interface{}, nativeList bool) map[string]ModelCaps {
+	if !looksLikeOllama(base, entries, nativeList) {
+		return nil
+	}
+	ids := make([]string, 0, len(entries))
+	for _, d := range entries {
+		if id := strOf(d["id"]); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	out := map[string]ModelCaps{}
+	for id, c := range ollamaCaps(ctx, base, key, ids) {
+		out[id] = ModelCaps{Images: c.Images, Reasoning: c.Reasoning, Tools: c.Tools, Detected: "ollama"}
+	}
+	return out
 }
 
 // looksLikeOllama: Ollama's /v1/models says owned_by "library" for its own models; its default port is 11434.

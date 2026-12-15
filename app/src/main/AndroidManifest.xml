@@ -13,6 +13,7 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -62,11 +63,19 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Gemini">
-        <!-- The SDK's auto-start provider has no namespace setting. The app starts TelemetryDeck itself. -->
+        <!-- WorkManager sets itself up on first use from AntiGemApplication.workManagerConfiguration, not from the
+             startup provider: Android may create the app without running providers first (it crashed then). Only
+             WorkManager's entry is removed; the provider's other startup entries stay. -->
         <provider
-            android:name="com.telemetrydeck.sdk.TelemetryDeckInitProvider"
-            android:authorities="${applicationId}.TelemetryDeckInitProvider"
-            tools:node="remove" />
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
         <!-- Crash screen: its own process, so it has fresh memory (works after an out-of-memory crash too) -->
         <activity
             android:name=".crash.CrashActivity"
@@ -201,6 +210,76 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- "Interceptor": the Network Interceptor's page in its own window (own task), also the source of its
+             picture-in-picture window when AntiGem may not draw over other apps -->
+        <!-- The virtual screen's live preview (docs/vscreen/04-preview-ui.md) -->
+        <activity
+            android:name="ai.antigem.ui.vscreen.VScreenActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.vscreen"
+            android:theme="@style/Theme.Gemini"
+            android:resizeableActivity="true"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize"
+            android:windowSoftInputMode="stateHidden|adjustResize" />
+        <receiver
+            android:name="ai.antigem.data.vscreen.VScreenStopReceiver"
+            android:exported="false" />
+
+        <activity
+            android:name=".InterceptorActivity"
+            android:exported="false"
+            android:label="@string/interceptor_name"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.interceptor"
+            android:theme="@style/Theme.Gemini"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize"
+            android:windowSoftInputMode="stateHidden|adjustResize" />
+
+        <!-- Network Interceptor Quick Settings tile: start / stop a capture (enabled only while the feature is on) -->
+        <service
+            android:name=".data.netcap.NetcapTileService"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_capture"
+            android:label="@string/interceptor_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- The breakpoint notification's Continue / Drop -->
+        <receiver
+            android:name=".data.netcap.NetcapPausedReceiver"
+            android:exported="false" />
+
+        <!-- Approve / Deny / Reply on the "a chat needs you" and "chat finished" notifications -->
+        <receiver
+            android:name=".data.attention.AttentionActionReceiver"
+            android:exported="false" />
+
+        <!-- Its home-screen icon (off by default: Settings > Network Interceptor) -->
+        <activity-alias
+            android:name=".InterceptorAlias"
+            android:targetActivity=".InterceptorActivity"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="@string/interceptor_name"
+            android:theme="@style/Theme.Gemini"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter android:priority="1">
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <activity
             android:name=".ui.bubble.FloatingChatActivity"
             android:exported="false"
@@ -235,7 +314,7 @@
             android:permission="${applicationId}.permission.RUN_COMMAND">
             <intent-filter>
                 <action android:name="ai.antigem.app.request_storage_permissions" />
-                <action android:name="ai.antigem.app.reload_style" />
+                <action android:name="${applicationId}.app.reload_style" />
             </intent-filter>
         </receiver>
 
@@ -305,6 +384,28 @@
             android:name="ai.antigem.data.voice.AgyVoiceCallService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- Network Interceptor: a VPN only for the apps the user picks; their traffic goes to the netcap engine -->
+        <service
+            android:name="ai.antigem.data.netcap.NetcapVpnService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:foregroundServiceType="specialUse">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Network Interceptor: captures the traffic of apps the user picked, for debugging" />
+        </service>
+
+        <!-- Network Interceptor: shows Android's VPN permission dialog -->
+        <activity
+            android:name="ai.antigem.data.netcap.NetcapConsentActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- Jarvis Quick Settings tile: tap to talk from anywhere -->
         <service
@@ -457,6 +558,15 @@
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
+        <!-- Virtual screen (docs/vscreen): its helper, started through ADB or su, hands its binder in here. Shell and
+             root only (they hold INTERACT_ACROSS_USERS_FULL); the provider also checks the uid and a one-time token. -->
+        <provider
+            android:name="ai.antigem.data.vscreen.VScreenBinderProvider"
+            android:authorities="${applicationId}.vscreen"
+            android:multiprocess="false"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
         <provider
             android:name="ai.antigem.data.files.AntiGemFileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -599,10 +709,21 @@
         <receiver
             android:name="ai.antigem.data.miniapps.MiniAppNotificationReceiver"
             android:exported="false" />
+        <!-- Teams routines: wakes the routine clock while AntiGem runs in the background (never starts Teams) -->
+        <receiver
+            android:name="ai.antigem.data.teams.timers.RoutineAlarmReceiver"
+            android:exported="false" />
         <!-- Mini app reminders and exact-time background tasks -->
         <receiver
             android:name="ai.antigem.data.miniapps.MiniAppAlarmReceiver"
             android:exported="false" />
+        <receiver
+            android:name="ai.antigem.data.service.BackgroundRecoveryReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
         <!-- Android drops alarms on reboot (and shifts them on clock / time-zone changes): set them again -->
         <receiver
             android:name="ai.antigem.data.miniapps.MiniAppBootReceiver"

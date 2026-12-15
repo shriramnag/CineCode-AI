@@ -123,6 +123,31 @@ fun hasChroot(buildType: String): Boolean = isX86 || when (chrootProp) {
     "false" -> false
     else -> buildType == "debug"
 }
+// The Network Interceptor engine (../netcap, Go, ~7.5 MB) is downloaded by the app the first time it is used, so most
+// users never carry it. netcap/release.json has its version; the release workflow (scripts/netcap_release/netcap_release.sh
+// ci) publishes netcap-v<version> when it's new and writes the SHA-256 of the published files into the file before the
+// APKs are built (locally: `netcap_release.sh pin`). Debug builds pack a fresh build of ../netcap instead
+// (assets/bin/netcap.xz, used when present). `-Pnetcap=download` leaves it out of a debug build (to test the
+// download), `-Pnetcap=bundle` packs it into a release build.
+val netcapProp = (findProperty("netcap") as String?)?.trim()?.lowercase()?.ifEmpty { null }
+require(netcapProp == null || netcapProp == "bundle" || netcapProp == "download") { "-Pnetcap must be bundle or download, not $netcapProp" }
+fun bundlesNetcap(buildType: String): Boolean = when (netcapProp) {
+    "bundle" -> true
+    "download" -> false
+    else -> buildType == "debug"
+}
+val netcapPin: Map<*, *> = rootProject.file("netcap/release.json").let { f ->
+    if (!f.exists()) throw GradleException("netcap/release.json is missing (the engine's pinned version)")
+    StrictJson.parse(f.readText()) as? Map<*, *> ?: throw GradleException("netcap/release.json must be one JSON object")
+}
+val netcapVersion = netcapPin["version"] as? String ?: throw GradleException("netcap/release.json needs \"version\"")
+val netcapArch = if (isX86) "amd64" else "arm64"
+// the pinned file of this APK's CPU: only builds that download the engine need it (checkNetcapPin)
+val netcapAsset = (netcapPin["assets"] as? Map<*, *>)?.get(netcapArch) as? Map<*, *>
+val netcapSha256 = netcapAsset?.get("sha256") as? String
+val netcapSize = (netcapAsset?.get("size") as? Number)?.toLong() ?: 0L
+val netcapUrl = "https://github.com/antigem/antigem/releases/download/netcap-v$netcapVersion/netcap-$netcapVersion-android-$netcapArch.xz"
+
 // the APK's name suffix in a release: the in-app updater downloads the file of its own kind
 val apkSuffix = when {
     isX86 -> "-x86_64"
@@ -134,6 +159,7 @@ android {
     namespace = "ai.antigem"
     compileSdk = 37
     compileSdkMinor = 1
+    ndkVersion = libs.versions.androidNdk.get()
     defaultConfig {
         applicationId = "ai.antigem"
         minSdk = 24
@@ -148,6 +174,11 @@ android {
         buildConfigField("String", "TARGET_ABI", "\"$targetAbi\"")
         // "", "-chroot" or "-x86_64": the release file the in-app updater downloads (AntiGem-v<version><suffix>.apk)
         buildConfigField("String", "APK_SUFFIX", "\"$apkSuffix\"")
+        // the Network Interceptor engine this APK downloads (NetcapManager checks the SHA-256)
+        buildConfigField("String", "NETCAP_VERSION", "\"$netcapVersion\"")
+        buildConfigField("String", "NETCAP_URL", "\"$netcapUrl\"")
+        buildConfigField("String", "NETCAP_SHA256", "\"${netcapSha256 ?: ""}\"")
+        buildConfigField("long", "NETCAP_SIZE", "${netcapSize}L")
         // a beta build (version.json's beta is newer than its stable release): its updater follows the betas too
         buildConfigField("boolean", "IS_BETA", "$isBetaBuild")
     }
@@ -234,6 +265,11 @@ android {
         // (Big5, EUC-JP, GBK…, 1.1 MB) that regex matching never uses; its Unicode tables (tables/CR_*) stay
         excludes += "tables/Transcoder_*"
       }
+      jniLibs {
+        // On-device models: LiteRT-LM's native library (22 MB) is not in the APK. The bridge downloads it from Google's
+        // Maven when the user turns the feature on, and LocalLlmEngine loads it with System.load (pkg/localllm)
+        excludes += "**/liblitertlm_jni.so"
+      }
     }
 
     testOptions {
@@ -255,7 +291,7 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.activity.compose)
   implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
-  implementation("androidx.work:work-runtime-ktx:2.10.0")
+  implementation("androidx.work:work-runtime-ktx:2.10.5")
   // Home-screen widgets (chats, quick actions, one chat, scripts): Compose-style code drawn as RemoteViews
   implementation("androidx.glance:glance-appwidget:1.2.0")
   implementation("androidx.glance:glance-material3:1.2.0")
@@ -281,7 +317,6 @@ dependencies {
   implementation(libs.androidx.webkit)
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.androidx.datastore.preferences)
-  implementation("com.telemetrydeck:kotlin-sdk:6.0.1")
 
   // Image Loading (Coil for Markdown Images and IDE Asset Viewer)
   implementation("io.coil-kt:coil-compose:2.7.0")
@@ -297,6 +332,11 @@ dependencies {
 
   // Pure Java/Kotlin SSH Client (Persistent Termux SSH connection pool)
   implementation("com.github.mwiede:jsch:0.2.20")
+
+  // On-device models (Google AI Edge LiteRT-LM, the engine of AI Edge Gallery): only its Kotlin API is packaged, the
+  // native library is downloaded at runtime (see packaging.jniLibs). Same version as RuntimeVersion in the bridge's
+  // pkg/localllm: change both together.
+  implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.1")
   implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
 
   // HTML Parser & Web Content Scraper (Free Web Search & Webpage Reader)
@@ -315,7 +355,7 @@ dependencies {
   coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 
   // Termux Terminal Emulator with Native PTY Support (Terminal View is compiled from source)
-  implementation("com.github.termux.termux-app:terminal-emulator:v0.118.1")
+  implementation(project(":termux-terminal-emulator"))
   implementation("com.google.guava:listenablefuture:1.0")
 
   // Local tests: jUnit, coroutines, Android runner
@@ -432,6 +472,56 @@ val compressAgyIdeBridge = tasks.register<Exec>("compressAgyIdeBridge") {
   commandLine("sh", "-c", "xz -6 -T1 -c \"$1\" > \"$2\"", "sh", rawFile.absolutePath, File(binDir, "agy_ide_bridge.xz").absolutePath)
 }
 
+// The Network Interceptor engine built from ../netcap for the builds that pack it (bundlesNetcap: debug ones by
+// default), xz-compressed into their own assets by NetcapAssetTask. Release builds download the pinned one instead.
+val netcapRaw = layout.buildDirectory.file("intermediates/netcap/netcap")
+val buildNetcap = tasks.register<Exec>("buildNetcap") {
+  val sourceDir = layout.projectDirectory.dir("../netcap")
+  val rawFile = netcapRaw.get().asFile
+
+  doFirst {
+    rawFile.parentFile.mkdirs()
+  }
+
+  workingDir = sourceDir.asFile
+  environment("GOOS", "android")
+  environment("GOARCH", if (isX86) "amd64" else "arm64")
+  if (isX86) {
+    // android/amd64 links only through cgo, with the NDK's clang (the same as the bridge)
+    val host = if (System.getProperty("os.name").startsWith("Mac")) "darwin-x86_64" else "linux-x86_64"
+    val sdkDir = androidComponents.sdkComponents.sdkDirectory.get().asFile
+    val ndkRoots = listOfNotNull(System.getenv("ANDROID_NDK_HOME"), System.getenv("ANDROID_NDK_LATEST_HOME")).map(::File) +
+      (sdkDir.resolve("ndk").listFiles()?.sortedByDescending { it.name } ?: emptyList())
+    val clang = ndkRoots.map { File(it, "toolchains/llvm/prebuilt/$host/bin/x86_64-linux-android24-clang") }.firstOrNull { it.exists() }
+      ?: throw GradleException("The x86_64 build needs the Android NDK (Go links netcap with its clang): install one in $sdkDir/ndk or set ANDROID_NDK_HOME")
+    environment("CGO_ENABLED", "1")
+    environment("CC", clang.absolutePath)
+  } else {
+    environment("CGO_ENABLED", "0")
+  }
+  commandLine("go", "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w -X antigem/netcap/cli.Version=$netcapVersion-local",
+    "-o", rawFile.absolutePath, "./cmd/netcap")
+}
+
+// A build that downloads the engine must pin the published file's SHA-256 (an APK without it could never get one).
+val checkNetcapPin = tasks.register("checkNetcapPin") {
+  val missing = netcapSha256 == null
+  val message = "netcap/release.json has no SHA-256 for the $netcapArch engine $netcapVersion, which this build downloads: " +
+    "the release workflow writes it (scripts/netcap_release/netcap_release.sh ci); for a local build run " +
+    "`bash scripts/netcap_release/netcap_release.sh pin`, or build with -Pnetcap=bundle"
+  doFirst { if (missing) throw GradleException(message) }
+}
+tasks.configureEach {
+  if ((name == "preReleaseBuild" && !bundlesNetcap("release")) || (name == "preDebugBuild" && !bundlesNetcap("debug"))) {
+    dependsOn(checkNetcapPin)
+  }
+}
+
+// Builds before the download wrote the engine into src/main/assets/bin, where every build would package it: removed.
+val deleteLegacyNetcapAsset = tasks.register<Delete>("deleteLegacyNetcapAsset") {
+  delete(layout.projectDirectory.file("src/main/assets/bin/netcap.xz"))
+}
+
 val copyScriptsToAssets = tasks.register<Copy>("copyScriptsToAssets") {
   from(layout.projectDirectory.file("../scripts/backup_bootstrap.sh")) {
     rename { "backup_bootstrap" }
@@ -455,16 +545,18 @@ val copyScriptsToAssets = tasks.register<Copy>("copyScriptsToAssets") {
 }
 
 tasks.named("preBuild") {
-  dependsOn(compressAgyIdeBridge, deleteLegacyLinuxBridgeAsset, copyScriptsToAssets)
+  dependsOn(compressAgyIdeBridge, deleteLegacyNetcapAsset, deleteLegacyLinuxBridgeAsset, copyScriptsToAssets)
 }
 
 
 
 
 // Bundle built-in extensions. The app-owned runtime lives in src/main/assets/browser-runtime.
+// google-flow is no longer shipped: phones that already have it keep their copy (copyAssets never deletes), new
+// installs don't get it. Its source stays in extensions/ for the runtime tests.
 val bundleBrowserExtensions by tasks.registering(Sync::class) {
     from(rootProject.file("extensions")) {
-        exclude("**/test/**", "**/node_modules/**", "**/.storage/**", "**/.antigem-state/**")
+        exclude("**/test/**", "**/node_modules/**", "**/.storage/**", "**/.antigem-state/**", "google-flow/**")
     }
     into(layout.buildDirectory.dir("generated/browserExtensionAssets/browser-extensions"))
 }
@@ -536,6 +628,28 @@ abstract class LinuxBridgeAssetTask : DefaultTask() {
             .redirectError(ProcessBuilder.Redirect.INHERIT)
             .start()
         if (xz.waitFor() != 0) throw GradleException("xz failed to compress ${rawBridge.get().asFile}")
+    }
+}
+
+/** The Network Interceptor engine for the builds that pack it, xz-compressed into <outputDir>/bin/netcap.xz. */
+abstract class NetcapAssetTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val rawEngine: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun compress() {
+        val bin = outputDir.get().asFile.resolve("bin")
+        bin.deleteRecursively()
+        bin.mkdirs()
+        val xz = ProcessBuilder("xz", "-6", "-T1", "-c", rawEngine.get().asFile.absolutePath)
+            .redirectOutput(File(bin, "netcap.xz"))
+            .redirectError(ProcessBuilder.Redirect.INHERIT)
+            .start()
+        if (xz.waitFor() != 0) throw GradleException("xz failed to compress ${rawEngine.get().asFile}")
     }
 }
 
@@ -778,6 +892,148 @@ val generateStrings = tasks.register<GenerateStringsTask>("generateStrings") {
     outputDir.set(layout.buildDirectory.dir("generated/i18n/kotlin"))
 }
 
+/**
+ * Settings search: reads every `searchableSetting(…)` / `SearchableSetting(…)` call in the app's sources (the rows of the Settings
+ * pages, see ui/settings/search/SettingsSearchApi.kt) and writes GeneratedSettingsIndex: each row's page, title and
+ * hint (as the L texts, so search follows the app's language), keywords, sub-page and Jarvis key. The arguments must be
+ * plain (SettingsSection.X, L.a.b.c, string literals): anything else stops the build with the file and line.
+ */
+abstract class GenerateSettingsIndexTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    private class Row(val id: String, val section: String, val title: String, val hint: String?, val keywords: String, val page: String?, val jarvis: String?)
+
+    private fun kotlinString(s: String) = "\"" + s
+        .replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$")
+        .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\""
+
+    /** The arguments of the call whose "(" is just before [from], split at its own commas; null when it never closes. */
+    private fun splitArgs(t: String, from: Int): List<String>? {
+        val args = ArrayList<String>()
+        var depth = 0
+        var i = from
+        var argStart = from
+        while (i < t.length) {
+            val c = t[i]
+            when {
+                c == '"' -> {
+                    i++
+                    while (i < t.length && t[i] != '"') { if (t[i] == '\\') i++; i++ }
+                }
+                c == '\'' -> {
+                    i++
+                    while (i < t.length && t[i] != '\'') { if (t[i] == '\\') i++; i++ }
+                }
+                c == '/' && i + 1 < t.length && t[i + 1] == '/' -> { while (i < t.length && t[i] != '\n') i++ }
+                c == '(' || c == '[' || c == '{' -> depth++
+                c == ')' || c == ']' || c == '}' -> {
+                    if (depth == 0) {
+                        val last = t.substring(argStart, i).trim()
+                        if (last.isNotEmpty()) args += last
+                        return args
+                    }
+                    depth--
+                }
+                c == ',' && depth == 0 -> { args += t.substring(argStart, i).trim(); argStart = i + 1 }
+            }
+            i++
+        }
+        return null
+    }
+
+    @TaskAction
+    fun generate() {
+        val start = Regex("""(?<![\w$])(searchableSetting|SearchableSetting)\s*\(""")
+        val sectionRe = Regex("""^(?:[\w.]*\.)?SettingsSection\.([A-Z][A-Z0-9_]*)$""")
+        val textRe = Regex("""^L(\.[A-Za-z_][A-Za-z0-9_]*)+$""")
+        val literalRe = Regex("""^"((?:[^"\\$]|\\.)*)"$""")
+        val names = listOf("section", "title", "hint", "keywords", "page", "jarvis")
+        val rows = LinkedHashMap<String, Row>()
+        sources.files.filter { it.isFile && it.name.endsWith(".kt") && it.name != "SettingsSearchApi.kt" }.sortedBy { it.path }.forEach { f ->
+            val text = f.readText()
+            if (!text.contains("earchableSetting")) return@forEach
+            for (m in start.findAll(text)) {
+                val lineStart = text.lastIndexOf('\n', m.range.first) + 1
+                val before = text.substring(lineStart, m.range.first).trimStart()
+                // not calls: definitions and comments
+                if (before.startsWith("//") || before.startsWith("*") || before.startsWith("/*") || Regex("""\bfun\b""").containsMatchIn(before)) continue
+                val line = text.substring(0, m.range.first).count { it == '\n' } + 1
+                val where = "src/main/java/${f.path.substringAfter("/src/main/java/")}:$line"
+                fun fail(msg: String): Nothing = throw GradleException("Settings search index, $where: $msg")
+                val args = splitArgs(text, m.range.last + 1) ?: fail("the call never closes")
+                val values = HashMap<String, String>()
+                var pos = 0
+                for (a in args) {
+                    val named = Regex("""^([a-zA-Z]+)\s*=(?!=)\s*(.+)$""", RegexOption.DOT_MATCHES_ALL).find(a)
+                    if (named != null && named.groupValues[1] in names) values[named.groupValues[1]] = named.groupValues[2].trim()
+                    else if (named != null && named.groupValues[1] == "content") continue
+                    else if (a.startsWith("{")) continue // a trailing content lambda written inside the parentheses
+                    else { if (pos >= 4) fail("too many arguments"); values[names[pos++]] = a }
+                }
+                val section = values["section"]?.let { sectionRe.find(it)?.groupValues?.get(1) }
+                    ?: fail("the first argument must be SettingsSection.X (found: ${values["section"]})")
+                val title = values["title"]?.takeIf { textRe.matches(it) }
+                    ?: fail("the title must be an L text like L.settings.x.y (found: ${values["title"]})")
+                val hint = values["hint"]?.let { if (it == "null") null else it.takeIf { h -> textRe.matches(h) } ?: fail("hint must be an L text (found: $it)") }
+                fun literal(name: String): String? = values[name]?.let {
+                    if (it == "null") null else literalRe.find(it)?.groupValues?.get(1)?.replace("\\\"", "\"")?.replace("\\\\", "\\")
+                        ?: fail("$name must be a plain string literal (found: $it)")
+                }
+                val keywords = literal("keywords").orEmpty().replace('\t', ' ').replace('\n', ' ')
+                val page = literal("page")
+                val jarvis = literal("jarvis")
+                val id = section + (page?.let { ":$it" } ?: "") + "/" + title.removePrefix("L.")
+                rows.putIfAbsent(id, Row(id, section, title, hint, keywords, page, jarvis))
+            }
+        }
+
+        val list = rows.values.toList()
+        val out = StringBuilder()
+        out.append("package ai.antigem.ui.settings.search\n\n")
+        out.append("import ai.antigem.i18n.L\nimport ai.antigem.ui.settings.SettingsSection\n\n")
+        out.append("/** Written by the generateSettingsIndex build task from the searchableSetting(…) / SearchableSetting(…) calls. Don't edit. */\n")
+        out.append("internal object GeneratedSettingsIndex {\n")
+        out.append("    const val COUNT = ${list.size}\n\n")
+        // id, page, keywords, Jarvis key: tab-separated lines, in string constants of a safe size
+        val data = list.joinToString("\n") { r -> listOf(r.id, r.page.orEmpty(), r.keywords, r.jarvis.orEmpty()).joinToString("\t") }
+        val chunks = data.chunked(16000).ifEmpty { listOf("") }
+        chunks.forEachIndexed { i, c -> out.append("    private const val D$i = ${kotlinString(c)}\n") }
+        out.append("\n    /** One line per row: id, page, keywords, Jarvis key (tab-separated, empty = none). */\n")
+        out.append("    val DATA: String get() = ${chunks.indices.joinToString(" + ") { "D$it" }}\n")
+        // big `when`s split into functions of 400 branches (a method's code has a size limit)
+        fun whenFun(name: String, type: String, default: String, value: (Row) -> String) {
+            val parts = list.indices.chunked(400)
+            out.append("\n    fun $name(i: Int): $type = when (i / 400) {\n")
+            parts.forEachIndexed { p, _ -> out.append("        $p -> ${name}$p(i)\n") }
+            out.append("        else -> $default\n    }\n")
+            parts.forEachIndexed { p, idx ->
+                out.append("\n    private fun ${name}$p(i: Int): $type = when (i) {\n")
+                idx.forEach { i -> out.append("        $i -> ${value(list[i])}\n") }
+                out.append("        else -> $default\n    }\n")
+            }
+        }
+        whenFun("section", "SettingsSection", "SettingsSection.MAIN") { "SettingsSection.${it.section}" }
+        whenFun("title", "String", "\"\"") { it.title }
+        whenFun("hint", "String?", "null") { it.hint ?: "null" }
+        out.append("}\n")
+
+        val dir = outputDir.get().asFile.resolve("ai/antigem/ui/settings/search")
+        dir.mkdirs()
+        dir.resolve("GeneratedSettingsIndex.kt").writeText(out.toString())
+        logger.info("Settings search index: ${list.size} rows")
+    }
+}
+
+val generateSettingsIndex = tasks.register<GenerateSettingsIndexTask>("generateSettingsIndex") {
+    sources.from(fileTree("src/main/java") { include("**/*.kt") })
+    outputDir.set(layout.buildDirectory.dir("generated/settingsIndex/kotlin"))
+}
+
 // Checks version.json's version_codes against every version the file has had in git, so a release can't reuse a
 // number or go below one (the file's shape is checked when the build is configured, at the top of this file):
 //  - a new version_code must be higher than every one used before, betas included
@@ -887,6 +1143,7 @@ androidComponents {
     onVariants { variant ->
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateChangelog, GenerateChangelogTask::outputDir)
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateStrings, GenerateStringsTask::outputDir)
+        variant.sources.kotlin?.addGeneratedSourceDirectory(generateSettingsIndex, GenerateSettingsIndexTask::outputDir)
 
         // Debug builds are their own app, ai.antidev ("AntiGem Dev"), so they install next to the release one. It must
         // have the length of com.termux (10): the Termux packages are rewritten for it byte for byte.
@@ -908,6 +1165,15 @@ androidComponents {
                 rawBridge.set(agyIdeBridgeLinuxRaw)
             }
             variant.sources.assets?.addGeneratedSourceDirectory(linuxBridge, LinuxBridgeAssetTask::outputDir)
+        }
+
+        // the Network Interceptor engine: packed only into the builds that don't download it (debug by default)
+        if (bundlesNetcap(variant.buildType ?: "release")) {
+            val engineAsset = tasks.register<NetcapAssetTask>("netcapAsset${variant.name.replaceFirstChar { it.uppercase() }}") {
+                dependsOn(buildNetcap)
+                rawEngine.set(netcapRaw)
+            }
+            variant.sources.assets?.addGeneratedSourceDirectory(engineAsset, NetcapAssetTask::outputDir)
         }
     }
 }

@@ -76,7 +76,7 @@ object LocalEnvironmentManager {
     private val IS_X86_64: Boolean = ai.antigem.BuildConfig.TARGET_ABI == "x86_64"
     const val HARDCODED_ROOTFS_TAG = "rootfs-v2"
     val HARDCODED_ROOTFS_ASSET: String = if (IS_X86_64) "bootrapz_x86_64_2026-11-20.zip" else "bootrapz_2026-11-19.zip"
-    val HARDCODED_ROOTFS_URL: String = "https://github.com/Santoshkurmi/antigem/releases/download/$HARDCODED_ROOTFS_TAG/$HARDCODED_ROOTFS_ASSET"
+    val HARDCODED_ROOTFS_URL: String = "https://github.com/antigem/antigem/releases/download/$HARDCODED_ROOTFS_TAG/$HARDCODED_ROOTFS_ASSET"
     val HARDCODED_ROOTFS_SIZE_BYTES: Long = if (IS_X86_64) 419_473_812L else 400_054_861L
     /**
      * sha256 of [HARDCODED_ROOTFS_ASSET] (GitHub's digest of the release asset; the Hugging Face copy is the same file).
@@ -91,7 +91,7 @@ object LocalEnvironmentManager {
     val ROOTFS_MIRRORS: List<RootfsMirror> = if (IS_X86_64) listOf(RootfsMirror.GITHUB) else RootfsMirror.values().toList()
     const val HUGGINGFACE_ROOTFS_URL = "https://huggingface.co/datasets/santoshkurmi/rootfs-v2/resolve/main/bootrapz_2026-11-19.zip"
     // pages where the user can download the same zip by hand (then install it with "From a ZIP file")
-    const val GITHUB_ROOTFS_PAGE = "https://github.com/Santoshkurmi/antigem/releases/tag/rootfs-v2"
+    const val GITHUB_ROOTFS_PAGE = "https://github.com/antigem/antigem/releases/tag/rootfs-v2"
     const val HUGGINGFACE_ROOTFS_PAGE = "https://huggingface.co/datasets/santoshkurmi/rootfs-v2/tree/main"
 
     // a mirror without this CPU's rootfs (Hugging Face on x86_64) falls back to GitHub
@@ -167,7 +167,7 @@ object LocalEnvironmentManager {
             val builder = NotificationCompat.Builder(context, NOTIFICATION_CHANNEL_ID)
                 .setContentTitle(title)
                 .setContentText(content)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_notif_antigem)
                 .setOngoing(ongoing)
                 .setOnlyAlertOnce(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -231,6 +231,9 @@ object LocalEnvironmentManager {
     /** The app's Claude Code launcher: `$PREFIX/bin/claude` (the bridge is started with `--claude-bin` pointing here). */
     fun getClaudeWrapperFile(context: Context): File = File(getBinDir(context), "claude")
 
+    private const val CLAUDE_WRAPPER_MARKER = "# Claude Code launcher written by AntiGem"
+    private val CLAUDE_VERSION_RE = Regex("""^[0-9]+\.[0-9]+\.[0-9]+$""")
+
     /**
      * zsh (the terminal's shell) shows zero-width marks, like the Bangla hasanta U+09CD, as "<09cd>" unless its
      * COMBINING_CHARS option is on; bash and the terminal itself draw them fine. zsh has no environment variable for
@@ -269,6 +272,26 @@ object LocalEnvironmentManager {
             val home = getHomeDir(context).absolutePath
             val bin = getBinDir(context)
             if (!bin.exists()) return
+            val wrapper = getClaudeWrapperFile(context)
+            val localBin = File(home, ".local/bin")
+            val link = File(localBin, "claude")
+            val ours = !isSymlink(wrapper) && wrapper.isFile && wrapper.length() < 8192 &&
+                wrapper.readText().contains(CLAUDE_WRAPPER_MARKER)
+            val hasNative = File(home, ".local/share/claude/versions").listFiles()
+                ?.any { it.isFile && it.length() > 0 && CLAUDE_VERSION_RE.matches(it.name) } == true
+            val hasNpm = File(prefix, "lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe").isFile ||
+                File(prefix, "lib/node_modules/@anthropic-ai/claude-code/bin/claude").isFile
+            if (!hasNative && !hasNpm) {
+                if (ours) wrapper.delete()
+                val linkToWrapper = try {
+                    Os.readlink(link.absolutePath) == wrapper.absolutePath
+                } catch (_: Exception) {
+                    false
+                }
+                if (linkToWrapper) link.delete()
+                return
+            }
+            if (wrapper.exists() && !isSymlink(wrapper) && !ours) return
             // x86_64: the seccomp shim (GLIBC_SIGSYS_SHIM); LD_AUDIT also reaches glibc programs Claude starts
             val shimLine = GLIBC_SIGSYS_SHIM?.let {
                 "# x86_64: rewrites the syscalls Android blocks there for glibc programs (scripts/x86_64-glibc)\n" +
@@ -276,7 +299,7 @@ object LocalEnvironmentManager {
             } ?: ""
             val script = """
                 |#!$prefix/bin/bash
-                |# Claude Code launcher written by AntiGem on every start (edits are overwritten).
+                |$CLAUDE_WRAPPER_MARKER on every start (edits are overwritten; removed when Claude Code is uninstalled).
                 |# The official Claude binary needs glibc: start the newest installed version through the bundled loader.
                 |# Claude's updater only changes ~/.local/share/claude/versions and ~/.local/bin/claude, never this file.
                 |VERSIONS_DIR="$home/.local/share/claude/versions"
@@ -311,7 +334,6 @@ object LocalEnvironmentManager {
                 |unset LD_PRELOAD
                 |${shimLine}exec "${'$'}LOADER" --library-path "${'$'}GLIBC_LIB" "${'$'}TARGET" "${'$'}@"
                 |""".trimMargin()
-            val wrapper = getClaudeWrapperFile(context)
             if (!wrapper.exists() || isSymlink(wrapper) || wrapper.readText() != script) {
                 if (isSymlink(wrapper)) wrapper.delete()
                 val tmp = File(bin, ".claude.tmp")
@@ -325,9 +347,7 @@ object LocalEnvironmentManager {
                 wrapper.setExecutable(true, false)
             }
             // the terminal finds ~/.local/bin first: keep `claude` there pointing at the launcher
-            val localBin = File(home, ".local/bin")
             localBin.mkdirs()
-            val link = File(localBin, "claude")
             val pointsToWrapper = try {
                 Os.readlink(link.absolutePath) == wrapper.absolutePath
             } catch (_: Exception) {
@@ -343,12 +363,106 @@ object LocalEnvironmentManager {
         }
     }
 
+    /** The app's OpenCode launcher: `$PREFIX/bin/opencode` (only while the in-app install exists, see [ensureOpenCodeWrapper]). */
+    fun getOpenCodeWrapperFile(context: Context): File = File(getBinDir(context), "opencode")
+
+    private const val OPENCODE_WRAPPER_MARKER = "# OpenCode launcher written by AntiGem"
+
+    /**
+     * Writes the OpenCode launcher, so `opencode` works in the terminal. The app installs OpenCode's official glibc build
+     * in `~/.opencode/bin` (not on the PATH), which Android cannot start by itself (the kernel finds no /lib/ld-linux
+     * loader and reports "no such file or directory"): the launcher starts it through the bundled glibc loader, the way
+     * the bridge does. It exists only while that binary does, because the bridge also looks for `opencode` on the PATH
+     * and a launcher alone would look like an installed OpenCode. A `$PREFIX/bin/opencode` that is not ours (an npm
+     * install) is left alone. Called on every server start, new terminal and finished in-app install; only rewrites what
+     * changed.
+     */
+    fun ensureOpenCodeWrapper(context: Context) {
+        if (AuthPreferences(context).isChrootModeSync()) return
+        try {
+            val prefix = getPrefixDir(context).absolutePath
+            val home = getHomeDir(context).absolutePath
+            val bin = getBinDir(context)
+            if (!bin.exists()) return
+            val target = File(home, ".opencode/bin/opencode")
+            val wrapper = getOpenCodeWrapperFile(context)
+            // a small regular file with our marker; exists() follows links, so a dangling link counts as free
+            val ours = !isSymlink(wrapper) && wrapper.isFile && wrapper.length() < 8192 &&
+                wrapper.readText().contains(OPENCODE_WRAPPER_MARKER)
+            if (!target.isFile) {
+                if (ours) wrapper.delete()
+                return
+            }
+            if (wrapper.exists() && !ours) return
+            val shimLine = GLIBC_SIGSYS_SHIM?.let {
+                "# x86_64: rewrites the syscalls Android blocks there for glibc programs (scripts/x86_64-glibc)\n" +
+                    "export LD_AUDIT=\"${'$'}GLIBC_LIB/$it\"\n"
+            } ?: ""
+            val script = """
+                |#!$prefix/bin/bash
+                |$OPENCODE_WRAPPER_MARKER (edits are overwritten; removed when OpenCode is uninstalled).
+                |# The app installs OpenCode's official glibc build in ~/.opencode/bin: start it through the bundled loader.
+                |TARGET="${target.absolutePath}"
+                |GLIBC_LIB="$prefix/glibc/lib"
+                |LOADER="${'$'}GLIBC_LIB/$GLIBC_LOADER"
+                |if [ ! -f "${'$'}TARGET" ]; then
+                |    echo "OpenCode is not installed. Install it in AntiGem: Settings > OpenCode." >&2
+                |    exit 127
+                |fi
+                |if [ ! -x "${'$'}LOADER" ]; then
+                |    echo "The glibc runtime is missing (${'$'}LOADER). Reopen AntiGem to restore it." >&2
+                |    exit 127
+                |fi
+                |# termux-exec is a bionic library: it must not be preloaded into the glibc process
+                |unset LD_PRELOAD
+                |# Android has no /tmp; OpenCode keeps its temp files in ${'$'}TMPDIR
+                |[ -n "${'$'}TMPDIR" ] || export TMPDIR="$prefix/tmp"
+                |${shimLine}# Through the loader OpenCode thinks it *is* the loader, so its own start of the background server
+                |# ("<itself> serve --service") fails. Start that server here first: OpenCode then finds and reuses it.
+                |case "${'$'}1" in
+                |    -v|--version|-h|--help|serve|service|upgrade|uninstall|completion) ;;
+                |    *)
+                |        REG="${'$'}{XDG_STATE_HOME:-${'$'}HOME/.local/state}/opencode/service.json"
+                |        PID=""
+                |        [ -f "${'$'}REG" ] && PID=${'$'}(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' "${'$'}REG" | head -n 1)
+                |        if [ -z "${'$'}PID" ] || ! kill -0 "${'$'}PID" 2>/dev/null; then
+                |            if command -v setsid >/dev/null 2>&1; then DETACH="setsid"; else DETACH="nohup"; fi
+                |            ${'$'}DETACH "${'$'}LOADER" --library-path "${'$'}GLIBC_LIB" "${'$'}TARGET" serve --service </dev/null >/dev/null 2>&1 &
+                |            SPID=${'$'}!
+                |            # wait (up to 30 s) until the server has registered itself
+                |            for _ in ${'$'}(seq 150); do
+                |                grep -Eq "\"pid\": *${'$'}SPID([^0-9]|${'$'})" "${'$'}REG" 2>/dev/null && break
+                |                kill -0 "${'$'}SPID" 2>/dev/null || { echo "The OpenCode server did not start." >&2; break; }
+                |                sleep 0.2
+                |            done
+                |        fi
+                |        ;;
+                |esac
+                |exec "${'$'}LOADER" --library-path "${'$'}GLIBC_LIB" "${'$'}TARGET" "${'$'}@"
+                |""".trimMargin()
+            if (ours && wrapper.readText() == script) return
+            if (isSymlink(wrapper)) wrapper.delete()
+            val tmp = File(bin, ".opencode.tmp")
+            tmp.writeText(script)
+            tmp.setExecutable(true, false)
+            tmp.setReadable(true, false)
+            if (!tmp.renameTo(wrapper)) {
+                wrapper.delete()
+                tmp.renameTo(wrapper)
+            }
+            wrapper.setExecutable(true, false)
+        } catch (e: Exception) {
+            Log.w(TAG, "OpenCode launcher setup failed: ${e.message}")
+        }
+    }
+
     const val PREF_TERMUX_API_PROVIDER = "termux_api_provider"
     /** The termux-* commands are handled by AntiGem itself (the default). */
     const val TERMUX_API_PROVIDER_BUILTIN = "builtin"
     /** The termux-* commands all go to AntiGem's Termux:API app ([termuxApiAppPackage]). */
     const val TERMUX_API_PROVIDER_EXTERNAL = "external"
     private const val PREF_TERMUX_API_PACKAGE_INSTALLED = "termux_api_package_auto_installed"
+    private const val PREF_RIPGREP_PACKAGE_INSTALLED = "ripgrep_package_auto_installed"
 
     /** One of the two at a time: [TERMUX_API_PROVIDER_EXTERNAL], or else [TERMUX_API_PROVIDER_BUILTIN]. */
     fun getTermuxApiProvider(context: Context): String {
@@ -420,36 +534,47 @@ object LocalEnvironmentManager {
     }
 
     /**
-     * Installs the termux-api package (the termux-* commands) when it is missing, once: a user who removes it later
-     * keeps it removed. Repairs it when older AntiGem versions damaged it. In the background; needs the network
-     * (without it, tried again at the next start).
+     * The packages every built-in environment gets: termux-api (the termux-* commands) and ripgrep (`rg`, which the
+     * agents search code with). Each one is installed when it is missing, once: a user who removes it later keeps it
+     * removed. termux-api is also repaired when older AntiGem versions damaged it. All missing ones go in one apt run,
+     * in the background; it needs the network (without it, tried again at the next start). When nothing is missing
+     * this is only a file check per package.
      */
-    fun ensureTermuxApiPackage(context: Context) {
+    fun ensureDefaultPackages(context: Context) {
         val appContext = context.applicationContext
         val prefs = appContext.getSharedPreferences("anti_gem_terminal_prefs", Context.MODE_PRIVATE)
-        val installed = isTermuxApiPackageInstalled(appContext)
-        val damaged = installed && isTermuxApiPackageDamaged(appContext)
-        if (installed && !damaged) {
-            if (!prefs.getBoolean(PREF_TERMUX_API_PACKAGE_INSTALLED, false)) prefs.edit().putBoolean(PREF_TERMUX_API_PACKAGE_INSTALLED, true).apply()
-            return
+        val prefixDir = getPrefixDir(appContext)
+        val defaults = listOf("termux-api" to PREF_TERMUX_API_PACKAGE_INSTALLED, "ripgrep" to PREF_RIPGREP_PACKAGE_INSTALLED)
+        fun isInstalled(pkg: String) = File(prefixDir, "var/lib/dpkg/info/$pkg.list").isFile
+        val damaged = isTermuxApiPackageInstalled(appContext) && isTermuxApiPackageDamaged(appContext)
+        val toInstall = mutableListOf<Pair<String, String>>()
+        for ((pkg, pref) in defaults) {
+            if (isInstalled(pkg)) {
+                if (!prefs.getBoolean(pref, false)) prefs.edit().putBoolean(pref, true).apply()
+                if (pkg == "termux-api" && damaged) toInstall += pkg to pref
+            } else if (!prefs.getBoolean(pref, false)) {
+                toInstall += pkg to pref
+            } // else: removed by the user
         }
-        if (!installed && prefs.getBoolean(PREF_TERMUX_API_PACKAGE_INSTALLED, false)) return // removed by the user
-        if (termuxApiPackageJob?.isActive == true) return
-        termuxApiPackageJob = managerScope.launch {
+        if (toInstall.isEmpty()) return
+        if (defaultPackagesJob?.isActive == true) return
+        defaultPackagesJob = managerScope.launch {
             val keep = "-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+            val names = toInstall.joinToString(" ") { it.first }
+            // --reinstall only changes the installed ones (a damaged termux-api); the missing ones are installed
             val command = "apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q $keep " +
-                (if (damaged) "--reinstall " else "") + "termux-api"
+                (if (damaged) "--reinstall " else "") + names
             val result = executeCommand(command = command, context = appContext, timeoutSeconds = 600)
-            if (result.exitCode == 0 && isTermuxApiPackageInstalled(appContext)) {
-                prefs.edit().putBoolean(PREF_TERMUX_API_PACKAGE_INSTALLED, true).apply()
-                ensureTermuxApiDispatcher(appContext)
+            if (result.exitCode == 0) {
+                for ((pkg, pref) in toInstall) if (isInstalled(pkg)) prefs.edit().putBoolean(pref, true).apply()
+                if (toInstall.any { it.first == "termux-api" }) ensureTermuxApiDispatcher(appContext)
             } else {
-                Log.w(TAG, "Installing termux-api failed (exit ${result.exitCode}): ${result.output.takeLast(500)}")
+                Log.w(TAG, "Installing $names failed (exit ${result.exitCode}): ${result.output.takeLast(500)}")
             }
         }
     }
 
-    private var termuxApiPackageJob: Job? = null
+    private var defaultPackagesJob: Job? = null
 
     /**
      * The dispatcher (see [ensureTermuxApiDispatcher]): every call goes to the one handler of the chosen mode.
@@ -2590,6 +2715,9 @@ All files created here persist inside the application.
             withContext(Dispatchers.Main) { onLogLine(msg) }
             return@withContext LocalCommandResult(1, msg, System.currentTimeMillis() - startTime)
         }
+
+        // this APK's own copy of a bundled script, also before the first server start after an update
+        LocalServerManager.ensureBundledScript(context, scriptName)
 
         // Find script binary
         var scriptFile = File(binDir, scriptName)

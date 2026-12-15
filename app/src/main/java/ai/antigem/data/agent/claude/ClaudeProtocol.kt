@@ -53,7 +53,25 @@ data class BridgeConfigFrame(
     val fork_from: String? = null,
     val resume_session_at: String? = null,
     /** "on" | "off" */
-    val thinking: String? = null
+    val thinking: String? = null,
+    /** A Teams member's setup (persona, own MCP server, tool limits): the bridge's CrewSpawn; a new key restarts the process. */
+    val crew: CrewSpawnFrame? = null
+)
+
+/** The bridge's `CrewSpawn` (pkg/claude/crew.go): applied when the process starts; empty [key] removes it. */
+@Serializable
+data class CrewSpawnFrame(
+    val key: String,
+    val append_system_prompt: String? = null,
+    /** --mcp-config's "mcpServers". */
+    val mcp_servers: JsonObject? = null,
+    val strict_mcp: Boolean? = null,
+    /** Built-in tools (--tools): null = all, empty = none. */
+    val tools: List<String>? = null,
+    val allowed_tools: List<String>? = null,
+    val disallowed_tools: List<String>? = null,
+    val add_dirs: List<String>? = null,
+    val ask_tools: List<String>? = null
 )
 
 // ---------------------------------------------------------------- outgoing (app → claude)
@@ -85,7 +103,7 @@ data class ClaudeControlRequestBody(
     val subtype: String,
     val model: String? = null,
     val mode: String? = null,
-    val max_thinking_tokens: Int? = null,
+    val max_thinking_tokens: JsonElement? = null,
     val thinking_display: String? = null,
     val cancel_queued: Boolean? = null,
     val settings: JsonObject? = null,
@@ -170,7 +188,9 @@ data class ClaudeApiMessage(
     val model: String? = null,
     val role: String? = null,
     val content: List<ClaudeContentBlock> = emptyList(),
-    val usage: ClaudeUsage? = null
+    val usage: ClaudeUsage? = null,
+    /** Why the model stopped this message ("end_turn", "tool_use", "max_tokens"…). */
+    val stop_reason: String? = null
 )
 
 @Serializable
@@ -180,7 +200,10 @@ data class ClaudeAssistantEvent(
     val uuid: String? = null,
     val parentUuid: String? = null,
     val isSidechain: Boolean = false,
-    val timestamp: String? = null
+    val timestamp: String? = null,
+    /** The API request that made this message (history rows; the live stream names it [request_id]). */
+    val requestId: String? = null,
+    val request_id: String? = null
 )
 
 @Serializable
@@ -199,9 +222,18 @@ data class ClaudeUserEvent(
     val isSidechain: Boolean = false,
     val isCompactSummary: Boolean = false,
     val isSynthetic: Boolean = false,
+    /** History rows the CLI wrote for a tool (a loaded skill's instructions): the tool_use id they belong to. */
+    val sourceToolUseID: String? = null,
     val timestamp: String? = null,
     val tool_use_result: JsonElement? = null,
-    val toolUseResult: JsonElement? = null
+    val toolUseResult: JsonElement? = null,
+    /**
+     * History: how the tool call of this result row was allowed ({decision, source, reasonType…}). Any JSON: a shape
+     * other than an object is ignored instead of failing the whole row (and its tool result) to decode.
+     */
+    val permissionDecision: JsonElement? = null,
+    /** History: the permission mode a prompt row was sent in ("auto", "acceptEdits", "plan"…). */
+    val permissionMode: String? = null
 )
 
 @Serializable
@@ -350,6 +382,19 @@ data class ClaudeHistoryResponse(
     val state: BridgeSessionState = BridgeSessionState(),
     /** The custom model ("@provider/model") the chat last ran; blank for an official Claude model. */
     val model_ref: String = "",
+    val error: String? = null,
+    /** A page was asked for (tail_bytes): older entries were left out. A bridge without paging never says so. */
+    val has_more: Boolean = false,
+    /** A page: its own bytes, and the bytes of the turn right before it (0 from a bridge that does not say). */
+    val first_off: Long = -1,
+    val page_bytes: Long = 0,
+    val prev_turn_bytes: Long = 0
+)
+
+@Serializable
+data class ClaudeToolResultResponse(
+    val success: Boolean = false,
+    val entry: JsonObject? = null,
     val error: String? = null
 )
 
