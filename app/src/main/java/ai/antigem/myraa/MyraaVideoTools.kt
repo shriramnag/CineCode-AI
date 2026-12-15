@@ -1044,4 +1044,47 @@ object MyraaVideoTools {
         if (noteId.isNotBlank()) jsonOut.put("savedNoteId", noteId)
         jsonOut
     }
+
+    internal fun currentAppContext(): Context? = appContext()
+
+    internal fun resolveInputVideoPath(rawPath: String?): String? = resolveVideoPath(rawPath)
+
+    internal fun videoWorkDir(): File = defaultEditWorkDir()
+
+    internal suspend fun runVideoShell(
+        command: String,
+        workingDir: String? = null,
+        timeoutSeconds: Long = 300L
+    ): Pair<Int, String> = executeVideoShell(command, workingDir, timeoutSeconds)
+
+    internal fun updateKineticProgress(
+        fmtSpec: VideoAspectFormat,
+        message: String,
+        stage: String = "rendering"
+    ) {
+        _renderState.value = RenderProgress(
+            active = true,
+            stage = stage,
+            format = fmtSpec.id,
+            planPath = "",
+            outputPath = _renderState.value.outputPath,
+            message = message,
+            isError = false,
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
+    internal fun finishKineticRenderSuccess(
+        fmtSpec: VideoAspectFormat,
+        outFile: File,
+        draft: Boolean,
+        extraJson: JSONObject? = null
+    ): JSONObject {
+        val res = finishRenderSuccess(fmtSpec, "", outFile, draft, extraJson?.toString() ?: "")
+        res.put("cleanFrames", false).put("kineticText", true)
+        return res
+    }
+
+    internal fun finishKineticRenderFailure(fmtSpec: VideoAspectFormat, error: String): JSONObject =
+        finishRenderFailure(fmtSpec, "", error)
 }

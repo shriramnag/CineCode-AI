@@ -762,6 +762,33 @@ class MyraaNativeBridge(
                     "outputDir" to prop("STRING", "Optional output directory when exporting talking-head/React template")
                 )
             )
+            decls.put(
+                toolSchema(
+                    "cinecodeKineticTextRender",
+                    "CineCode Kinetic Text Studio (108 Open-Source Fonts + AI Depth Layering 'आगे-पीछे'): render Klickpin/Reel-style animated mixed fonts (Bold/Italic/Script/Hindi Devanagari), glowing underline sweeps, animated counters, and behind-subject text synced to spoken voiceover.",
+                    listOf("action"),
+                    "action" to prop("STRING", "render_kinetic, download_fonts, list_fonts, list_presets, or transcribe_align"),
+                    "videoPath" to prop("STRING", "Input video path (auto-picks latest video if empty)"),
+                    "script" to prop("STRING", "Optional spoken script with optional [behind:WORD], [count:240->550], *italic* tags; auto-transcribed via Gemini STT if empty"),
+                    "preset" to prop("STRING", "klickpin_viral_mix, behind_subject_giant, counter_pop, neon_underline_sweep, hindi_karaoke_shorts, or custom"),
+                    "depthMode" to prop("STRING", "behind_and_front (AI person cutout + behind & front text) or foreground_only"),
+                    "motion" to prop("STRING", "spring_pop, slide_up_blur, scale_zoom, karaoke_sweep, beat_bounce, or fade_smooth"),
+                    "primaryFont" to prop("STRING", "Primary Google Font from 108 catalog (e.g. Montserrat, Noto Sans Devanagari)"),
+                    "accentFont" to prop("STRING", "Accent/Italic font (e.g. Playfair Display, Rozha One)"),
+                    "behindFont" to prop("STRING", "Behind-subject giant font (e.g. Anton, Anek Devanagari)"),
+                    "fontSize" to prop("INTEGER", "Base font size in px (default 62)"),
+                    "edgeWidth" to prop("NUMBER", "Outline/edge thickness (0..12)"),
+                    "textColorHex" to prop("STRING", "Hex text color (e.g. #FFFFFF)"),
+                    "accentColorHex" to prop("STRING", "Hex highlight/glow color (e.g. #F5C451)"),
+                    "behindWord" to prop("STRING", "Optional hero word placed behind speaker (e.g. RAISED)"),
+                    "counterFrom" to prop("INTEGER", "Optional start counter value behind speaker"),
+                    "counterTo" to prop("INTEGER", "Optional end counter value behind speaker"),
+                    "voiceoverPath" to prop("STRING", "Optional voiceover audio path"),
+                    "format" to prop("STRING", "9:16, 16:9, or 1:1"),
+                    "draft" to prop("BOOLEAN", "True for fast draft preview"),
+                    "categoryFilter" to prop("STRING", "Optional font category: display_bold, serif_italic, script_hand, modern_sans, hindi_devanagari")
+                )
+            )
             return decls
         }
 
@@ -1091,6 +1118,29 @@ class MyraaNativeBridge(
                     draft = fnArgs.optBoolean("draft", false),
                     skillName = fnArgs.optString("skillName", ""),
                     outputDir = fnArgs.optString("outputDir", "")
+                )
+                "cinecodeKineticTextRender" -> MyraaKineticTextStudio.handleToolJson(
+                    context = context,
+                    action = fnArgs.optString("action", "render_kinetic"),
+                    videoPath = fnArgs.optString("videoPath", "").takeIf { it.isNotBlank() },
+                    script = fnArgs.optString("script", ""),
+                    preset = fnArgs.optString("preset", CineCodeKineticTextEngine.KineticStylePreset.KLICKPIN_VIRAL_MIX.id),
+                    depthMode = fnArgs.optString("depthMode", CineCodeKineticTextEngine.DepthLayerMode.BEHIND_AND_FRONT.id),
+                    motion = fnArgs.optString("motion", CineCodeKineticTextEngine.KineticMotionType.SPRING_POP.id),
+                    primaryFont = fnArgs.optString("primaryFont", ""),
+                    accentFont = fnArgs.optString("accentFont", ""),
+                    behindFont = fnArgs.optString("behindFont", ""),
+                    fontSize = fnArgs.optInt("fontSize", 62),
+                    edgeWidth = fnArgs.optDouble("edgeWidth", 3.5).toFloat(),
+                    textColorHex = fnArgs.optString("textColorHex", ""),
+                    accentColorHex = fnArgs.optString("accentColorHex", ""),
+                    behindWord = fnArgs.optString("behindWord", ""),
+                    counterFrom = if (fnArgs.has("counterFrom")) fnArgs.optLong("counterFrom") else null,
+                    counterTo = if (fnArgs.has("counterTo")) fnArgs.optLong("counterTo") else null,
+                    voiceoverPath = fnArgs.optString("voiceoverPath", "").takeIf { it.isNotBlank() },
+                    format = fnArgs.optString("format", "").takeIf { it.isNotBlank() },
+                    draft = fnArgs.optBoolean("draft", false),
+                    categoryFilter = fnArgs.optString("categoryFilter", "").takeIf { it.isNotBlank() }
                 )
                 else -> JSONObject().put("ok", false).put("error", "Unknown tool $fnName")
             }

@@ -153,6 +153,7 @@ fun MyraaAssistantScreen(
     val customVersionText = remember { MyraaVersioning.getCurrentVersion(context) }
     var checkingBuild by remember { mutableStateOf(false) }
     var selectedVideoSource by remember { mutableStateOf("") }
+    var showKineticTextDialog by remember { mutableStateOf(false) }
     var selectedCastRole by remember { mutableStateOf(MyraaVoiceStudio.CharacterRole.HERO_SHRIRAM) }
     var pendingPermCallback by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var pendingWebPermRequest by remember { mutableStateOf<PermissionRequest?>(null) }
@@ -1107,6 +1108,9 @@ fun MyraaAssistantScreen(
                                     )
                                 }
                             }
+                            MiniActionButton("Text FX (108 Fonts)", HudAmber, Icons.Default.Movie) {
+                                showKineticTextDialog = true
+                            }
                         }
                         // Free Multi-Character Voice Studio (Google AI Studio TTS + KikiVoice Browser)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1675,6 +1679,15 @@ fun MyraaAssistantScreen(
                     )
                 }
             }
+        }
+
+        if (showKineticTextDialog) {
+            MyraaKineticTextStudioDialog(
+                initialVideoPath = selectedVideoSource,
+                initialFormat = videoFormatPref,
+                onSelectVideoPath = { selectedVideoSource = it },
+                onDismiss = { showKineticTextDialog = false }
+            )
         }
     }
 }

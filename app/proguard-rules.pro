@@ -130,3 +130,9 @@
 # and the AAR ships no keep rules.
 -keep class com.google.ai.edge.litertlm.** { *; }
 -dontwarn com.google.ai.edge.litertlm.**
+
+# ML Kit Subject Segmentation & Play Services ModuleInstall
+-keep class com.google.mlkit.** { *; }
+-dontwarn com.google.mlkit.**
+-keep class com.google.android.gms.common.moduleinstall.** { *; }
+-dontwarn com.google.android.gms.**

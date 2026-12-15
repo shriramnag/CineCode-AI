@@ -86,7 +86,7 @@ object ImageDownloadHelper {
         }
     }
 
-    private fun saveVideoToDownloads(context: Context, source: String, title: String): Uri? = try {
+    internal fun saveVideoToDownloads(context: Context, source: String, title: String): Uri? = try {
         val clean = ai.antigem.data.remote.HubMediaResolver.displayNameOf(source)
         val extension = clean.substringBefore('?').substringAfterLast('.', "mp4").lowercase().takeIf { it.length in 2..4 } ?: "mp4"
         val mimeType = when (extension) {
@@ -99,18 +99,23 @@ object ImageDownloadHelper {
         val safeTitle = title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(30).trimEnd('_')
         val fileName = if (safeTitle.isNotBlank()) "CineCode-AI_${safeTitle}_$timestamp.$extension" else "CineCode-AI_$timestamp.$extension"
 
-        // a file only the bridge sees (Server mode, a Linux distro) is streamed from it, never loaded whole into memory
-        val media = ai.antigem.data.remote.HubMediaResolver.mediaStreamFor(source)
-        val input: java.io.InputStream? = when {
-            media.viaBridge -> {
-                val resp = ai.antigem.data.files.FileExplorerApi.transferClient.newCall(Request.Builder().url(media.uri.toString()).get().build()).execute()
-                if (resp.isSuccessful) resp.body?.byteStream() else { resp.close(); null }
+        val localDirect = File(source.removePrefix("file://")).takeIf { !source.startsWith("http") && !source.startsWith("content://") && it.exists() && it.isFile }
+        val input: java.io.InputStream? = if (localDirect != null) {
+            localDirect.inputStream()
+        } else {
+            // a file only the bridge sees (Server mode, a Linux distro) is streamed from it, never loaded whole into memory
+            val media = ai.antigem.data.remote.HubMediaResolver.mediaStreamFor(source)
+            when {
+                media.viaBridge -> {
+                    val resp = ai.antigem.data.files.FileExplorerApi.transferClient.newCall(Request.Builder().url(media.uri.toString()).get().build()).execute()
+                    if (resp.isSuccessful) resp.body?.byteStream() else { resp.close(); null }
+                }
+                media.uri.scheme == "http" || media.uri.scheme == "https" -> {
+                    val resp = OkHttpClient().newCall(Request.Builder().url(media.uri.toString()).get().build()).execute()
+                    if (resp.isSuccessful) resp.body?.byteStream() else { resp.close(); null }
+                }
+                else -> context.contentResolver.openInputStream(media.uri)
             }
-            media.uri.scheme == "http" || media.uri.scheme == "https" -> {
-                val resp = OkHttpClient().newCall(Request.Builder().url(media.uri.toString()).get().build()).execute()
-                if (resp.isSuccessful) resp.body?.byteStream() else { resp.close(); null }
-            }
-            else -> context.contentResolver.openInputStream(media.uri)
         }
         input?.use { stream ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

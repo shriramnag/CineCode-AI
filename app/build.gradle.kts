@@ -378,6 +378,9 @@ dependencies {
   implementation(libs.androidx.navigation3.ui)
   implementation(libs.androidx.navigation3.runtime)
   implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+
+  // Free ML Kit Subject Segmentation (unbundled via Google Play Services, ~200 KB APK footprint, 16KB safe)
+  implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
 }
 
 configurations.all {
