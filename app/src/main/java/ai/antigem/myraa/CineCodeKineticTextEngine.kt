@@ -426,8 +426,8 @@ object CineCodeKineticTextEngine {
         val scaleFactor = min(videoWidth, videoHeight) / 720.0
         val baseFs = (config.fontSize * scaleFactor).roundToInt().coerceIn(26, 160)
         val behindFs = (config.behindFontSize * scaleFactor).roundToInt().coerceIn(90, 340)
-        val edgePx = String.format(Locale.US, "%.1f", (config.edgeWidth * scaleFactor).coerceIn(0f, 14f))
-        val shadowPx = String.format(Locale.US, "%.1f", (config.shadowBlur * 0.45f * scaleFactor).coerceIn(0f, 8f))
+        val edgePx = String.format(Locale.US, "%.1f", (config.edgeWidth * scaleFactor).coerceIn(0.0, 14.0))
+        val shadowPx = String.format(Locale.US, "%.1f", (config.shadowBlur * 0.45 * scaleFactor).coerceIn(0.0, 8.0))
 
         val primaryColor = rgbToAssBgr(config.textColorHex)
         val accentColor = rgbToAssBgr(config.accentColorHex)
