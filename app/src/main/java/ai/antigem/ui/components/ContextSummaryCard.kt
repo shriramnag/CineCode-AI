@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.graphicsLayer
@@ -31,6 +32,9 @@ import ai.antigem.theme.ClaudeThinkingDark
 import ai.antigem.theme.ClaudeThinkingLight
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.i18n.L
+import ai.antigem.data.clipboard.SafeClipboard
+import android.widget.Toast
+import kotlinx.coroutines.delay
 
 /**
  * Collapsible & Editable Summary Card shown at the top of the chat
@@ -39,12 +43,25 @@ import ai.antigem.i18n.L
 @Composable
 fun ActiveContextSummaryCard(
     summaryText: String,
-    onEditSummary: (String) -> Unit,
-    onDeleteSummary: () -> Unit,
-    modifier: Modifier = Modifier
+    /** Null: the summary is the agent's own (Antigravity's checkpoint) and can't be edited or removed here. */
+    onEditSummary: ((String) -> Unit)?,
+    onDeleteSummary: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    /** A line about the summary ("#2 · 5 steps summarized") in place of the tap hint while collapsed. */
+    caption: String? = null,
+    /** The summary is Markdown (Antigravity's checkpoints): drawn formatted when expanded. */
+    markdown: Boolean = false
 ) {
     var isExpanded by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(2000)
+            copied = false
+        }
+    }
+    val context = LocalContext.current
 
     val isDark = MaterialTheme.colorScheme.background.red < 0.5f
     val bgColor = if (isDark) ClaudeThinkingDark else ClaudeThinkingLight
@@ -108,16 +125,35 @@ fun ActiveContextSummaryCard(
                         }
                     }
                     Text(
-                        text = if (isExpanded) L.components.contextSummaryCard.tapToCollapse else L.components.contextSummaryCard.olderTurnsCompressedTapToView,
+                        text = if (isExpanded) L.components.contextSummaryCard.tapToCollapse else caption?.takeIf { it.isNotBlank() }
+                            ?: if (onEditSummary != null) L.components.contextSummaryCard.olderTurnsCompressedTapToView else L.components.contextSummaryCard.olderTurnsCompressedTapToRead,
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
+                // Copy Button (expanded only): its own tap target, so it doesn't toggle the card
+                if (isExpanded) IconButton(
+                    onClick = {
+                        if (SafeClipboard.copy(context, "Context summary", summaryText)) {
+                            copied = true
+                            Toast.makeText(context, L.common.copied, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = if (copied) Icons.Default.Check else Icons.Outlined.ContentCopy,
+                        contentDescription = L.common.copy,
+                        tint = if (copied) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+
                 // Edit Button
-                IconButton(
+                if (onEditSummary != null) IconButton(
                     onClick = { showEditDialog = true },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Edit,
@@ -128,9 +164,9 @@ fun ActiveContextSummaryCard(
                 }
 
                 // Delete Button
-                IconButton(
+                if (onDeleteSummary != null) IconButton(
                     onClick = onDeleteSummary,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.DeleteOutline,
@@ -163,18 +199,22 @@ fun ActiveContextSummaryCard(
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = summaryText,
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                    )
+                    if (markdown) {
+                        MarkdownContent(content = summaryText)
+                    } else {
+                        Text(
+                            text = summaryText,
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                        )
+                    }
                 }
             }
         }
     }
 
-    if (showEditDialog) {
+    if (showEditDialog && onEditSummary != null) {
         EditSummaryDialog(
             initialText = summaryText,
             onSave = {
@@ -242,7 +282,7 @@ fun ContextSummarizeAlertBanner(
                     TextButton(
                         onClick = { showPostponeMenu = true },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(32.dp)
+                        modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).height(32.dp)
                     ) {
                         Text(L.components.contextSummaryCard.notNow, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -289,7 +329,7 @@ fun ContextSummarizeAlertBanner(
                     colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.height(32.dp)
+                    modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).height(32.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.AutoAwesome,

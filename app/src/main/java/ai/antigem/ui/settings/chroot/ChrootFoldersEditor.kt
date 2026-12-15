@@ -1,15 +1,14 @@
 package ai.antigem.ui.settings.chroot
 
 import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.local.StoragePaths
 import ai.antigem.data.local.chroot.ChrootBind
 import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.ClaudeTerracotta
 import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.components.toggleRowSemantics
-import android.net.Uri
-import android.provider.DocumentsContract
-import androidx.activity.compose.rememberLauncherForActivityResult
+import ai.antigem.ui.components.rememberFilePickerLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +51,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.i18n.L
+import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.search.searchableSetting
 
 /**
  * The folders of the phone shared into the chroot: as many as the user likes, each with the path it gets inside
@@ -78,14 +79,20 @@ internal fun ChrootFoldersEditor(user: String, binds: List<ChrootBind>, onChange
         if (readOnlyDefault != null) readOnly = readOnlyDefault
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val path = treeUriToPath(uri)
+    val picker = rememberFilePickerLauncher(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberFilePickerLauncher
+        val path = StoragePaths.treeUriToPath(uri)
         if (path != null) choose(path)
         else pickError = L.settings.chrootFoldersEditor.thatFolderIsNotOnThe
     }
 
-    Text(L.settings.chrootFoldersEditor.sharedFolders, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground)
+    Text(
+        L.settings.chrootFoldersEditor.sharedFolders, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground,
+        modifier = Modifier.searchableSetting(
+            SettingsSection.UBUNTU_CHROOT, L.settings.chrootFoldersEditor.sharedFolders, hint = L.settings.chrootFoldersEditor.foldersOfThePhoneYoursOr,
+            keywords = "bind mount phone directories"
+        )
+    )
     ChrootNote(L.settings.chrootFoldersEditor.foldersOfThePhoneYoursOr)
     Spacer(Modifier.height(4.dp))
     if (binds.isEmpty()) Text(L.settings.chrootFoldersEditor.noneYet, fontSize = 12.sp, color = AppColors.textSecondary)
@@ -185,27 +192,4 @@ private fun suggestTarget(path: String, user: String, binds: List<ChrootBind>): 
     var n = 2
     while (binds.any { it.target == candidate }) candidate = "/home/$user/$base-${n++}"
     return candidate
-}
-
-/** The file path of a folder picked with the system picker: the phone's storage and SD cards (null: another provider). */
-private fun treeUriToPath(uri: Uri): String? {
-    val id = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return null
-    return when (uri.authority) {
-        "com.android.externalstorage.documents" -> {
-            val volume = id.substringBefore(':')
-            val rel = id.substringAfter(':', "").trim('/')
-            val root = when (volume) {
-                "primary" -> "/storage/emulated/0"
-                "home" -> "/storage/emulated/0/Documents"
-                else -> "/storage/$volume"
-            }
-            if (rel.isEmpty()) root else "$root/$rel"
-        }
-        "com.android.providers.downloads.documents" -> when {
-            id.startsWith("raw:") -> id.removePrefix("raw:")
-            id == "downloads" -> "/storage/emulated/0/Download"
-            else -> null
-        }
-        else -> null
-    }
 }

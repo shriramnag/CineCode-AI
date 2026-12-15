@@ -21,6 +21,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -61,6 +66,8 @@ import ai.antigem.ui.components.label
 import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.components.toggleRowSemantics
 import ai.antigem.i18n.L
+import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.search.SearchableSetting
 
 private data class AgentOption(val agent: AgentKind, val title: String, val description: String)
 
@@ -84,23 +91,63 @@ private val AGENT_OPTIONS get() = listOf(
         AgentKind.CODEX,
         L.common.codex,
         L.agents.setupUi.openaisCodexCliOnThisDevice
+    ),
+    AgentOption(
+        AgentKind.DSH,
+        L.common.deepseekHarness,
+        L.agents.setupUi.deepseeksCodingAgentAnyProviderOr
+    ),
+    AgentOption(
+        AgentKind.LOCAL,
+        L.common.onDevice,
+        L.agents.setupUi.chatWithAModelThatRuns
     )
 )
 
+/** Why [agent] can't run with this build or where agents run (short label, dialog text), null when it can. */
+private class Unavailable(val label: String, val detail: String)
+
+@Composable
+private fun unavailable(agent: AgentKind): Unavailable? {
+    if (agent != AgentKind.DSH) return null
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // DeepSeek Harness runs on Termux's Node.js on arm64 phones only (see docs/dsh: chroot and x86_64 are later phases)
+    val chroot = remember { ai.antigem.BuildConfig.HAS_CHROOT && ai.antigem.data.preferences.AuthPreferences(context).isChrootModeSync() }
+    return when {
+        ai.antigem.BuildConfig.TARGET_ABI == "x86_64" -> Unavailable(L.agents.setupUi.notAvailableOnThisDevice, L.agents.setupUi.dshNotOnX86)
+        chroot -> Unavailable(L.agents.setupUi.notAvailableInChroot, L.agents.setupUi.dshNotInChroot)
+        else -> null
+    }
+}
+
 /**
  * The agents to run: tap to turn each on or off (at least one stays on). With several on, the new-chat screen
- * lets you pick the agent per chat; they share the chat list, status and accounts.
+ * lets you pick the agent per chat; they share the chat list, status and accounts. An agent this build (or where
+ * agents run) can't run yet is greyed out: tapping it says why (one already on can still be turned off).
  */
 @Composable
 fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, modifier: Modifier = Modifier, allowEmpty: Boolean = false) {
+    var explain by remember { mutableStateOf<Pair<String, Unavailable>?>(null) }
+    explain?.let { (title, why) ->
+        AlertDialog(
+            onDismissRequest = { explain = null },
+            title = { Text(L.agents.setupUi.notAvailableYetTitle(title), fontWeight = FontWeight.Bold) },
+            text = { Text(why.detail, fontSize = 13.5.sp, lineHeight = 19.sp) },
+            confirmButton = { TextButton(onClick = { explain = null }) { Text(L.common.ok) } }
+        )
+    }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         AGENT_OPTIONS.forEach { option ->
             val isOn = option.agent in selected
             val accent = option.agent.accent()
+            val blocked = unavailable(option.agent)?.takeIf { !isOn }
             Surface(
                 onClick = {
-                    val next = if (isOn) selected - option.agent else selected + option.agent
-                    if (allowEmpty || next.isNotEmpty()) onSelect(next)
+                    if (blocked != null) explain = option.title to blocked
+                    else {
+                        val next = if (isOn) selected - option.agent else selected + option.agent
+                        if (allowEmpty || next.isNotEmpty()) onSelect(next)
+                    }
                 },
                 shape = RoundedCornerShape(16.dp),
                 color = if (isOn) accent.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface,
@@ -110,12 +157,12 @@ fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, 
                     toggleableState = ToggleableState(isOn)
                 }
             ) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(14.dp).alpha(if (blocked != null) 0.5f else 1f), verticalAlignment = Alignment.CenterVertically) {
                     AgentMark(option.agent, size = 40.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(option.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text(option.description, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f))
+                        Text(blocked?.label ?: option.description, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f))
                     }
                     Spacer(Modifier.width(10.dp))
                     Box(
@@ -143,40 +190,6 @@ fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, 
     }
 }
 
-/**
- * First launch: which agents the app should run. Nothing is preselected: the user ticks one or more (the same
- * choice as Settings → Agents). Full screen, as step [step] of [total] of the setup.
- */
-@Composable
-fun AgentChoiceDialog(step: Int = 1, total: Int = 1, onConfirm: (Set<AgentKind>) -> Unit) {
-    var selected by remember { mutableStateOf(emptySet<AgentKind>()) }
-    ai.antigem.ui.onboarding.OnboardingStepScreen(
-        step = step,
-        total = total,
-        accent = MaterialTheme.colorScheme.primary,
-        icon = {
-            // one mark per agent, two by two (fits the round icon)
-            Box(Modifier.size(52.dp)) {
-                val corners = listOf(Alignment.TopStart, Alignment.TopEnd, Alignment.BottomStart, Alignment.BottomEnd)
-                AgentKind.entries.take(corners.size).forEachIndexed { i, agent ->
-                    AgentMark(agent, size = 28.dp, modifier = Modifier.align(corners[i]))
-                }
-            }
-        },
-        title = L.agents.setupUi.chooseYourAgents,
-        subtitle = L.agents.setupUi.tickTheCodingAgentsYouWant,
-        primaryLabel = when (selected.size) {
-            0 -> L.agents.setupUi.pickAtLeastOneAgent
-            1 -> L.agents.setupUi.continueWithValue(selected.first().label())
-            else -> L.agents.setupUi.continueWithSelectedcountAgents(selected.size)
-        },
-        primaryEnabled = selected.isNotEmpty(),
-        onPrimary = { onConfirm(selected) }
-    ) {
-        AgentSelector(selected, { selected = it }, allowEmpty = true)
-    }
-}
-
 /** Settings → Agents: change the selection; applying stops the local server and restarts the app with the new agents. */
 @Composable
 fun AgentsSettingsPage(
@@ -186,6 +199,7 @@ fun AgentsSettingsPage(
     modifier: Modifier = Modifier,
     onOpenGlobalContext: (() -> Unit)? = null,
     onOpenAgentMemory: (() -> Unit)? = null,
+    onOpenQueue: (() -> Unit)? = null,
     onOpenEgm: (() -> Unit)? = null
 ) {
     var selected by remember(enabled) { mutableStateOf(enabled) }
@@ -228,30 +242,60 @@ fun AgentsSettingsPage(
             ai.antigem.ui.settings.EgmEntryRow(onClick = onOpenEgm)
         }
         Spacer(Modifier.height(12.dp))
+        if (onOpenQueue != null) {
+            val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as android.app.Application
+            val settings by ai.antigem.ui.chat.ChatViewModelHolder.get(app).messageQueue.settings.collectAsState()
+            Surface(onClick = onOpenQueue, shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Schedule, null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(L.queue.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(when {
+                            !settings.enabled -> L.settings.agentMemory.off
+                            settings.automatic -> L.queue.auto + " · " + L.queue.seconds(settings.delaySeconds)
+                            else -> L.queue.manual
+                        }, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
         val vibrateOnDone by ai.antigem.data.agent.ChatCompletionMonitor.vibrate.collectAsState()
+        val vibrateNeedsYou by ai.antigem.data.attention.AgentNotifier.vibrateNeedsYou.collectAsState()
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                Modifier
-                    .toggleRowSemantics(vibrateOnDone, { ai.antigem.data.agent.ChatCompletionMonitor.setVibrate(it) })
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(L.agents.setupUi.vibrateWhenAChatFinishes, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        L.agents.setupUi.oneLightBuzzWhenAChat,
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+            Column {
+                SearchableSetting(
+                    SettingsSection.AGENTS, L.agents.setupUi.vibrateWhenAChatFinishes, hint = L.agents.setupUi.oneLightBuzzWhenAChat,
+                    keywords = "buzz haptic done", jarvis = "vibrate_when_chat_done"
+                ) {
+                    AgentSwitchRow(
+                        L.agents.setupUi.vibrateWhenAChatFinishes, L.agents.setupUi.oneLightBuzzWhenAChat,
+                        vibrateOnDone, { ai.antigem.data.agent.ChatCompletionMonitor.setVibrate(it) }
                     )
                 }
-                Spacer(Modifier.width(12.dp))
-                Switch(checked = vibrateOnDone, onCheckedChange = { ai.antigem.data.agent.ChatCompletionMonitor.setVibrate(it) }, modifier = Modifier.mergedIntoRow())
+                SearchableSetting(
+                    SettingsSection.AGENTS, L.agents.setupUi.vibrateWhenAChatNeedsYou, hint = L.agents.setupUi.twoShortBuzzesWhenAChat,
+                    keywords = "buzz haptic question approval"
+                ) {
+                    AgentSwitchRow(
+                        L.agents.setupUi.vibrateWhenAChatNeedsYou, L.agents.setupUi.twoShortBuzzesWhenAChat,
+                        vibrateNeedsYou, { ai.antigem.data.attention.AgentNotifier.setVibrateNeedsYou(it) }
+                    )
+                }
             }
         }
+        Spacer(Modifier.height(12.dp))
+        ai.antigem.ui.attention.ChatAlertsSettings()
     }
     if (confirm) {
         AlertDialog(
@@ -288,5 +332,68 @@ fun AgentsApplyingDialog() {
                 }
             }
         }
+    }
+}
+
+@Composable
+fun MessageQueueSettings() {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as android.app.Application
+    val manager = remember(app) { ai.antigem.ui.chat.ChatViewModelHolder.get(app).messageQueue }
+    val settings by manager.settings.collectAsState()
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth().bouncyVerticalScroll(rememberScrollState()).padding(16.dp)
+    ) {
+        Column {
+            SearchableSetting(SettingsSection.MESSAGE_QUEUE, L.queue.enable, hint = L.queue.about, keywords = "pending follow ups queue prompts") {
+                AgentSwitchRow(L.queue.enable, L.queue.about, settings.enabled) { manager.configure(settings.copy(enabled = it)) }
+            }
+            if (settings.enabled) {
+                SearchableSetting(SettingsSection.MESSAGE_QUEUE, L.queue.automatic, hint = L.queue.deliveryInfo, keywords = "manual queue delivery") {
+                    AgentSwitchRow(L.queue.automatic, L.queue.deliveryInfo, settings.automatic) { manager.configure(settings.copy(automatic = it)) }
+                }
+                SearchableSetting(SettingsSection.MESSAGE_QUEUE, L.queue.delay, keywords = "queue seconds automatic") {
+                    var seconds by remember(settings.delaySeconds) { mutableStateOf(settings.delaySeconds) }
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(L.queue.delay, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text(L.queue.seconds(seconds), color = MaterialTheme.colorScheme.primary)
+                        }
+                        androidx.compose.material3.Slider(
+                            value = seconds.toFloat(), valueRange = 0f..10f, steps = 9,
+                            onValueChange = { seconds = it.toInt() },
+                            onValueChangeFinished = { manager.configure(settings.copy(delaySeconds = seconds)) }
+                        )
+                    }
+                }
+                SearchableSetting(SettingsSection.MESSAGE_QUEUE, L.queue.persist, hint = L.queue.persistInfo, keywords = "queue save restore") {
+                    AgentSwitchRow(L.queue.persist, L.queue.persistInfo, settings.persist) { manager.configure(settings.copy(persist = it)) }
+                }
+                SearchableSetting(SettingsSection.MESSAGE_QUEUE, L.queue.pauseError, hint = L.queue.errorInfo, keywords = "queue failure") {
+                    AgentSwitchRow(L.queue.pauseError, L.queue.errorInfo, settings.pauseOnError) { manager.configure(settings.copy(pauseOnError = it)) }
+                }
+                SearchableSetting(SettingsSection.MESSAGE_QUEUE, L.queue.pauseStop, hint = L.queue.stopInfo, keywords = "queue cancel") {
+                    AgentSwitchRow(L.queue.pauseStop, L.queue.stopInfo, settings.pauseOnStop) { manager.configure(settings.copy(pauseOnStop = it)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentSwitchRow(title: String, info: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .toggleRowSemantics(checked, onChange)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(info, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onChange, modifier = Modifier.mergedIntoRow())
     }
 }

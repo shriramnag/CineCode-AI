@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.nativeCanvas
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -51,6 +52,44 @@ internal abstract class PetArt(val d: Float) {
     /** Floating pets (ghost) bob more and cast a fainter shadow. */
     open val bobScale = 1f
     open val shadowAlpha = 1f
+    /** How much of the shared body motion a pet takes (picture pets: from their pack; 1 = as the code-drawn pets). */
+    open val breatheScale = 1f
+    open val squashScale = 1f
+    open val tiltScale = 1f
+    open val spinScale = 1f
+    /** The waiting badge's place, in body radii around the body center. */
+    open val badgeX = 0.8f
+    open val badgeY = -0.95f
+
+    // ---- picture pets (pack/SpritePetArt); the code-drawn pets keep these defaults ----
+
+    /** false: no bob, breathing or blinking of its own, so the loop may park between picture changes. */
+    open val proceduralIdle = true
+    /** The pet draws its own sleeping look (no floating "z" from the simulation). */
+    open val ownSleepFx = false
+    open fun attach(s: PetSim) {}
+    open fun detach(s: PetSim) {}
+    /** After every simulation step. */
+    open fun afterStep(s: PetSim) {}
+    /** ms until the picture changes by itself (Long.MAX_VALUE: it doesn't). */
+    open fun msUntilChange(s: PetSim): Long = Long.MAX_VALUE
+    /** Needs every screen frame right now (a crossfade). */
+    open fun needsFrames(): Boolean = false
+    /** A trick that moves nothing for this pet (its picture shows it): the loop may rest through it. */
+    open fun quietTrick(t: Trick): Boolean = false
+    /** A gesture or event ([CUE_TAP]…): the code-drawn pets show these through moods, picture pets play a reaction. */
+    open fun onCue(s: PetSim, cue: Int) {}
+    /** pet_play / Try it: a state, reaction or animation by name; true when this pet has it. */
+    open fun onRemote(s: PetSim, what: String, ms: Long): Boolean = false
+    /** The window over other apps, px around the body center: left, top, right, bottom. */
+    open fun windowFrame(s: PetSim, out: FloatArray) {
+        out[0] = -1.7f * r
+        out[1] = -2.9f * r
+        out[2] = 1.7f * r
+        out[3] = 1.6f * r
+    }
+    /** Where a touch counts (px around the body center, as [windowFrame]); false: anywhere in the window. */
+    open fun hitFrame(s: PetSim, out: FloatArray): Boolean = false
 
     val outlineStroke = Stroke(width = 2.2f * d, join = StrokeJoin.Round)
     val thinStroke = Stroke(width = 1.3f * d, cap = StrokeCap.Round)
@@ -134,6 +173,17 @@ internal abstract class PetArt(val d: Float) {
 
     companion object {
         const val FX_GLINT = 0
+
+        const val CUE_PRESS = 1
+        const val CUE_TAP = 2
+        const val CUE_TICKLE = 3
+        const val CUE_ANNOYED = 4
+        const val CUE_DOUBLE = 5
+        const val CUE_DONE = 6
+        const val CUE_FAILED = 7
+        const val CUE_WAKE = 8
+        const val CUE_DIZZY = 9
+        const val CUE_NEEDS_YOU = 10
     }
 }
 
@@ -210,8 +260,11 @@ internal inline fun DrawScope.unit(x: Float, y: Float, size: Float, rot: Float =
     }) { block() }
 }
 
-/** The whole frame: ground shadow, the pet with its bob / squash / tilt, the falling treat, then the particles. */
-internal fun DrawScope.drawPet(s: PetSim, a: PetArt) {
+/**
+ * The whole frame: ground shadow, the pet with its bob / squash / tilt, the falling treat, then the particles
+ * ([particles] false: not them; over other apps they go in a window of their own, see PetFloating).
+ */
+internal fun DrawScope.drawPet(s: PetSim, a: PetArt, particles: Boolean = true) {
     val d = a.d
     val r = a.r
     val t = s.animT
@@ -222,39 +275,68 @@ internal fun DrawScope.drawPet(s: PetSim, a: PetArt) {
         Mood.THINKING -> 3.2f
         else -> 2.1f
     }
-    val bob = if (s.held) 0f else sin(t * bobSpeed) * (if (sleeping) 1.5f else 3f) * d * a.bobScale
-    val breathe = sin(t * bobSpeed + 1.1f) * (if (sleeping) 0.035f else 0.018f)
+    val bob = if (s.held || a.bobScale == 0f) 0f else sin(t * bobSpeed) * (if (sleeping) 1.5f else 3f) * d * a.bobScale
+    val breathe = if (a.breatheScale == 0f) 0f else sin(t * bobSpeed + 1.1f) * (if (sleeping) 0.035f else 0.018f) * a.breatheScale
     val cx = size.width / 2f
     val cy = size.height / 2f + bob + s.hop
 
     // Soft shadow on the "ground" line: shrinks while it hops, faint while held.
-    val lift = (-(bob + s.hop) / (40f * d)).coerceIn(0f, 1f)
-    val shadowW = r * 1.5f * (1f - 0.35f * lift)
-    drawOval(
-        color = Color.Black.copy(alpha = 0.16f * a.shadowAlpha * (1f - 0.5f * lift) * (if (s.held) 0.4f else 1f)),
-        topLeft = Offset(cx - shadowW / 2f, size.height / 2f + r * 1.18f),
-        size = Size(shadowW, r * 0.32f)
-    )
+    if (a.shadowAlpha > 0f) {
+        val lift = (-(bob + s.hop) / (40f * d)).coerceIn(0f, 1f)
+        val shadowW = r * 1.5f * (1f - 0.35f * lift)
+        drawOval(
+            color = Color.Black.copy(alpha = 0.16f * a.shadowAlpha * (1f - 0.5f * lift) * (if (s.held) 0.4f else 1f)),
+            topLeft = Offset(cx - shadowW / 2f, size.height / 2f + r * 1.18f),
+            size = Size(shadowW, r * 0.32f)
+        )
+    }
 
-    val sq = s.squash.v.coerceIn(-0.35f, 0.35f)
+    val sq = (s.squash.v * a.squashScale).coerceIn(-0.35f, 0.35f)
     val sx = (1f + sq) * (1f - breathe * 0.5f)
     val sy = (1f - sq) * (1f + breathe)
+    val rot = s.tilt.v * a.tiltScale + s.spin * a.spinScale
     withTransform({
         translate(cx, cy)
-        rotate(s.tilt.v + s.spin, Offset.Zero)
-        scale(sx, sy, Offset.Zero)
+        if (rot != 0f) rotate(rot, Offset.Zero)
+        if (sx != 1f || sy != 1f) scale(sx, sy, Offset.Zero)
     }) {
         with(a) { drawCharacter(s, mood) }
         val ty = s.treatY(a.face.mouthY * r)
         if (ty != null) unit(0f, ty, 0.32f * r, rot = sin(s.trickT * 9f) * 12f) { with(a) { drawTreat() } }
     }
 
+    // chats waiting for the user: a count at the top right, upright whatever the pet does
+    if (s.waitingBadge > 0) drawWaitingBadge(s.waitingBadge, cx + r * a.badgeX, cy + r * a.badgeY, r * 0.36f)
+
     // The canvas center is where the body is (overlay: the box around x/y; preview: a zoomed canvas).
-    drawParticles(s, a, s.x - size.width / 2f, s.y - size.height / 2f)
+    if (particles) drawParticles(s, a, s.x - size.width / 2f, s.y - size.height / 2f)
+}
+
+private val BadgeAmber = Color(0xFFF5A524)
+private val BadgeRing = Color(0xFF1B1840)
+private val badgeLabels = Array(10) { if (it == 0) "" else it.toString() }
+
+// one paint for every badge (drawn on the main thread only): nothing allocated per frame
+private val badgePaint by lazy {
+    android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.rgb(0x1B, 0x18, 0x40)
+        textAlign = android.graphics.Paint.Align.CENTER
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+    }
+}
+
+/** The number of chats waiting for the user, in an amber dot ("9+" from ten on). */
+internal fun DrawScope.drawWaitingBadge(n: Int, x: Float, y: Float, rad: Float) {
+    val c = Offset(x, y)
+    drawCircle(BadgeRing, rad * 1.2f, c)
+    drawCircle(BadgeAmber, rad, c)
+    val label = if (n > 9) "9+" else badgeLabels[n]
+    badgePaint.textSize = rad * (if (n > 9) 1.05f else 1.35f)
+    drawContext.canvas.nativeCanvas.drawText(label, x, y + badgePaint.textSize * 0.36f, badgePaint)
 }
 
 /** [ox]/[oy]: where this canvas' origin sits in overlay coordinates (particles live in overlay coordinates). */
-private fun DrawScope.drawParticles(s: PetSim, a: PetArt, ox: Float, oy: Float) {
+internal fun DrawScope.drawParticles(s: PetSim, a: PetArt, ox: Float, oy: Float) {
     for (i in 0 until MAX_PARTICLES) {
         val life = s.pLife[i]
         if (life <= 0f) continue

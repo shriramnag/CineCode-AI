@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestScanLinesHandlesLongLinesAndOffsets(t *testing.T) {
@@ -140,8 +141,116 @@ func TestHistoryMediaRefs(t *testing.T) {
 	if bytes.Contains(out, []byte(data)) {
 		t.Fatalf("a tool result's picture is still inline: %s", out)
 	}
-	if !bytes.Contains(out, []byte(`"type":"omitted"`)) || !bytes.Contains(out, []byte(`"originalSize":17`)) {
+	// the tool result's picture is saved like a prompt's (the card shows it); toolUseResult's copy is dropped
+	if !bytes.Contains(out, []byte(`"type":"path"`)) || !bytes.Contains(out, []byte(`"originalSize":17`)) {
 		t.Fatalf("unexpected tool result entry: %s", out)
+	}
+	var res struct {
+		Message struct {
+			Content []struct {
+				Content []struct {
+					Type   string `json:"type"`
+					Source struct {
+						Type string `json:"type"`
+						Path string `json:"path"`
+					} `json:"source"`
+				} `json:"content"`
+			} `json:"content"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(out, &res); err != nil {
+		t.Fatal(err)
+	}
+	img := res.Message.Content[0].Content[1]
+	if img.Type != "image" || img.Source.Type != "path" {
+		t.Fatalf("tool result picture not saved: %+v", img)
+	}
+	if b, err := os.ReadFile(img.Source.Path); err != nil || !bytes.Equal(b, png) {
+		t.Fatalf("saved tool result picture: %v", err)
+	}
+
+	// a picture that can't be decoded is left out, as before
+	broken := []byte(`{"type":"user","uuid":"r2","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":[` +
+		`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"%%%not base64%%%"}}]}]}}`)
+	out = m.historyWithMediaRefs(sid, broken)
+	if !bytes.Contains(out, []byte(`"type":"omitted"`)) || bytes.Contains(out, []byte("not base64")) {
+		t.Fatalf("an unreadable tool result picture must be omitted: %s", out)
+	}
+}
+
+func TestSubagentHistoryMediaGoesWithItsChat(t *testing.T) {
+	m := &Manager{HomeDir: t.TempDir(), sessions: map[string]*Session{}}
+	sid := "11111111-2222-3333-4444-999999999999"
+	proj := filepath.Join(m.ProjectsDir(), "-home-x")
+	sub := filepath.Join(proj, sid, "subagents")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(p, s string) {
+		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(proj, sid+".jsonl"), `{"type":"user","uuid":"u1","parentUuid":null,"message":{"role":"user","content":"main"}}`+"\n")
+	write(filepath.Join(sub, "agent-abc.jsonl"), `{"type":"user","uuid":"s1","isSidechain":true,"message":{"role":"user","content":"look"}}`+"\n")
+	write(filepath.Join(sub, "agent-abc.meta.json"), `{"agentType":"Explore","finished":true}`)
+	write(filepath.Join(sub, "agent-def.jsonl"), `{"type":"user","uuid":"d1","isSidechain":true,"message":{"role":"user","content":"look"}}`+"\n")
+	write(filepath.Join(sub, "agent-def.meta.json"), `{"agentType":"Explore","finished":true}`)
+
+	png := []byte("\x89PNG subagent screenshot")
+	data := base64.StdEncoding.EncodeToString(png)
+	shot := []byte(`{"type":"user","uuid":"r","isSidechain":true,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":[` +
+		`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"` + data + `"}}]}]}}`)
+	saved := func(id string) string {
+		out := m.historyWithMediaRefs(id, shot)
+		var res struct {
+			Message struct {
+				Content []struct {
+					Content []struct {
+						Source struct {
+							Type string `json:"type"`
+							Path string `json:"path"`
+						} `json:"source"`
+					} `json:"content"`
+				} `json:"content"`
+			} `json:"message"`
+		}
+		if err := json.Unmarshal(out, &res); err != nil {
+			t.Fatal(err)
+		}
+		src := res.Message.Content[0].Content[0].Source
+		// its own folder inside the chat's attachments folder
+		if src.Type != "path" || !strings.HasPrefix(src.Path, filepath.Join(m.attachmentsRoot(), sid, id)+string(os.PathSeparator)) {
+			t.Fatalf("a subagent's screenshot must be saved with its chat: %s", out)
+		}
+		if b, err := os.ReadFile(src.Path); err != nil || !bytes.Equal(b, png) {
+			t.Fatalf("saved subagent screenshot: %v", err)
+		}
+		return src.Path
+	}
+	abc := saved("agent-abc")
+	def := saved("agent-def")
+	// an unknown subagent has no folder: its picture is left out, as before
+	if out := m.historyWithMediaRefs("agent-nope", shot); !bytes.Contains(out, []byte(`"type":"omitted"`)) {
+		t.Fatalf("an unknown subagent's picture must be omitted: %s", out)
+	}
+
+	// deleting the subagent deletes its pictures; the other subagent's stay
+	if err := m.DeleteSession("agent-abc"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(abc)); !os.IsNotExist(err) {
+		t.Fatal("a deleted subagent's pictures must be deleted")
+	}
+	if _, err := os.Stat(def); err != nil {
+		t.Fatal("another subagent's pictures must stay")
+	}
+	// deleting the chat deletes its subagents' pictures
+	if err := m.DeleteSession(sid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(m.attachmentsRoot(), sid)); !os.IsNotExist(err) {
+		t.Fatal("a deleted chat's attachments folder must be deleted with its subagents' pictures")
 	}
 }
 
@@ -177,5 +286,74 @@ func TestHistoryEndpointStreamsTheSameShape(t *testing.T) {
 	ok, entries, body = read("?media=refs")
 	if !ok || len(entries) != 2 || strings.Contains(body, data) || !strings.Contains(body, `"type":"path"`) {
 		t.Fatalf("media=refs history: ok=%v entries=%d body=%s", ok, len(entries), body)
+	}
+}
+
+func TestTrimInlineMediaKeepsTheNewestAndTheUsersFiles(t *testing.T) {
+	m := &Manager{HomeDir: t.TempDir(), sessions: map[string]*Session{}}
+	dir := filepath.Join(m.attachmentsRoot(), "11111111-2222-3333-4444-555555555555")
+	sub := filepath.Join(dir, "agent-abc")
+	if err := os.MkdirAll(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path string, age time.Duration) {
+		t.Helper()
+		if err := os.WriteFile(path, bytes.Repeat([]byte{1}, 100), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-age)
+		_ = os.Chtimes(path, at, at)
+	}
+	oldest := filepath.Join(sub, "inline-old.png")
+	middle := filepath.Join(dir, "inline-mid.png")
+	newest := filepath.Join(dir, "inline-new.png")
+	sent := filepath.Join(dir, "photo.png") // the user's own attachment: never removed
+	staleTmp := filepath.Join(dir, ".inline-1.tmp")
+	freshTmp := filepath.Join(dir, ".inline-2.tmp")
+	write(oldest, 3*time.Hour)
+	write(middle, 2*time.Hour)
+	write(newest, time.Hour)
+	write(sent, 5*time.Hour)
+	write(staleTmp, time.Hour)
+	write(freshTmp, 0)
+
+	saved := maxInlineMediaBytes
+	maxInlineMediaBytes = 200 // room for two of the three saved pictures
+	defer func() { maxInlineMediaBytes = saved }()
+	m.trimInlineMedia()
+
+	for path, want := range map[string]bool{oldest: false, middle: true, newest: true, sent: true, staleTmp: false, freshTmp: true} {
+		if _, err := os.Stat(path); (err == nil) != want {
+			t.Fatalf("%s: exists=%v, want %v", filepath.Base(path), err == nil, want)
+		}
+	}
+}
+
+func TestSubagentHistoryPages(t *testing.T) {
+	m := &Manager{HomeDir: t.TempDir(), sessions: map[string]*Session{}}
+	sid := "11111111-2222-3333-4444-999999999999"
+	proj := filepath.Join(m.ProjectsDir(), "-home-x")
+	sub := filepath.Join(proj, sid, "subagents")
+	if err := os.MkdirAll(sub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, sid+".jsonl"), []byte("{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	lines := `{"type":"user","uuid":"one","isSidechain":true}
+{"type":"assistant","uuid":"answer1","isSidechain":true}
+{"type":"user","uuid":"two","isSidechain":true}
+{"type":"assistant","uuid":"answer2","isSidechain":true}
+`
+	if err := os.WriteFile(filepath.Join(sub, "agent-abc.jsonl"), []byte(lines), 0600); err != nil {
+		t.Fatal(err)
+	}
+	newest, err := m.subagentPage(sid, "abc", 1, -1)
+	if err != nil || len(newest.lines) != 2 || !newest.hasMore {
+		t.Fatal(newest, err)
+	}
+	older, err := m.subagentPage(sid, "abc", 1, newest.firstOff())
+	if err != nil || len(older.lines) != 2 || older.hasMore || older.firstOff() != 0 {
+		t.Fatal(older, err)
 	}
 }

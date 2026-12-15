@@ -161,6 +161,13 @@ class BrowserTabSession(
     var agentZoomPinned = false
     var pendingDialog by mutableStateOf<BrowserJsDialog?>(null)
 
+    /** What an agent asked this tab not to load ([ResourceBlocker] flags; 0 = everything loads) and how much it stopped. */
+    @Volatile var blockMask: Int = 0
+    val blockedCount = java.util.concurrent.atomic.AtomicInteger()
+
+    /** The tab whose page opened this one (window.open / target=_blank), for DevTools clients' popup events. */
+    @Volatile var openerTabId: String? = null
+
     /** True while the user must not interact with the page (overlay shown, keyboard kept away). */
     val blocksUserInput: Boolean
         get() = aiBusy || (aiLocked && !userUnlocked)
@@ -261,6 +268,7 @@ class BrowserTabSession(
         put("consoleErrorCount", consoleLogs.count { it.level == "ERROR" })
         put("networkErrorCount", networkErrors.size)
         if (agentLocked) put("lockedByAgent", true)
+        if (blockMask != 0) put("blocking", ResourceBlocker.describe(blockMask)).put("blockedRequests", blockedCount.get())
         pendingDialog?.let { put("dialog", JSONObject().put("type", it.type).put("message", it.message.take(300))) }
     }
 }
@@ -294,6 +302,8 @@ class BrowserSessionManager private constructor() {
 
         private const val MAX_LOGS_PER_QUERY = 150
         private const val DEFAULT_TIMEOUT_MS = 15000L
+        private const val PREFS_BROWSER = "antigem_browser_prefs"
+        private const val KEY_FILE_UPLOAD_ENABLED = "file_upload_enabled"
 
         /**
          * Injects script to spoof Desktop screen width/height, platform, client hints, and desktop viewport meta tag.
@@ -580,9 +590,7 @@ class BrowserSessionManager private constructor() {
         val focusable: Boolean,
         val focusableInTouchMode: Boolean,
         val supportZoom: Boolean,
-        val builtInZoomControls: Boolean,
-        val softInputMode: Int?,
-        val altFocusableIm: Boolean?
+        val builtInZoomControls: Boolean
     )
 
     private val automationInputStates = mutableMapOf<String, AutomationInputState>()
@@ -603,15 +611,106 @@ class BrowserSessionManager private constructor() {
     /** An automated file pick: the next file chooser [webView] opens receives [files] instead of showing a picker. */
     private class PendingChooser(val webView: WebView, val files: List<Uri>, val result: CompletableDeferred<JSONObject>)
 
+    /**
+     * One-shot wrapper around a WebView file chooser [ValueCallback]. Guarantees the callback is invoked at most once
+     * on the main thread so WebView never throws "Duplicate showFileChooser result" or stays stuck waiting.
+     */
+    class ActiveFileChooser internal constructor(
+        val webView: WebView,
+        internal val hostActivity: Activity,
+        private val callback: ValueCallback<Array<Uri>>,
+        val params: WebChromeClient.FileChooserParams?,
+        private val onFinished: (ActiveFileChooser) -> Unit
+    ) {
+        private val delivered = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        val isFinished: Boolean get() = delivered.get()
+
+        fun finish(uris: Array<Uri>?) {
+            if (!delivered.compareAndSet(false, true)) return
+            onFinished(this)
+            val deliver = Runnable {
+                runCatching { callback.onReceiveValue(uris) }
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) deliver.run()
+            else Handler(Looper.getMainLooper()).post(deliver)
+        }
+    }
+
     @Volatile
     private var pendingChooser: PendingChooser? = null
+
+    var fileUploadEnabled by mutableStateOf(true)
+        private set
+    private var settingsLoaded = false
+
+    private val userChooserLock = Any()
+    private val userFileChooserHandlers = java.util.IdentityHashMap<Activity, (ActiveFileChooser) -> Boolean>()
+    @Volatile
+    private var activeUserChooser: ActiveFileChooser? = null
+
+    fun loadSettingsIfNeeded(context: Context) {
+        if (settingsLoaded) return
+        settingsLoaded = true
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_BROWSER, Context.MODE_PRIVATE)
+        fileUploadEnabled = prefs.getBoolean(KEY_FILE_UPLOAD_ENABLED, true)
+    }
+
+    fun setFileUploadEnabled(context: Context, enabled: Boolean) {
+        settingsLoaded = true
+        fileUploadEnabled = enabled
+        context.applicationContext
+            .getSharedPreferences(PREFS_BROWSER, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_FILE_UPLOAD_ENABLED, enabled)
+            .apply()
+        if (!enabled) cancelAllUserFileChoosers()
+    }
+
+    fun registerFileChooserHandler(activity: Activity, handler: (ActiveFileChooser) -> Boolean) {
+        synchronized(userChooserLock) {
+            userFileChooserHandlers[activity] = handler
+        }
+    }
+
+    fun unregisterFileChooserHandler(activity: Activity, handler: (ActiveFileChooser) -> Boolean) {
+        val toCancel: ActiveFileChooser?
+        synchronized(userChooserLock) {
+            if (userFileChooserHandlers[activity] === handler) {
+                userFileChooserHandlers.remove(activity)
+            }
+            toCancel = activeUserChooser?.takeIf { it.hostActivity === activity }
+        }
+        toCancel?.finish(null)
+    }
+
+    private fun cancelUserFileChooserFor(webView: WebView?) {
+        if (webView == null) return
+        val toCancel = synchronized(userChooserLock) {
+            activeUserChooser?.takeIf { it.webView === webView }
+        }
+        toCancel?.finish(null)
+    }
+
+    private fun cancelAllUserFileChoosers() {
+        val toCancel = synchronized(userChooserLock) { activeUserChooser }
+        toCancel?.finish(null)
+    }
 
     fun init(context: Context) {
         appContext = context.applicationContext
         // no longer on for good: only while plugins, browser_mcp or REA use DevTools (WebDebug); debug builds keep it on
         if (ai.antigem.BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
+        loadSettingsIfNeeded(context)
         loadShortcutsIfNeeded(context)
         ChromeBrowserStore.loadIfNeeded(context)
+        // the Automation endpoint listens again if the user left it on (off the main thread; once)
+        ai.antigem.ui.browser.mcp.CdpEndpoint.restore(context)
+    }
+
+    /** Safe one-time init for entry points (like floating chat) that may open a browser tab before MainActivity ran. */
+    fun ensureInitialized(context: Context) {
+        if (appContext == null) init(context)
     }
 
     private fun effectiveProfileName(tab: BrowserTabSession): String =
@@ -717,10 +816,14 @@ class BrowserSessionManager private constructor() {
     }
 
     fun closeAllTabs() {
+        cancelAllUserFileChoosers()
+        // tabs is cleared below, before this post runs: work on a copy
+        val closing = tabs.toList()
         mainHandler.post {
-            tabs.forEach { tabToRemove ->
+            closing.forEach { tabToRemove ->
                 try {
-                    setAutomationInput(tabToRemove, false)
+                    // now, not posted again: the WebView is destroyed just below
+                    restoreAutomationInput(tabToRemove.id)
                     tabToRemove.webView?.onPause()
                     tabToRemove.webView?.let { wv ->
                         (wv.parent as? ViewGroup)?.removeView(wv)
@@ -740,6 +843,7 @@ class BrowserSessionManager private constructor() {
         val index = tabs.indexOfFirst { it.id == tabId }
         if (index == -1) return false
         val tabToRemove = tabs[index]
+        cancelUserFileChooserFor(tabToRemove.webView)
         setAutomationInput(tabToRemove, false)
         tabToRemove.pendingDialog?.answer(false)
         tabToRemove.pendingDialog = null
@@ -784,9 +888,10 @@ class BrowserSessionManager private constructor() {
      * typed history. Speed-dial shortcuts are kept. Ends with one fresh, empty tab.
      */
     fun clearAllBrowsingData(context: Context, onDone: () -> Unit = {}) {
+        cancelAllUserFileChoosers()
         mainHandler.post {
             val ctx = context.applicationContext
-            tabs.forEach { setAutomationInput(it, false) }
+            tabs.forEach { restoreAutomationInput(it.id) }
             // HTTP cache is shared by all WebViews, but clearing it needs an instance
             val tabView = tabs.firstNotNullOfOrNull { it.webView }
             val cacheView = tabView ?: WebView(ctx)
@@ -1182,13 +1287,23 @@ class BrowserSessionManager private constructor() {
 
     /** Whether a DevTools session (the extension host's or the browser MCP's) may be attached to [tab]. */
     private fun hasDevTools(tab: BrowserTabSession) =
-        BrowserExtensionManager.instance.isHostRunning() || BrowserCdp.isAttached(tab.id)
+        BrowserExtensionManager.instance.isHostRunning() || BrowserCdp.isAttached(tab.id) ||
+            ai.antigem.data.rea.ReaWebBridge.hasDevTools(tab.id)
 
     /** Detaches every DevTools session from [tab] (Google sign-in must load without one), then runs [then] on the main thread. */
     private fun releaseDevTools(tab: BrowserTabSession, then: () -> Unit) {
+        // REA's and the Automation endpoint's connections to this tab (closing a socket does not block)
+        ai.antigem.data.rea.ReaWebBridge.releaseTab(tab.id)
         BrowserCdp.releaseThen(tab.id) {
             if (BrowserExtensionManager.instance.isHostRunning()) BrowserExtensionManager.instance.releaseTab(tab, then) else then()
         }
+    }
+
+    /** Sets what [tab] does not load ([ResourceBlocker] flags). Main thread; images switch at once, the rest from the next request. */
+    fun setResourceBlocking(tab: BrowserTabSession, mask: Int) {
+        if (tab.blockMask != mask) tab.blockedCount.set(0)
+        tab.blockMask = mask
+        tab.webView?.settings?.blockNetworkImage = mask and ResourceBlocker.IMAGES != 0
     }
 
     fun toggleDesktopMode(tab: BrowserTabSession?, context: Context? = null) {
@@ -1268,6 +1383,7 @@ class BrowserSessionManager private constructor() {
 
     @SuppressLint("SetJavaScriptEnabled")
     fun createWebView(context: Context, tab: BrowserTabSession, isDark: Boolean, loadInitialUrl: Boolean = true): WebView {
+        cancelUserFileChooserFor(tab.webView)
         try {
             tab.webView?.let { old ->
                 (old.parent as? ViewGroup)?.removeView(old)
@@ -1357,6 +1473,8 @@ class BrowserSessionManager private constructor() {
                 javaScriptCanOpenWindowsAutomatically = !browserCfg.blockPopups || BrowserIdentity.isStrictInAppGoogleDomain(tab.url)
 
                 BrowserIdentity.applyTo(this, context, tab.isDesktopMode)
+                // an agent's browser_open_url block=["images"] (popups inherit it from their opener)
+                blockNetworkImage = tab.blockMask and ResourceBlocker.IMAGES != 0
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     isAlgorithmicDarkeningAllowed = false
@@ -1559,7 +1677,23 @@ class BrowserSessionManager private constructor() {
                     tab.cancelLoadingWatchdog(mainHandler)
                     tab.lastError = err
                     tab.isLoading = false
-                    return super.onRenderProcessGone(view, detail)
+                    // every WebView of the app shares one renderer: one that leaves its death unhandled (returns false)
+                    // makes Chromium kill the whole app, also when another view's page (a chat block) was what died.
+                    // This view can't be used again: it leaves its tab, which builds a new one when it is shown again
+                    // (ensureWebViewAttached)
+                    if (view != null) {
+                        cancelUserFileChooserFor(view)
+                        if (tab.webView === view) tab.webView = null
+                        ai.antigem.ui.components.ChatWebViewCache.destroyView(view, rendererAlive = false)
+                    }
+                    return true
+                }
+
+                // Resources an agent asked this tab not to load (browser_open_url block=…): one field read while it blocks nothing
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                    val mask = tab.blockMask
+                    if (mask == 0 || request == null) return null
+                    return ResourceBlocker.check(mask, request)?.also { tab.blockedCount.incrementAndGet() }
                 }
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -1661,6 +1795,8 @@ class BrowserSessionManager private constructor() {
                         profileName = tab.profileName
                     ).also {
                         it.isDesktopMode = tab.isDesktopMode
+                        it.blockMask = tab.blockMask
+                        it.openerTabId = tab.id
                     }
                     // the opener's context: the Activity it is shown in now, not the one it was made on
                     transport.webView = createWebView(view?.context ?: context, popupTab, isDark, loadInitialUrl = false)
@@ -1727,15 +1863,50 @@ class BrowserSessionManager private constructor() {
                     filePathCallback: ValueCallback<Array<Uri>>?,
                     fileChooserParams: FileChooserParams?
                 ): Boolean {
-                    // Answer an automated upload for this tab without a picker; otherwise the normal picker
+                    // Answer an automated upload for this tab without a picker
                     val pending = pendingChooser?.takeIf { it.webView === webView }
-                        ?: return super.onShowFileChooser(webView, filePathCallback, fileChooserParams)
-                    pendingChooser = null
-                    val multiple = fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE
-                    val given = if (multiple) pending.files else pending.files.take(1)
-                    filePathCallback?.onReceiveValue(given.toTypedArray())
-                    pending.result.complete(JSONObject().put("multiple", multiple).put("given", given.size)
-                        .put("accept", JSONArray(fileChooserParams?.acceptTypes.orEmpty().filter { it.isNotBlank() })))
+                    if (pending != null) {
+                        pendingChooser = null
+                        val multiple = fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE
+                        val given = if (multiple) pending.files else pending.files.take(1)
+                        filePathCallback?.onReceiveValue(given.toTypedArray())
+                        pending.result.complete(JSONObject().put("multiple", multiple).put("given", given.size)
+                            .put("accept", JSONArray(fileChooserParams?.acceptTypes.orEmpty().filter { it.isNotBlank() })))
+                        return true
+                    }
+
+                    if (!fileUploadEnabled || !tab.isOnScreen || webView == null || filePathCallback == null) {
+                        return false
+                    }
+                    val hostActivity = activityOf(webView) ?: return false
+                    val handler = synchronized(userChooserLock) { userFileChooserHandlers[hostActivity] }
+                        ?: return false
+
+                    // Cancel any stale prior chooser before opening a new one so WebView never hangs
+                    val previous = synchronized(userChooserLock) { activeUserChooser }
+                    previous?.finish(null)
+
+                    val request = ActiveFileChooser(
+                        webView = webView,
+                        hostActivity = hostActivity,
+                        callback = filePathCallback,
+                        params = fileChooserParams,
+                        onFinished = { finished ->
+                            synchronized(userChooserLock) {
+                                if (activeUserChooser === finished) activeUserChooser = null
+                            }
+                        }
+                    )
+                    synchronized(userChooserLock) { activeUserChooser = request }
+
+                    val launched = runCatching { handler(request) }.getOrDefault(false)
+                    if (!launched) {
+                        synchronized(userChooserLock) {
+                            if (activeUserChooser === request) activeUserChooser = null
+                        }
+                        // Return false only if the handler didn't already complete the callback
+                        return request.isFinished
+                    }
                     return true
                 }
             }
@@ -2215,7 +2386,12 @@ class BrowserSessionManager private constructor() {
         return context as? Activity
     }
 
-    /** Native input/gesture lock for Flow automation; JavaScript focus and trusted touch still work. */
+    /**
+     * Native input/gesture lock for Flow automation; JavaScript focus and trusted touch still work. Like the agent lock
+     * ([ai.antigem.ui.browser.mcp.BrowserAgentLock]) only this tab's page is cut off from the keyboard (no focus, no
+     * input connection, inputmode=none): the app window is left alone so chat and Jarvis keep their keyboard while a
+     * plugin drives the browser.
+     */
     fun setAutomationInput(tab: BrowserTabSession, enabled: Boolean) {
         mainHandler.post {
             if (!enabled || !tab.aiBusy) {
@@ -2224,17 +2400,14 @@ class BrowserSessionManager private constructor() {
             }
             val view = tab.webView ?: return@post
             val previous = automationInputStates[tab.id]
-            val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             if (previous?.view !== view) {
                 automationInputStates[tab.id] = AutomationInputState(
                     view, view.isFocusable, view.isFocusableInTouchMode,
-                    view.settings.supportZoom(), view.settings.builtInZoomControls,
-                    previous?.softInputMode ?: activityOf(view)?.window?.attributes?.softInputMode,
-                    previous?.altFocusableIm ?: activityOf(view)?.window?.attributes?.flags?.let {
-                        it and WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM != 0
-                    }
+                    view.settings.supportZoom(), view.settings.builtInZoomControls
                 )
-                imm?.hideSoftInputFromWindow(view.windowToken, 0)
+                val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                // Only hide a keyboard the page opened: the user may be typing elsewhere in the app
+                if (view.hasFocus()) imm?.hideSoftInputFromWindow(view.windowToken, 0)
                 view.clearFocus()
                 view.isFocusableInTouchMode = false
                 view.isFocusable = false
@@ -2243,33 +2416,27 @@ class BrowserSessionManager private constructor() {
             }
             view.settings.setSupportZoom(false)
             view.settings.builtInZoomControls = false
-            // Block IME interaction at the window too: newly mounted picker inputs can focus
-            // before the page's inputmode observer runs.
-            activityOf(view)?.window?.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
-            activityOf(view)?.window?.setSoftInputMode(
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
-            )
             view.evaluateJavascript(BrowserAutomationScripts.inputLock(true), null)
         }
     }
 
+    /** Main thread. A destroyed WebView throwing here must not break the caller (closing tabs). */
     private fun restoreAutomationInput(tabId: String): Boolean {
         val state = automationInputStates.remove(tabId) ?: return false
         val view = state.view
-        view.evaluateJavascript(BrowserAutomationScripts.inputLock(false), null)
-        view.clearFocus()
-        view.settings.setSupportZoom(state.supportZoom)
-        view.settings.builtInZoomControls = state.builtInZoomControls
-        view.isFocusableInTouchMode = state.focusableInTouchMode
-        view.isFocusable = state.focusable
-        state.softInputMode?.let { activityOf(view)?.window?.setSoftInputMode(it) }
-        state.altFocusableIm?.let { enabled ->
-            val flag = WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
-            activityOf(view)?.window?.setFlags(if (enabled) flag else 0, flag)
-        }
-        val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-        imm?.hideSoftInputFromWindow(view.windowToken, 0)
-        imm?.restartInput(view)
+        runCatching {
+            view.evaluateJavascript(BrowserAutomationScripts.inputLock(false), null)
+            val hadFocus = view.hasFocus()
+            view.clearFocus()
+            view.settings.setSupportZoom(state.supportZoom)
+            view.settings.builtInZoomControls = state.builtInZoomControls
+            view.isFocusableInTouchMode = state.focusableInTouchMode
+            view.isFocusable = state.focusable
+            val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            // Only a keyboard the page had: hiding by window token would also close the user's chat keyboard
+            if (hadFocus) imm?.hideSoftInputFromWindow(view.windowToken, 0)
+            imm?.restartInput(view)
+        }.onFailure { Log.w(TAG, "restoring automation input for tab $tabId", it) }
         return true
     }
 

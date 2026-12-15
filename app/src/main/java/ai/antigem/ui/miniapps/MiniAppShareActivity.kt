@@ -5,7 +5,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import ai.antigem.SafeComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.lifecycle.lifecycleScope
@@ -25,7 +25,7 @@ import ai.antigem.i18n.L
  * "Mini app" in Android's share sheet: pick which mini app gets what was shared. Files are copied into that app's
  * own folder (data/inbox/…), text and links go along as they are; the app gets it as an `intent` event.
  */
-class MiniAppShareActivity : ComponentActivity() {
+class MiniAppShareActivity : SafeComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val type = intent.type ?: "*/*"
@@ -88,12 +88,14 @@ class MiniAppShareActivity : ComponentActivity() {
         }
         val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
         setContent {
-            MaterialTheme(colorScheme = ThemeManager.schemeOf(ThemeManager.themeFor(dark))) {
-                ActionSheet(
-                    title = L.miniapps.miniAppShareActivity.sendToAMiniApp,
-                    items = targets.map { NativeDialog.SheetItem(it.id, it.name, if (it.signed) "▣" else "◇", false) },
-                    onDismiss = { finish() },
-                ) { id -> deliver(targets.first { it.id == id }, type, text, subject, stream) }
+            ai.antigem.i18n.ProvideAppLanguageDirection {
+                MaterialTheme(colorScheme = ThemeManager.schemeOf(ThemeManager.themeFor(dark))) {
+                    ActionSheet(
+                        title = L.miniapps.miniAppShareActivity.sendToAMiniApp,
+                        items = targets.map { NativeDialog.SheetItem(it.id, it.name, if (it.signed) "▣" else "◇", false) },
+                        onDismiss = { finish() },
+                    ) { id -> deliver(targets.first { it.id == id }, type, text, subject, stream) }
+                }
             }
         }
     }

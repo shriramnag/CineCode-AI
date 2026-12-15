@@ -84,7 +84,7 @@ object ConversationExportHelper {
                 ExportFormat.HTML -> generateHtml(title, conversationId, messages)
             }
 
-            // Save to Downloads/AntiGem/Exports
+            // Save to Downloads/CineCode-AI/Exports
             val (savedUri, mimeType, savedFileName) = saveToAntiGemExports(context, fileName, content, format.mimeType)
 
             withContext(Dispatchers.Main) {
@@ -145,7 +145,7 @@ object ConversationExportHelper {
                 val contentValues = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                     put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AntiGem/Exports")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/CineCode-AI/Exports")
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
 
@@ -164,7 +164,7 @@ object ConversationExportHelper {
 
                 return Triple(itemUri, mimeType, fileName)
             } else {
-                val downloadsDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AntiGem/Exports")
+                val downloadsDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "CineCode-AI/Exports")
                 if (!downloadsDir.exists()) downloadsDir.mkdirs()
                 val targetFile = File(downloadsDir, fileName)
                 targetFile.writeBytes(bytes)

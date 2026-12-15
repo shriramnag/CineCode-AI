@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Hub
@@ -63,11 +64,14 @@ import ai.antigem.ui.claude.ClaudeCard
 import ai.antigem.ui.components.CodexAccent
 import kotlinx.coroutines.launch
 import ai.antigem.i18n.L
+import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.search.searchableSetting
 
 /** The pages of Settings → Codex (each opens from the Codex row list). */
 enum class CodexSettingsPage(private val titleText: () -> String, private val subtitleText: () -> String) {
     ACCOUNT({ L.common.accountCli }, { L.codex.settings.signInWithChatgptInstallUpdate }),
     USAGE({ L.codex.settings.usageLimits }, { L.codex.settings.howMuchOfYourPlansLimits }),
+    PROVIDERS({ L.codex.providers.customProviders }, { L.codex.providers.customProvidersSubtitle }),
     PERMISSIONS({ L.common.permissions }, { L.codex.settings.whatCodexAsksBeforeActingIn }),
     MCP({ L.common.mcpServers }, { L.codex.settings.toolsCodexCanCallPresetsAnd }),
     PLUGINS({ L.common.plugins }, { L.codex.settings.installPluginsFromCodexCatalogOr }),
@@ -84,6 +88,7 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
     val account by backend.account.collectAsState()
     val limits by backend.rateLimits.collectAsState()
     val mode by backend.prefs.permissionMode.collectAsState()
+    val providers by backend.providers.collectAsState()
     var mcp by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) {
         backend.refreshStatus()
@@ -91,15 +96,25 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
     }
     fun row(page: CodexSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =
         ai.antigem.ui.settings.SettingsRowItem(icon, CodexAccent, page.title, value, valueColor) { onOpen(page) }
-    val ready = state == CodexState.READY
+    val usingCustomApi = account == null && state.isReadyViaApi(null, providers.any { it.models.isNotEmpty() })
+    val accountLabel = when {
+        account?.isApiKey == true -> L.codex.settings.openaiApiKey
+        account != null -> account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it plan" } ?: L.common.signedIn
+        usingCustomApi -> CodexState.SIGNED_OUT.label
+        else -> state.label
+    }
+    val accountColor = when {
+        usingCustomApi -> MaterialTheme.colorScheme.onSurfaceVariant
+        state == CodexState.READY -> CodexAccent
+        else -> MaterialTheme.colorScheme.error
+    }
     ai.antigem.ui.settings.SettingsRowList(
         cardBg = cardBg,
         groups = listOf(
             listOf(
-                row(CodexSettingsPage.ACCOUNT, Icons.Outlined.AccountCircle,
-                    if (account != null) account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it plan" } ?: L.common.signedIn else state.label,
-                    if (ready) CodexAccent else MaterialTheme.colorScheme.error),
-                row(CodexSettingsPage.USAGE, Icons.Outlined.DataUsage, limits?.primary?.let { "${it.usedPercent.toInt()}% used" })
+                row(CodexSettingsPage.ACCOUNT, Icons.Outlined.AccountCircle, accountLabel, accountColor),
+                row(CodexSettingsPage.USAGE, Icons.Outlined.DataUsage, limits?.primary?.let { "${it.usedPercent.toInt()}% used" }),
+                row(CodexSettingsPage.PROVIDERS, Icons.Outlined.Cloud, providers.size.takeIf { it > 0 }?.let { L.codex.providers.countProviders(it) })
             ),
             listOf(
                 row(CodexSettingsPage.PERMISSIONS, Icons.Outlined.Tune, codexModeLabel(mode)),
@@ -127,6 +142,10 @@ fun CodexSettingsScreen(
         CodexPluginsPage(backend)
         return
     }
+    if (page == CodexSettingsPage.PROVIDERS) {
+        CodexProvidersPage(backend)
+        return
+    }
     if (page == CodexSettingsPage.SKILLS) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -141,6 +160,7 @@ fun CodexSettingsScreen(
     val state by backend.state.collectAsState()
     val status by backend.status.collectAsState()
     val account by backend.account.collectAsState()
+    val providers by backend.providers.collectAsState()
     val limits by backend.rateLimits.collectAsState()
     val login by backend.login.collectAsState()
     val mode by backend.prefs.permissionMode.collectAsState()
@@ -168,7 +188,10 @@ fun CodexSettingsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // ---- CLI (install, update, restart)
-        if (page == CodexSettingsPage.ACCOUNT) ClaudeCard {
+        if (page == CodexSettingsPage.ACCOUNT) ClaudeCard(Modifier.searchableSetting(
+            SettingsSection.CODEX_PAGE, L.codex.settings.codexCli, hint = L.codex.settings.restartingEndsRepliesThatAreRunning,
+            keywords = "install update restart version", page = "ACCOUNT"
+        )) {
             Text(L.codex.settings.codexCli, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(
                 listOfNotNull(status?.version?.let { L.codex.settings.codexValue(it) }, if (status?.running == true) "running" else if (status?.installed == true) L.codex.settings.startsWhenNeeded else null)
@@ -224,7 +247,7 @@ fun CodexSettingsScreen(
             job?.let { j ->
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    (if (j.kind == "update") L.common.update else L.common.install) + ": " + when {
+                    (when (j.kind) { "update" -> L.common.update; "uninstall" -> L.common.uninstall; else -> L.common.install }) + ": " + when {
                         j.running -> "running…"
                         j.exit_code == 0 -> "done"
                         else -> "failed"
@@ -251,6 +274,8 @@ fun CodexSettingsScreen(
 
         // ---- account
         if (page == CodexSettingsPage.ACCOUNT) ClaudeCard {
+            val apiKeyAuth = account?.isApiKey == true
+            val usingCustomApi = account == null && state.isReadyViaApi(null, providers.any { it.models.isNotEmpty() })
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ai.antigem.ui.agents.AgentMark(AgentKind.CODEX, size = 40.dp)
                 Spacer(Modifier.width(12.dp))
@@ -258,11 +283,17 @@ fun CodexSettingsScreen(
                     Text(L.common.codex, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text(
                         when {
+                            apiKeyAuth -> L.codex.settings.openaiApiKey
                             account != null -> listOfNotNull(account?.email, account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it plan" }).joinToString(" · ").ifBlank { L.common.signedIn }
+                            usingCustomApi -> L.common.notSignedInCustomApiConfigured
                             else -> state.label
                         },
                         fontSize = 12.sp,
-                        color = if (state == CodexState.READY) CodexAccent else MaterialTheme.colorScheme.error
+                        color = when {
+                            usingCustomApi -> MaterialTheme.colorScheme.onSurfaceVariant
+                            state == CodexState.READY -> CodexAccent
+                            else -> MaterialTheme.colorScheme.error
+                        }
                     )
                 }
                 if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -293,7 +324,7 @@ fun CodexSettingsScreen(
                     Text(l.url, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
                 }
-                state == CodexState.SIGNED_OUT -> {
+                state == CodexState.SIGNED_OUT || usingCustomApi || (state == CodexState.READY && apiKeyAuth) -> {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         L.codex.settings.signInWithTheChatgptAccount,
@@ -301,11 +332,19 @@ fun CodexSettingsScreen(
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        val signInModifier = if (apiKeyAuth) Modifier.searchableSetting(
+                            SettingsSection.CODEX_PAGE, L.codex.settings.switchToChatgpt,
+                            keywords = "login subscription switch account api key", page = "ACCOUNT"
+                        ) else Modifier.searchableSetting(
+                            SettingsSection.CODEX_PAGE, L.codex.settings.signInWithChatgpt,
+                            keywords = "login subscription account", page = "ACCOUNT"
+                        )
                         Button(
+                            modifier = signInModifier,
                             onClick = { backend.startLogin(deviceCode = remote) },
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = CodexAccent, contentColor = Color.White)
-                        ) { Text(L.codex.settings.signInWithChatgpt) }
+                        ) { Text(if (apiKeyAuth) L.codex.settings.switchToChatgpt else L.codex.settings.signInWithChatgpt) }
                         Spacer(Modifier.width(8.dp))
                         if (!remote) TextButton(onClick = { backend.startLogin(deviceCode = true) }) { Text(L.codex.settings.useACode) }
                     }
@@ -316,18 +355,33 @@ fun CodexSettingsScreen(
                         modifier = Modifier.padding(top = 6.dp)
                     )
                 }
-                account != null -> {
-                    Spacer(Modifier.height(8.dp))
-                    var confirmSignOut by remember { mutableStateOf(false) }
-                    OutlinedButton(onClick = { confirmSignOut = true }, shape = RoundedCornerShape(12.dp)) { Text(L.common.signOut) }
-                    if (confirmSignOut) {
-                        ai.antigem.ui.agents.ConfirmSignOutDialog(
-                            AgentKind.CODEX.label(), account?.email,
-                            onConfirm = { backend.logout() }, onDismiss = { confirmSignOut = false }
-                        )
-                    }
+            }
+            if (l == null && account != null && state != CodexState.SIGNED_OUT) {
+                Spacer(Modifier.height(8.dp))
+                var confirmSignOut by remember { mutableStateOf(false) }
+                OutlinedButton(onClick = { confirmSignOut = true }, shape = RoundedCornerShape(12.dp)) { Text(L.common.signOut) }
+                if (confirmSignOut) {
+                    ai.antigem.ui.agents.ConfirmSignOutDialog(
+                        AgentKind.CODEX.label(), account?.email,
+                        onConfirm = { backend.logout() }, onDismiss = { confirmSignOut = false }
+                    )
                 }
             }
+        }
+        if (page == CodexSettingsPage.ACCOUNT && status?.installed == true) {
+            ai.antigem.ui.agents.AgentUninstallCard(
+                agentName = L.common.codex,
+                jobRunning = jobRunning,
+                uninstalling = jobRunning && job?.kind == "uninstall",
+                loadInfo = { backend.uninstallInfo() },
+                onConfirmUninstall = { deleteData -> backend.startCliJob("uninstall", deleteData) },
+                modifier = Modifier.searchableSetting(
+                    SettingsSection.CODEX_PAGE,
+                    L.codex.settings.uninstallCodex,
+                    keywords = "uninstall remove delete free storage",
+                    page = "ACCOUNT"
+                )
+            )
         }
 
         // ---- usage
@@ -361,7 +415,10 @@ fun CodexSettingsScreen(
         }
 
         // ---- approvals for new chats
-        if (page == CodexSettingsPage.PERMISSIONS) ClaudeCard {
+        if (page == CodexSettingsPage.PERMISSIONS) ClaudeCard(Modifier.searchableSetting(
+            SettingsSection.CODEX_PAGE, L.common.approvals, hint = L.codex.settings.whatCodexAsksBeforeActingEach,
+            keywords = "permission mode sandbox ask auto", page = "PERMISSIONS"
+        )) {
             Text(L.common.approvals, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(L.codex.settings.whatCodexAsksBeforeActingEach,
                 fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))

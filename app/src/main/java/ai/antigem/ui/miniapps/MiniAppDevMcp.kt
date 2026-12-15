@@ -150,7 +150,7 @@ object MiniAppDevMcp {
             listOf("developer"), false,
             "developer" to prop("string", "Developer or team name shown to people who install the apps.")))
         put(tool("miniapp_key_backup",
-            "Open the key backup on the phone: the user types a password there and the key is saved to Download/AntiGem (kept even if AntiGem is uninstalled) " +
+            "Open the key backup on the phone: the user types a password there and the key is saved to Download/CineCode-AI (kept even if CineCode-AI is uninstalled) " +
                 "and can be shared to Drive or email. You never see the key or the password.",
             emptyList(), false))
         put(tool("miniapp_sign",
@@ -669,7 +669,7 @@ object MiniAppDevMcp {
         if (!MiniAppSigning.hasKey(context)) throw ToolError("There is no developer key yet: miniapp_key_create")
         withContext(Dispatchers.Main) { context.startActivity(MiniAppsActivity.keyIntent(context, "backup")) }
         return JSONObject().put("opened", "key backup")
-            .put("note", "The backup screen is open on the phone. The user types a password there; the key is saved to Download/AntiGem and can be shared to Drive or email. " +
+            .put("note", "The backup screen is open on the phone. The user types a password there; the key is saved to Download/CineCode-AI and can be shared to Drive or email. " +
                 "Ask them to do it, then check miniapp_key_status. Never ask for the password.")
     }
 

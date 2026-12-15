@@ -1,11 +1,19 @@
 package ai.antigem.ui.browser
 
+import ai.antigem.ui.components.showFilePickerUnavailable
+import ai.antigem.ui.components.tryLaunchFilePicker
 import android.Manifest
 import android.accounts.AccountManager
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ClipData
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.MediaStore
 import android.provider.Settings
 import android.speech.RecognizerIntent
 import android.util.Log
@@ -14,6 +22,9 @@ import android.webkit.*
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -145,6 +156,7 @@ fun BrowserScreen(
     var findInPageQuery by remember { mutableStateOf("") }
     var findActiveMatch by remember { mutableIntStateOf(0) }
     var findTotalMatches by remember { mutableIntStateOf(0) }
+    var showCdpEndpoint by remember { mutableStateOf(false) }
     var isControlsVisible by remember { mutableStateOf(true) }
     val chromeCustomTabBound by ChromeCustomTabHelper.isBound.collectAsState()
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -158,8 +170,9 @@ fun BrowserScreen(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    // Initialize speed dial shortcuts, Chrome store, and typed history from storage
+    // Initialize speed dial shortcuts, Chrome store, typed history, and browser settings from storage
     LaunchedEffect(Unit) {
+        sessionManager.loadSettingsIfNeeded(context)
         sessionManager.loadShortcutsIfNeeded(context)
         sessionManager.loadHistoryIfNeeded(context)
         ChromeBrowserStore.loadIfNeeded(context)
@@ -169,6 +182,153 @@ fun BrowserScreen(
         ChromeThemeMode.LIGHT -> false
         ChromeThemeMode.DARK -> true
         ChromeThemeMode.SYSTEM -> appDarkTheme
+    }
+
+    val hostActivity = remember(context) {
+        var c: Context? = context
+        while (c is ContextWrapper && c !is Activity) c = c.baseContext
+        c as? Activity
+    }
+    val chooserState = remember { BrowserFileChooserState() }
+    val pickerContract = remember { ActivityResultContracts.StartActivityForResult() }
+    val permissionContract = remember { ActivityResultContracts.RequestPermission() }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(contract = pickerContract) { result ->
+        val req = chooserState.activeRequest
+        chooserState.activeRequest = null
+        val camFile = chooserState.pendingCameraFile
+        val camUri = chooserState.pendingCameraUri
+        val allowMultiple = req?.params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
+        val (uris, usedCameraFile) = extractPickedUris(
+            resultCode = result.resultCode,
+            data = result.data,
+            allowMultiple = allowMultiple,
+            cameraFile = camFile,
+            cameraUri = camUri
+        )
+        chooserState.clearTempCameraFile(deleteFile = !usedCameraFile)
+        req?.finish(uris)
+    }
+
+    fun launchPickerIntent(
+        request: BrowserSessionManager.ActiveFileChooser,
+        primaryIntent: Intent,
+        fallbackIntent: Intent?
+    ): Boolean {
+        chooserState.activeRequest = request
+        val launchedPrimary = runCatching { filePickerLauncher.tryLaunchFilePicker(primaryIntent) }.getOrDefault(false)
+        if (launchedPrimary) return true
+        chooserState.clearTempCameraFile(deleteFile = true)
+        if (fallbackIntent != null && fallbackIntent !== primaryIntent) {
+            val launchedFallback = runCatching { filePickerLauncher.tryLaunchFilePicker(fallbackIntent) }.getOrDefault(false)
+            if (launchedFallback) return true
+        }
+        val allowMultiple = request.params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
+        val launchedPlain = runCatching {
+            filePickerLauncher.tryLaunchFilePicker(buildFallbackPickerIntent(allowMultiple))
+        }.getOrDefault(false)
+        if (launchedPlain) return true
+        chooserState.activeRequest = null
+        showFilePickerUnavailable(context)
+        return false
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(contract = permissionContract) { granted ->
+        val req = chooserState.pendingCaptureRequest ?: return@rememberLauncherForActivityResult
+        val video = chooserState.pendingCaptureVideo
+        val fallback = chooserState.pendingCaptureFallbackIntent
+        chooserState.clearPendingCapture()
+        if (req.isFinished) return@rememberLauncherForActivityResult
+
+        val launched = if (granted) {
+            val target = createBrowserCaptureTarget(context, video)
+            if (target != null) {
+                chooserState.pendingCameraFile = target.first
+                chooserState.pendingCameraUri = target.second
+                launchPickerIntent(req, buildCameraCaptureIntent(target.second, video), fallback)
+            } else {
+                fallback?.let { launchPickerIntent(req, it, null) } ?: false
+            }
+        } else {
+            fallback?.let { launchPickerIntent(req, it, null) } ?: false
+        }
+        if (!launched) req.finish(null)
+    }
+
+    val currentFileChooserHandler by rememberUpdatedState<(BrowserSessionManager.ActiveFileChooser) -> Boolean> { request ->
+        chooserState.cancelAll()
+        val params = request.params
+        val allowMultiple = params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
+        val mimeTypes = parseAcceptedMimeTypes(params)
+        val acceptsAll = mimeTypes.isEmpty()
+        val acceptsImage = mimeTypes.any { it.startsWith("image/") }
+        val acceptsVideo = mimeTypes.any { it.startsWith("video/") }
+        val contentIntent = buildContentPickerIntent(mimeTypes, allowMultiple)
+        val isCapture = params?.isCaptureEnabled == true && (acceptsImage || acceptsVideo || acceptsAll)
+        val hasCameraPerm = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (isCapture) {
+            val video = acceptsVideo && !acceptsImage
+            if (hasCameraPerm) {
+                val target = createBrowserCaptureTarget(context, video)
+                if (target != null) {
+                    chooserState.pendingCameraFile = target.first
+                    chooserState.pendingCameraUri = target.second
+                    launchPickerIntent(request, buildCameraCaptureIntent(target.second, video), contentIntent)
+                } else {
+                    launchPickerIntent(request, contentIntent, null)
+                }
+            } else {
+                chooserState.pendingCaptureRequest = request
+                chooserState.pendingCaptureVideo = video
+                chooserState.pendingCaptureFallbackIntent = contentIntent
+                val asked = runCatching {
+                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                }.isSuccess
+                if (asked) {
+                    true
+                } else {
+                    chooserState.clearPendingCapture()
+                    launchPickerIntent(request, contentIntent, null)
+                }
+            }
+        } else {
+            val offerCamera = hasCameraPerm && (acceptsImage || acceptsVideo)
+            val video = acceptsVideo && !acceptsImage
+            val captureTarget = if (offerCamera) createBrowserCaptureTarget(context, video) else null
+            val chooserTitle = params?.title?.takeIf { it.isNotBlank() }
+            val intentToLaunch = if (captureTarget != null) {
+                chooserState.pendingCameraFile = captureTarget.first
+                chooserState.pendingCameraUri = captureTarget.second
+                val camIntent = buildCameraCaptureIntent(captureTarget.second, video)
+                Intent.createChooser(contentIntent, chooserTitle).apply {
+                    putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(camIntent))
+                }
+            } else if (chooserTitle != null) {
+                Intent.createChooser(contentIntent, chooserTitle)
+            } else {
+                contentIntent
+            }
+            launchPickerIntent(request, intentToLaunch, contentIntent)
+        }
+    }
+
+    DisposableEffect(hostActivity) {
+        if (hostActivity == null) {
+            onDispose { chooserState.cancelAll() }
+        } else {
+            val handler: (BrowserSessionManager.ActiveFileChooser) -> Boolean = { req ->
+                currentFileChooserHandler(req)
+            }
+            sessionManager.registerFileChooserHandler(hostActivity, handler)
+            onDispose {
+                sessionManager.unregisterFileChooserHandler(hostActivity, handler)
+                chooserState.cancelAll()
+            }
+        }
     }
 
     // Ensure at least one tab exists when opening browser
@@ -818,7 +978,7 @@ fun BrowserScreen(
                         }
 
                         BrowserBarIconButton(
-                            icon = Icons.Rounded.MoreHoriz,
+                            icon = Icons.Rounded.Menu,
                             contentDescription = L.browser.screen.moreOptions,
                             tint = if (showMoreMenu) accentBlue else barContentColor,
                             onClick = { showMoreMenu = true }
@@ -836,6 +996,7 @@ fun BrowserScreen(
                 .imePadding()
         ) {
             // Persistent WebViews in fixed full-screen overlay architecture
+            val coveredForTalkBack = ai.antigem.ui.components.LocalCoveredForTalkBack.current
             tabs.forEach { tab ->
                 key(tab.id) {
                     val isActive = tab.id == activeTabId
@@ -883,9 +1044,10 @@ fun BrowserScreen(
                                     container.addView(wv)
                                 }
                                 tab.webView = wv
-                                // the page inside a WebView isn't in Compose's tree: hide a background tab's from TalkBack here
+                                // the page inside a WebView isn't in Compose's tree: hide a background tab's (or one under
+                                // the page overview) from TalkBack here
                                 container.importantForAccessibility =
-                                    if (tabOnScreen && !isAddressFocused) android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                                    if (tabOnScreen && !isAddressFocused && !coveredForTalkBack) android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                                     else android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                                 wv.setBackgroundColor(android.graphics.Color.WHITE)
                                 @Suppress("DEPRECATION")
@@ -917,6 +1079,7 @@ fun BrowserScreen(
                         if (tab.blocksUserInput) {
                             BrowserAiLockOverlay(
                                 busy = tab.aiBusy,
+                                onScreen = isActive && isVisible,
                                 onUnlock = { tab.userUnlocked = true }
                             )
                         }
@@ -1060,6 +1223,7 @@ fun BrowserScreen(
             activeTab = activeTab,
             hasActivePage = hasActivePage,
             isBookmarked = ChromeBrowserStore.isBookmarked(activeTab?.url.orEmpty()),
+            fileUploadEnabled = sessionManager.fileUploadEnabled,
             onDismiss = { showMoreMenu = false },
             onNewTab = { addNewTab() },
             onNewIncognitoTab = { addNewTab(isIncognito = true) },
@@ -1099,6 +1263,9 @@ fun BrowserScreen(
                     }
                 }
             },
+            onToggleFileUpload = { enabled ->
+                sessionManager.setFileUploadEnabled(context, enabled)
+            },
             onClearTabCache = {
                 sessionManager.refreshCurrentSiteFresh(activeTab)
                 android.widget.Toast.makeText(context, L.browser.screen.tabCacheCleared, android.widget.Toast.LENGTH_SHORT).show()
@@ -1117,6 +1284,7 @@ fun BrowserScreen(
                 sessionManager.switchGoogleAuthUser(context, activeTab, authUserIndex = 1)
             },
             onClearBrowsingData = { showClearDataConfirm = true },
+            onAutomationEndpoint = { showCdpEndpoint = true },
             onCloseBrowser = { onClose() }
         )
     }
@@ -1235,6 +1403,10 @@ fun BrowserScreen(
         )
     }
 
+    if (showCdpEndpoint) {
+        ai.antigem.ui.browser.mcp.CdpEndpointSheet(onDismiss = { showCdpEndpoint = false })
+    }
+
     if (showClearDataConfirm) {
         AlertDialog(
             onDismissRequest = { showClearDataConfirm = false },
@@ -1332,6 +1504,7 @@ private fun BrowserMenuSheet(
     activeTab: BrowserTab?,
     hasActivePage: Boolean,
     isBookmarked: Boolean,
+    fileUploadEnabled: Boolean,
     onDismiss: () -> Unit,
     onNewTab: () -> Unit,
     onNewIncognitoTab: () -> Unit,
@@ -1343,12 +1516,14 @@ private fun BrowserMenuSheet(
     onSharePage: () -> Unit,
     onToggleDesktop: () -> Unit,
     onToggleDevTools: () -> Unit,
+    onToggleFileUpload: (Boolean) -> Unit,
     onClearTabCache: () -> Unit,
     onOpenInChrome: () -> Unit,
     onSwitchGoogleAccount: () -> Unit,
     onResetGoogleSession: () -> Unit,
     onSwitchAuthUserSecond: () -> Unit,
     onClearBrowsingData: () -> Unit,
+    onAutomationEndpoint: () -> Unit,
     onCloseBrowser: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1646,6 +1821,30 @@ private fun BrowserMenuSheet(
                             color = dividerColor
                         )
                     }
+                    val endpoint by ai.antigem.ui.browser.mcp.CdpEndpoint.state.collectAsState()
+                    BrowserMenuRow(
+                        icon = Icons.Rounded.Hub,
+                        title = L.browser.cdp.menuTitle,
+                        subtitle = if (endpoint.enabled) L.browser.cdp.menuOn else L.browser.cdp.menuOff,
+                        onClick = { closeThen(onAutomationEndpoint) }
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 60.dp),
+                        thickness = 0.5.dp,
+                        color = dividerColor
+                    )
+                    BrowserMenuToggleRow(
+                        icon = Icons.Rounded.UploadFile,
+                        title = L.browser.screen.fileUploads,
+                        subtitle = if (fileUploadEnabled) L.browser.screen.allowSitesToOpenTheFilePicker else L.browser.screen.fileUploadsDisabled,
+                        checked = fileUploadEnabled,
+                        onCheckedChange = onToggleFileUpload
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 60.dp),
+                        thickness = 0.5.dp,
+                        color = dividerColor
+                    )
                     BrowserMenuRow(
                         icon = Icons.Rounded.CleaningServices,
                         title = L.browser.screen.clearTabCache,
@@ -1776,6 +1975,194 @@ private fun BrowserMenuRow(
             }
         }
     }
+}
+
+@Composable
+private fun BrowserMenuToggleRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val color = MaterialTheme.colorScheme.onSurface
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange
+            )
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = color.copy(alpha = 0.8f),
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(22.dp))
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = color
+            )
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null
+        )
+    }
+}
+
+private class BrowserFileChooserState {
+    var activeRequest: BrowserSessionManager.ActiveFileChooser? = null
+    var pendingCameraFile: File? = null
+    var pendingCameraUri: Uri? = null
+
+    var pendingCaptureRequest: BrowserSessionManager.ActiveFileChooser? = null
+    var pendingCaptureVideo: Boolean = false
+    var pendingCaptureFallbackIntent: Intent? = null
+
+    fun clearTempCameraFile(deleteFile: Boolean) {
+        if (deleteFile) {
+            runCatching { pendingCameraFile?.delete() }
+        }
+        pendingCameraFile = null
+        pendingCameraUri = null
+    }
+
+    fun clearPendingCapture() {
+        pendingCaptureRequest = null
+        pendingCaptureVideo = false
+        pendingCaptureFallbackIntent = null
+    }
+
+    fun cancelAll() {
+        val active = activeRequest
+        activeRequest = null
+        val pendingCapture = pendingCaptureRequest
+        clearPendingCapture()
+        clearTempCameraFile(deleteFile = true)
+        active?.finish(null)
+        if (pendingCapture != null && pendingCapture !== active) {
+            pendingCapture.finish(null)
+        }
+    }
+}
+
+private fun parseAcceptedMimeTypes(params: WebChromeClient.FileChooserParams?): List<String> {
+    val rawTokens = params?.acceptTypes.orEmpty()
+        .flatMap { it.split(',') }
+        .map { it.trim().lowercase() }
+        .filter { it.isNotEmpty() }
+    if (rawTokens.isEmpty()) return emptyList()
+
+    val resolved = LinkedHashSet<String>()
+    val mimeMap = MimeTypeMap.getSingleton()
+    for (token in rawTokens) {
+        if (token == "*/*" || token == "*") return emptyList()
+        if (token.startsWith(".")) {
+            val ext = token.removePrefix(".")
+            val mime = mimeMap.getMimeTypeFromExtension(ext) ?: return emptyList()
+            resolved.add(if (mime == "image/jpg") "image/jpeg" else mime)
+        } else if (token.contains('/')) {
+            resolved.add(if (token == "image/jpg") "image/jpeg" else token)
+        } else {
+            return emptyList()
+        }
+    }
+    return resolved.toList()
+}
+
+private fun buildContentPickerIntent(mimeTypes: List<String>, allowMultiple: Boolean): Intent {
+    return Intent(Intent.ACTION_GET_CONTENT).apply {
+        addCategory(Intent.CATEGORY_OPENABLE)
+        when {
+            mimeTypes.isEmpty() -> type = "*/*"
+            mimeTypes.size == 1 -> type = mimeTypes[0]
+            else -> {
+                type = "*/*"
+                putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes.toTypedArray())
+            }
+        }
+        if (allowMultiple) {
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+    }
+}
+
+private fun buildFallbackPickerIntent(allowMultiple: Boolean): Intent =
+    Intent(Intent.ACTION_GET_CONTENT).apply {
+        addCategory(Intent.CATEGORY_OPENABLE)
+        type = "*/*"
+        if (allowMultiple) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+    }
+
+private fun createBrowserCaptureTarget(context: Context, video: Boolean): Pair<File, Uri>? = runCatching {
+    val dir = File(context.cacheDir, "browser-capture").apply {
+        mkdirs()
+        val cutoff = System.currentTimeMillis() - 86_400_000L
+        listFiles()?.forEach { old -> if (old.lastModified() < cutoff) old.delete() }
+    }
+    val file = File(
+        dir,
+        (if (video) "VID_" else "IMG_") + System.currentTimeMillis() + if (video) ".mp4" else ".jpg"
+    )
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    file to uri
+}.getOrNull()
+
+private fun buildCameraCaptureIntent(uri: Uri, video: Boolean): Intent {
+    val action = if (video) MediaStore.ACTION_VIDEO_CAPTURE else MediaStore.ACTION_IMAGE_CAPTURE
+    return Intent(action).apply {
+        putExtra(MediaStore.EXTRA_OUTPUT, uri)
+        addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        clipData = ClipData.newRawUri("", uri)
+    }
+}
+
+private fun extractPickedUris(
+    resultCode: Int,
+    data: Intent?,
+    allowMultiple: Boolean,
+    cameraFile: File?,
+    cameraUri: Uri?
+): Pair<Array<Uri>?, Boolean> {
+    if (resultCode != Activity.RESULT_OK) {
+        return null to false
+    }
+    val collected = ArrayList<Uri>()
+    data?.clipData?.let { clip ->
+        for (i in 0 until clip.itemCount) {
+            clip.getItemAt(i)?.uri?.let { collected.add(it) }
+        }
+    }
+    if (collected.isEmpty()) {
+        data?.data?.let { collected.add(it) }
+    }
+    if (collected.isEmpty()) {
+        WebChromeClient.FileChooserParams.parseResult(resultCode, data)?.let { parsed ->
+            collected.addAll(parsed)
+        }
+    }
+    if (collected.isNotEmpty()) {
+        val result = if (allowMultiple) collected.toTypedArray() else arrayOf(collected[0])
+        return result to false
+    }
+    if (cameraFile != null && cameraUri != null && cameraFile.exists() && cameraFile.length() > 0L) {
+        return arrayOf(cameraUri) to true
+    }
+    return null to false
 }
 
 @Composable
@@ -2982,12 +3369,16 @@ fun BrowserDiagnosticOverlay(
  * it offers a temporary unlock.
  */
 @Composable
-private fun BrowserAiLockOverlay(busy: Boolean, onUnlock: () -> Unit) {
+private fun BrowserAiLockOverlay(busy: Boolean, onScreen: Boolean, onUnlock: () -> Unit) {
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        keyboardController?.hide()
-        focusManager.clearFocus(force = true)
+    // Only while this tab is on screen: the browser stays composed behind chat/Jarvis, and hide()/clearFocus act on
+    // the whole app, so a plugin starting in the background would close the keyboard the user is typing with
+    androidx.compose.runtime.LaunchedEffect(onScreen) {
+        if (onScreen) {
+            keyboardController?.hide()
+            focusManager.clearFocus(force = true)
+        }
     }
     Box(
         modifier = Modifier

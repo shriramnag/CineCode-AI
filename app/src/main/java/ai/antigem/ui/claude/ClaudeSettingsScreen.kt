@@ -27,9 +27,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.Pets
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.PhoneAndroid
@@ -99,6 +101,7 @@ import ai.antigem.data.agent.claude.ClaudeConfigManager
 import ai.antigem.data.agent.claude.ClaudeMcpAddRequest
 import ai.antigem.data.agent.claude.ClaudePluginAction
 import ai.antigem.data.agent.claude.ClaudePreferences
+import ai.antigem.data.remote.McpDeviceId
 import ai.antigem.theme.ClaudeTerracotta
 import ai.antigem.theme.GeminiBlue
 import ai.antigem.theme.GeminiPurple
@@ -114,6 +117,17 @@ import ai.antigem.i18n.L
 import ai.antigem.ui.components.label
 import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.components.toggleRowSemantics
+import ai.antigem.ui.settings.McpDeviceIdWarning
+import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.currentMcpDeviceId
+import ai.antigem.ui.settings.search.SearchableSetting
+import ai.antigem.ui.settings.search.searchableSetting
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 
 /** Pages of the Claude Code settings. */
 enum class ClaudeSettingsPage(private val titleText: () -> String, private val subtitleText: () -> String) {
@@ -152,14 +166,15 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, onOpen: (Claude
         if (settings == null) deps.config.loadSettings()
     }
     val state by deps.account.state.collectAsState()
+    val providers by deps.backend.providers.collectAsState()
     val auth = status?.auth
+    val usingCustomApi = state == ClaudeStatus.SIGNED_OUT && providers.any { it.models.isNotEmpty() }
     val accountBadge = when (state) {
         ClaudeStatus.READY -> auth?.subscriptionType?.let { ai.antigem.ui.agents.claudePlanLabel(it) } ?: L.common.signedIn
         ClaudeStatus.SIGNED_OUT -> L.claude.settings.signedOut
         else -> state.label
     }
-    val accountColor = state.dotColor
-    val providers by deps.backend.providers.collectAsState()
+    val accountColor = if (usingCustomApi) MaterialTheme.colorScheme.onSurfaceVariant else state.dotColor
     val allowCount = settings?.let { deps.config.rules("allow").size } ?: 0
     fun row(page: ClaudeSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =
         ai.antigem.ui.settings.SettingsRowItem(icon, ClaudeAccent, page.title, value, valueColor) { onOpen(page) }
@@ -244,6 +259,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
     val busy by deps.account.isBusy.collectAsState()
     val job by deps.config.cliJob.collectAsState()
     val state by deps.account.state.collectAsState()
+    val providers by deps.backend.providers.collectAsState()
     var showLogin by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -251,7 +267,9 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
         deps.account.refreshUsage(force = true)
     }
 
-    ClaudeCard {
+    ClaudeCard(Modifier.searchableSetting(
+        SettingsSection.CLAUDE_PAGE, L.claude.settings.claudeCodeCli, keywords = "install update version", page = "ACCOUNT"
+    )) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(L.claude.settings.claudeCodeCli, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             IconButton(onClick = { deps.account.refreshStatus() }) { Icon(Icons.Outlined.Refresh, L.common.refresh) }
@@ -296,7 +314,10 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
         }
     }
 
-    ClaudeCard {
+    ClaudeCard(Modifier.searchableSetting(
+        SettingsSection.CLAUDE_PAGE, L.common.account, hint = L.claude.settings.signInWithYourClaudeSubscription,
+        keywords = "sign in login logout email subscription", page = "ACCOUNT"
+    )) {
         Text(L.common.account, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         val auth = status?.auth
@@ -321,7 +342,10 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
                 }
             }
         } else {
-            Hint(L.claude.settings.signInWithYourClaudeSubscription)
+            Hint(
+                if (state == ClaudeStatus.SIGNED_OUT && providers.any { it.models.isNotEmpty() }) L.common.notSignedInCustomApiConfigured
+                else L.claude.settings.signInWithYourClaudeSubscription
+            )
             Spacer(Modifier.height(8.dp))
             Button(onClick = { showLogin = true }, enabled = !state.isBlocking && state != ClaudeStatus.CHECKING && (!busy || state == ClaudeStatus.SIGNING_IN),
                 colors = ButtonDefaults.buttonColors(containerColor = ClaudeAccent)) {
@@ -334,7 +358,9 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
     val usageError by deps.account.usageError.collectAsState()
     val usageUpdatedAt by deps.account.usageUpdatedAt.collectAsState()
     if (usage != null || usageRefreshing || usageError != null) {
-        ClaudeCard {
+        ClaudeCard(Modifier.searchableSetting(
+            SettingsSection.CLAUDE_PAGE, L.claude.settings.planUsage, keywords = "limits quota weekly rate", page = "ACCOUNT"
+        )) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(L.claude.settings.planUsage, fontWeight = FontWeight.Bold)
@@ -367,6 +393,23 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
         }
     }
 
+    if (status?.installed == true) {
+        val jobRunning = job?.running == true
+        ai.antigem.ui.agents.AgentUninstallCard(
+            agentName = L.common.claudeCode,
+            jobRunning = jobRunning,
+            uninstalling = jobRunning && job?.kind == "uninstall",
+            loadInfo = { deps.config.uninstallInfo() },
+            onConfirmUninstall = { deleteData -> deps.config.startCliJob("uninstall", deleteData) },
+            modifier = Modifier.searchableSetting(
+                SettingsSection.CLAUDE_PAGE,
+                L.claude.settings.uninstallClaudeCode,
+                keywords = "uninstall remove delete free storage",
+                page = "ACCOUNT"
+            )
+        )
+    }
+
     if (showLogin) ClaudeLoginDialog(deps.account) { showLogin = false }
 }
 
@@ -394,7 +437,9 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
 
     Hint(L.claude.settings.theseApplyToNewClaudeChats)
 
-    ClaudeCard {
+    ClaudeCard(Modifier.searchableSetting(
+        SettingsSection.CLAUDE_PAGE, L.claude.settings.defaultModel, keywords = "opus sonnet haiku new chats", page = "DEFAULTS"
+    )) {
         SectionTitle(L.claude.settings.defaultModel)
         Spacer(Modifier.height(6.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -407,7 +452,9 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
         val levels = models.find { it.value == model }?.supportedEffortLevels ?: models.firstOrNull()?.supportedEffortLevels.orEmpty()
         if (levels.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
-            SectionTitle(L.claude.settings.defaultEffort)
+            SearchableSetting(SettingsSection.CLAUDE_PAGE, L.claude.settings.defaultEffort, keywords = "reasoning level", page = "DEFAULTS") {
+                SectionTitle(L.claude.settings.defaultEffort)
+            }
             Spacer(Modifier.height(6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 (listOf<String?>(null) + levels).forEach { level ->
@@ -418,7 +465,9 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.toggleRowSemantics(thinking, { deps.config.setValue("alwaysThinkingEnabled", JsonPrimitive(it)) })) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.searchableSetting(
+            SettingsSection.CLAUDE_PAGE, L.common.thinking, hint = L.claude.settings.reasonBeforeAnswering, keywords = "extended reasoning", page = "DEFAULTS"
+        ).toggleRowSemantics(thinking, { deps.config.setValue("alwaysThinkingEnabled", JsonPrimitive(it)) })) {
             Column(Modifier.weight(1f)) {
                 SectionTitle(L.common.thinking)
                 Hint(L.claude.settings.reasonBeforeAnswering)
@@ -428,16 +477,18 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
         }
     }
 
-    ClaudeCard {
+    ClaudeCard(Modifier.searchableSetting(
+        SettingsSection.CLAUDE_PAGE, L.claude.settings.defaultPermissionMode, keywords = "auto accept edits plan approval", page = "DEFAULTS"
+    )) {
         SectionTitle(L.claude.settings.defaultPermissionMode)
         Spacer(Modifier.height(6.dp))
         ClaudeChatBackend.PERMISSION_MODES.forEach { (value, label) ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { deps.config.setDefaultMode(value) }
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).selectable(selected = value == mode, role = Role.RadioButton) { deps.config.setDefaultMode(value) }
                     .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                androidx.compose.material3.RadioButton(selected = value == mode, onClick = { deps.config.setDefaultMode(value) })
+                androidx.compose.material3.RadioButton(selected = value == mode, onClick = { deps.config.setDefaultMode(value) }, modifier = Modifier.mergedIntoRow())
                 Column {
                     Text(label, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                     Hint(permissionModeDescription(value))
@@ -447,7 +498,10 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
     }
 
     if (styles.isNotEmpty()) {
-        ClaudeCard {
+        ClaudeCard(Modifier.searchableSetting(
+            SettingsSection.CLAUDE_PAGE, L.claude.settings.outputStyle, hint = L.claude.settings.howClaudeWritesItsReplies,
+            keywords = "explanatory learning reply format", page = "DEFAULTS"
+        )) {
             SectionTitle(L.claude.settings.outputStyle)
             Hint(L.claude.settings.howClaudeWritesItsReplies)
             Spacer(Modifier.height(6.dp))
@@ -461,7 +515,10 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
         }
     }
 
-    ClaudeCard {
+    ClaudeCard(Modifier.searchableSetting(
+        SettingsSection.CLAUDE_PAGE, L.claude.settings.dictationLanguage, hint = L.claude.settings.languageCodeForVoiceInputIn,
+        keywords = "voice speech locale", page = "DEFAULTS"
+    )) {
         SectionTitle(L.claude.settings.dictationLanguage)
         Hint(L.claude.settings.languageCodeForVoiceInputIn)
         Spacer(Modifier.height(6.dp))
@@ -490,7 +547,10 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
     ClaudeCard {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.toggleRowSemantics(sandbox?.enabled == true, { deps.config.setSandboxEnabled(it) }, enabled = sandbox?.available == true)
+            modifier = Modifier.searchableSetting(
+                SettingsSection.CLAUDE_PAGE, L.claude.settings.sandboxCommands, hint = L.claude.settings.runClaudesShellCommandsInAn,
+                keywords = "isolation safe shell bash", page = "PERMISSIONS"
+            ).toggleRowSemantics(sandbox?.enabled == true, { deps.config.setSandboxEnabled(it) }, enabled = sandbox?.available == true)
         ) {
             Column(Modifier.weight(1f)) {
                 SectionTitle(L.claude.settings.sandboxCommands)
@@ -513,7 +573,10 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
     }
 
     Hint(L.claude.settings.rulesUseTheCliSyntaxBash)
-    ClaudeCard {
+    ClaudeCard(Modifier.searchableSetting(
+        SettingsSection.CLAUDE_PAGE, L.claude.settings.addARule, hint = L.claude.settings.rulesUseTheCliSyntaxBash,
+        keywords = "permission allow deny ask", page = "PERMISSIONS"
+    )) {
         SectionTitle(L.claude.settings.addARule)
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(newRule, { newRule = it }, singleLine = true, placeholder = { Text(L.claude.settings.bashNpmRunTest) }, modifier = Modifier.fillMaxWidth())
@@ -554,7 +617,11 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
     val ops by deps.config.mcpOps.collectAsState()
     val addError by deps.config.mcpAddError.collectAsState()
     val cwd = activeProjectPath()
+    val scope = rememberCoroutineScope()
     var addDraft by remember { mutableStateOf<ClaudeMcpAddRequest?>(null) }
+    var editDraft by remember { mutableStateOf<ClaudeMcpAddRequest?>(null) }
+    var editError by remember { mutableStateOf<String?>(null) }
+    var savingEdit by remember { mutableStateOf(false) }
     var toDelete by remember { mutableStateOf<ai.antigem.data.agent.claude.ClaudeMcpServer?>(null) }
     var expandedTools by remember { mutableStateOf(setOf<String>()) }
     var expandedErrors by remember { mutableStateOf(setOf<String>()) }
@@ -570,22 +637,25 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
     }
 
     // quick presets, like the Antigravity MCP screen
-    val context = LocalContext.current
-    val deviceId = remember(context) { ai.antigem.data.remote.LocalServerAuth.key(context) }
+    val deviceId = currentMcpDeviceId()
     val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
-    val deviceHeaders = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
+    val deviceHeaders = mapOf(McpDeviceId.HEADER to deviceId)
     fun local(name: String, path: String) =
         ClaudeMcpAddRequest(name = name, transport = "http", url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = deviceHeaders)
-    val presets = listOf(
+    // the Network Interceptor preset only while it is on (Settings → Network Interceptor)
+    val netcapOn by ai.antigem.data.netcap.NetcapFeature.active.collectAsState()
+    val presets = listOfNotNull(
         ClaudeMcpPreset(L.common.pluginDeveloper, L.claude.settings.buildTestAntigemPlugins, Icons.Outlined.DeveloperMode, GeminiPurple, local(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
         ClaudeMcpPreset(L.common.miniAppDeveloper, L.claude.settings.buildTestSignMiniApps, Icons.Outlined.Apps, GeminiBlue, local(bridge.MINI_APP_DEVELOPER_MCP_NAME, "/mini_app_developer")),
         ClaudeMcpPreset(L.common.browser, L.common.controlTheInAppBrowser, Icons.Outlined.Language, GeminiBlue, local("browser_mcp", "/browser")),
         ClaudeMcpPreset(L.common.terminal, L.claude.settings.runCommandsInTheTerminal, Icons.Outlined.Terminal, QuotaGreen, local("terminal_mcp", "/terminal")),
         ClaudeMcpPreset(L.claude.settings.android, L.claude.settings.tapTypeReadThisPhone, Icons.Outlined.PhoneAndroid, ai.antigem.theme.AppColors.accentTeal, local(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
+        ClaudeMcpPreset(L.netcap.preset.title, L.netcap.preset.subtitle, Icons.Outlined.NetworkCheck, ai.antigem.theme.AppColors.accentIndigo, local(bridge.NETWORK_MCP_NAME, "/network")).takeIf { netcapOn },
         ClaudeMcpPreset(L.common.notesToDos, L.claude.settings.readEditYourNotes, Icons.Outlined.EditNote, ai.antigem.theme.AppColors.warning, local(bridge.NOTES_MCP_NAME, "/notes")),
         ClaudeMcpPreset(L.common.jarvis, L.claude.settings.voiceControlOfThisApp, Icons.Outlined.RecordVoiceOver, ai.antigem.theme.AppColors.accentTeal, local(bridge.JARVIS_MCP_NAME, "/jarvis")),
         ClaudeMcpPreset(L.common.theme, L.claude.settings.createSwitchAppThemes, Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentAlt, local(bridge.THEME_MCP_NAME, "/theme")),
         ClaudeMcpPreset(L.common.language, L.claude.settings.translateTheAppAddLanguages, Icons.Outlined.Translate, ai.antigem.theme.AppColors.accentTeal, local(bridge.LANGUAGE_MCP_NAME, "/language")),
+        ClaudeMcpPreset(L.pets.packs.mcpTitle, L.pets.packs.mcpSub, Icons.Outlined.Pets, ai.antigem.theme.AppColors.accentPink, local(bridge.PET_MCP_NAME, "/pet")),
         ClaudeMcpPreset(L.common.stitch, L.claude.settings.googleStitchUiDesignApiKey, Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentPink,
             ClaudeMcpAddRequest(name = "stitch", transport = "http", url = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to "")))
     )
@@ -619,7 +689,12 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
         )
         chooseWebViewExtension = false
     }
-    Text(L.common.quickPresets, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+    Text(
+        L.common.quickPresets, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+        modifier = Modifier.searchableSetting(
+            SettingsSection.CLAUDE_PAGE, L.common.quickPresets, keywords = "add mcp server browser terminal", page = "MCP"
+        )
+    )
     val tiles = listOf(
         ClaudeMcpPreset(L.common.customPluginMcp, L.common.pickAnInstalledPlugin, Icons.Outlined.Extension, ClaudeTerracotta, null),
     ) + presets +
@@ -702,19 +777,25 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
 
     servers.forEach { srv ->
         val op = ops[srv.name]
+        val cfg = srv.config
+        fun cfgStr(key: String) = (cfg?.get(key) as? JsonPrimitive)?.content
+        val url = cfgStr("url")
+        val transport = cfgStr("type") ?: if (url != null) "http" else "stdio"
+        val savedScope = (srv.scope ?: srv.source)?.takeIf { it == "user" || it == "project" || it == "local" }
+        val headers = (cfg?.get("headers") as? JsonObject)?.mapValues { (it.value as? JsonPrimitive)?.content.orEmpty() }.orEmpty()
+        val deviceIdOutdated = url != null && savedScope != null && transport != "stdio" &&
+            McpDeviceId.needsUpdate(url, headers, deviceId)
         val (statusColor, statusLabel) = when {
             op != null -> ClaudeAccent to op
+            srv.status == "disabled" -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f) to L.common.disabled
+            deviceIdOutdated -> QuotaRed to L.common.failed
             srv.status == "connected" -> QuotaGreen to L.claude.settings.connected
             srv.status == "pending" -> QuotaAmber to L.claude.settings.starting
             srv.status == "failed" -> QuotaRed to L.common.failed
             srv.status == "needs-auth" -> QuotaAmber to L.common.needsSignIn
-            srv.status == "disabled" -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f) to L.common.disabled
             else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f) to srv.status.ifBlank { L.claude.settings.unknown }.replaceFirstChar { it.uppercase() }
         }
-        val cfg = srv.config
-        fun cfgStr(key: String) = (cfg?.get(key) as? JsonPrimitive)?.content
-        val transport = cfgStr("type") ?: if (cfgStr("url") != null) "http" else "stdio"
-        val target = cfgStr("url") ?: listOfNotNull(cfgStr("command"),
+        val target = url ?: listOfNotNull(cfgStr("command"),
             (cfg?.get("args") as? kotlinx.serialization.json.JsonArray)?.joinToString(" ") { (it as? JsonPrimitive)?.content.orEmpty() }).joinToString(" ").trim()
         ClaudeCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -737,7 +818,9 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
                         if (srv.scope in setOf("user", "project", "local") || srv.status == "disabled") Switch(
                             checked = srv.status != "disabled",
                             onCheckedChange = { deps.config.setMcpEnabled(srv.name, it, cwd) },
-                            colors = SwitchDefaults.colors(checkedTrackColor = ClaudeAccent)
+                            colors = SwitchDefaults.colors(checkedTrackColor = ClaudeAccent),
+                            // TalkBack: which one this turns on or off
+                            modifier = Modifier.semantics { contentDescription = srv.name }
                         )
                         if (srv.scope in setOf("user", "project", "local")) IconButton(onClick = { toDelete = srv }) {
                             Icon(Icons.Outlined.Delete, L.common.remove, tint = QuotaRed.copy(alpha = 0.8f))
@@ -753,7 +836,16 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                 }
             }
-            srv.error?.takeIf { it.isNotBlank() }?.let { err ->
+            if (deviceIdOutdated) {
+                McpDeviceIdWarning(Modifier.padding(top = 8.dp))
+                TextButton(onClick = {
+                    editError = null
+                    editDraft = ClaudeMcpAddRequest(
+                        name = srv.name, scope = savedScope, transport = transport, url = url,
+                        headers = McpDeviceId.withCurrentHeader(headers, deviceId), cwd = cwd.orEmpty()
+                    )
+                }, enabled = op == null) { Text(L.common.edit) }
+            } else srv.error?.takeIf { it.isNotBlank() }?.let { err ->
                 val open = srv.name in expandedErrors
                 Spacer(Modifier.height(8.dp))
                 Surface(
@@ -798,6 +890,25 @@ private fun McpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOpenReaGr
             addDraft = null
         }
     }
+    editDraft?.let { draft ->
+        AddMcpDialog(
+            initial = draft,
+            cwd = cwd,
+            error = editError,
+            editDeviceId = true,
+            saving = savingEdit,
+            onDismiss = { editDraft = null }
+        ) { req ->
+            savingEdit = true
+            editError = null
+            scope.launch {
+                deps.config.updateMcpDeviceId(req, deviceId)
+                    .onSuccess { editDraft = null }
+                    .onFailure { editError = L.codex.mcp.couldNotSaveMessage(it.message) }
+                savingEdit = false
+            }
+        }
+    }
     toDelete?.let { srv ->
         AlertDialog(
             onDismissRequest = { toDelete = null },
@@ -839,6 +950,8 @@ private fun AddMcpDialog(
     initial: ClaudeMcpAddRequest,
     cwd: String?,
     error: String?,
+    editDeviceId: Boolean = false,
+    saving: Boolean = false,
     onDismiss: () -> Unit,
     onAdd: (ClaudeMcpAddRequest) -> Unit
 ) {
@@ -854,8 +967,15 @@ private fun AddMcpDialog(
         )
     }
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial.name.isBlank()) L.claude.settings.addMcpServer else L.claude.settings.addName(initial.name), fontWeight = FontWeight.Bold) },
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = {
+            val title = when {
+                editDeviceId -> L.codex.mcp.editName(initial.name)
+                initial.name.isBlank() -> L.claude.settings.addMcpServer
+                else -> L.claude.settings.addName(initial.name)
+            }
+            Text(title, fontWeight = FontWeight.Bold)
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 error?.let {
@@ -863,19 +983,23 @@ private fun AddMcpDialog(
                         Text(it, fontSize = 12.sp, color = QuotaRed, modifier = Modifier.padding(8.dp))
                     }
                 }
-                OutlinedTextField(name, { name = it.trim() }, label = { Text(L.common.name) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text(L.claude.settings.transport, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("stdio", "http", "sse").forEach { t ->
-                        ControlChip(t, highlighted = transport == t, color = if (transport == t) ClaudeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { transport = t })
+                if (editDeviceId) {
+                    Text(L.settings.mcpDeviceId.saveHint, style = MaterialTheme.typography.bodySmall)
+                } else {
+                    OutlinedTextField(name, { name = it.trim() }, label = { Text(L.common.name) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text(L.claude.settings.transport, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("stdio", "http", "sse").forEach { t ->
+                            ControlChip(t, highlighted = transport == t, color = if (transport == t) ClaudeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { transport = t })
+                        }
                     }
-                }
-                Text(L.claude.settings.availableIn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("user" to L.common.allProjects, "local" to L.claude.settings.thisProjectMe, "project" to L.claude.settings.thisProjectMcpJson2).forEach { (sc, label) ->
-                        val enabled = sc == "user" || cwd != null
-                        ControlChip(label, highlighted = scope == sc, color = if (scope == sc) ClaudeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.7f else 0.3f),
-                            onClick = { if (enabled) scope = sc })
+                    Text(L.claude.settings.availableIn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("user" to L.common.allProjects, "local" to L.claude.settings.thisProjectMe, "project" to L.claude.settings.thisProjectMcpJson2).forEach { (sc, label) ->
+                            val enabled = sc == "user" || cwd != null
+                            ControlChip(label, highlighted = scope == sc, color = if (scope == sc) ClaudeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.7f else 0.3f),
+                                onClick = { if (enabled) scope = sc })
+                        }
                     }
                 }
                 if (transport == "stdio") {
@@ -883,13 +1007,18 @@ private fun AddMcpDialog(
                     OutlinedTextField(pairs, { pairs = it }, label = { Text("Environment (KEY=value per line)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 } else {
                     OutlinedTextField(url, { url = it.trim() }, label = { Text(L.common.url) }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(pairs, { pairs = it }, label = { Text(L.claude.settings.headersNameValuePerLine) }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                        readOnly = editDeviceId, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(pairs, { pairs = it }, label = { Text(L.claude.settings.headersNameValuePerLine) }, minLines = 2,
+                        readOnly = editDeviceId, modifier = Modifier.fillMaxWidth())
                 }
             }
         },
         confirmButton = {
             Button(onClick = {
+                if (editDeviceId) {
+                    onAdd(initial)
+                    return@Button
+                }
                 val parts = command.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
                 val sep = if (transport == "stdio") "=" else ":"
                 val map = pairs.lines().mapNotNull { line ->
@@ -905,10 +1034,12 @@ private fun AddMcpDialog(
                         cwd = cwd.orEmpty()
                     )
                 )
-            }, enabled = name.isNotBlank() && (if (transport == "stdio") command.isNotBlank() else url.isNotBlank()),
-                colors = ButtonDefaults.buttonColors(containerColor = ClaudeAccent)) { Text(L.common.add) }
+            }, enabled = !saving && name.isNotBlank() && (if (transport == "stdio") command.isNotBlank() else url.isNotBlank()),
+                colors = ButtonDefaults.buttonColors(containerColor = ClaudeAccent)) {
+                Text(if (saving) L.common.saving else if (editDeviceId) L.common.save else L.common.add)
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(L.common.cancel) } }
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text(L.common.cancel) } }
     )
 }
 
@@ -947,7 +1078,8 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
     }
 
     // the catalog has thousands of plugins: search once typing pauses, off the main thread
-    val available = data?.plugins?.available.orEmpty()
+    // rows are keyed by plugin id: a marketplace that lists a plugin twice would crash the list
+    val available = remember(data) { data?.plugins?.available.orEmpty().distinctBy { it.key } }
     val searchIndex = remember(available) { available.map { p -> "${p.name}\n${p.description}\n${p.category.orEmpty()}".lowercase() } }
     var results by remember { mutableStateOf(available) }
     var searching by remember { mutableStateOf(false) }
@@ -981,6 +1113,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
         val byMarket = remember(d) {
             val availableIds = d.plugins.available.map { it.key }.toSet()
             (d.plugins.available + d.plugins.installed.filter { it.key !in availableIds })
+                .distinctBy { it.key }
                 .groupBy { it.key.substringAfter('@', "") }
                 .mapValues { (_, list) -> list.sortedBy { it.name.lowercase() } }
         }
@@ -1017,7 +1150,9 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                 else if (p.enabled != null) Switch(
                                     checked = p.enabled,
                                     onCheckedChange = { deps.config.pluginAction(if (it) "enable" else "disable", ClaudePluginAction(plugin = p.key, scope = p.scope)) },
-                                    colors = SwitchDefaults.colors(checkedTrackColor = ClaudeAccent)
+                                    colors = SwitchDefaults.colors(checkedTrackColor = ClaudeAccent),
+                                    // TalkBack: which one this turns on or off
+                                    modifier = Modifier.semantics { contentDescription = p.name.ifBlank { p.key } }
                                 )
                             }
                             if (p.description.isNotBlank()) Text(p.description, fontSize = 11.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -1067,7 +1202,10 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                         Hint(L.claude.settings.aMarketplaceIsACatalogOf)
                     }
                     item(key = "add") {
-                        ClaudeCard {
+                        ClaudeCard(Modifier.searchableSetting(
+                            SettingsSection.CLAUDE_PAGE, L.claude.settings.addAMarketplace, hint = L.claude.settings.githubOwnerRepoAGitUrl,
+                            keywords = "plugin catalog repository", page = "PLUGINS"
+                        )) {
                             SectionTitle(L.claude.settings.addAMarketplace)
                             Hint(L.claude.settings.githubOwnerRepoAGitUrl)
                             lastFailed?.let { failed ->
@@ -1207,7 +1345,10 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
     LaunchedEffect(cwd) { deps.config.loadAutoMemory(cwd) }
 
     // ---- CLAUDE.md
-    ClaudeCard {
+    ClaudeCard(Modifier.searchableSetting(
+        SettingsSection.CLAUDE_PAGE, L.claude.settings.instructionsClaudeMd, hint = L.claude.settings.rulesClaudeFollowsInEveryChat,
+        keywords = "rules prompt project", page = "MEMORY"
+    )) {
         SectionTitle(L.claude.settings.instructionsClaudeMd)
         Hint(L.claude.settings.rulesClaudeFollowsInEveryChat)
         Spacer(Modifier.height(8.dp))

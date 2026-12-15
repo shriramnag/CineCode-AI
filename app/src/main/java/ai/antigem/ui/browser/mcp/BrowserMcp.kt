@@ -61,7 +61,7 @@ object BrowserMcp {
         "answer it with browser_handle_dialog. Pass action_summary (a few words) on actions so the user can follow what you do. " +
         "Omit tab_id to use the active tab; browser_list_tabs lists all tabs."
 
-    private const val AGENT_VERSION = 10
+    private const val AGENT_VERSION = 11
     private const val PX_PER_TOKEN = 28
     private const val MAX_PX = 1568
     private const val MAX_TOKENS = 1568
@@ -123,9 +123,11 @@ object BrowserMcp {
     fun tools(): JSONArray = JSONArray().apply {
         put(tool("browser_list_tabs", "List the in-app browser's tabs: id, URL, title, which is active, loading state and view mode.", emptyList()))
         put(tool("browser_rea_connect",
-            "Switch on the DevTools bridge REA's website tools connect to (http://127.0.0.1:9222). It switches itself off after " +
-                "10 minutes without use, so call this first when REA's website tools can't connect. Works only while website " +
-                "analysis with REA is on in AntiGem (Settings → REA → Websites).", emptyList()))
+            "Switch on the DevTools connection REA's website tools use, and get its endpoint: pass it as their cdp_endpoint " +
+                "argument exactly as returned. It is a secret (never show it to the user), changes each time the connection " +
+                "is switched on, and the connection switches itself off after 10 minutes without use: call this again when " +
+                "REA's website tools can't connect. Works only while website analysis with REA is on in AntiGem " +
+                "(Settings → REA → Websites).", emptyList()))
         put(tool("browser_open_url",
             "Open a URL in the in-app browser and wait for it to load (up to 10 s), or move in a tab's history. Opens in the active " +
                 "tab unless new_tab=true or tab_id is given. Returns the tab id, final URL and title.",
@@ -135,6 +137,11 @@ object BrowserMcp {
             "new_tab" to prop("boolean", "Open in a new tab (default false)"),
             "mode" to prop("string", "View mode for the tab: mobile or desktop (wide desktop layout)", listOf("mobile", "desktop")),
             "desktop_mode" to prop("boolean", "Same as mode=desktop when true, mode=mobile when false"),
+            "block" to JSONObject().put("type", "array").put("description",
+                "Optional: what this tab should not load from now on, to save data and time on pages you only read: " +
+                    "images, media (video, audio), fonts, trackers (ads and analytics). The page itself always loads; popups " +
+                    "it opens inherit this. [] loads everything again. Leave it out when the user must see the page as it is.")
+                .put("items", JSONObject().put("type", "string").put("enum", JSONArray(listOf("images", "media", "fonts", "trackers")))),
             summaryProp,
         ))
         put(tool("browser_switch_tab", "Show this tab in the browser (make it the active tab).", listOf("tab_id"), "tab_id" to prop("string", "Tab to activate")))
@@ -164,10 +171,13 @@ object BrowserMcp {
             "query" to prop("string", "What to look for, in plain words"),
         ))
         put(tool("browser_get_page_text",
-            "Read the page's main text as plain text (the article or main content when the page has one): articles, docs, " +
-                "search results, messages. Has no refs; use browser_find or browser_read_page to act on things. Says when part of the " +
-                "text is hidden (collapsed sections, tabs); include_hidden=true reads that too.",
+            "Read the page's main text (the article or main content when the page has one): articles, docs, search results, " +
+                "messages. format=markdown keeps headings, lists, links, tables and code blocks (best for docs); format=links " +
+                "lists every link of the page once with its text (to pick where to go next). Has no refs; use browser_find or " +
+                "browser_read_page to act on things. Says when part of the text is hidden (collapsed sections, tabs); " +
+                "include_hidden=true reads that too.",
             emptyList(), tabId,
+            "format" to prop("string", "text (default: plain text), markdown, or links", listOf("text", "markdown", "links")),
             "max_chars" to prop("integer", "Maximum characters returned (default 50000)"),
             "include_hidden" to prop("boolean", "Also read hidden text: collapsed sections, inactive tabs, closed menus (default false)"),
         ))
@@ -317,7 +327,8 @@ object BrowserMcp {
                     } else {
                         ai.antigem.data.rea.ReaWebBridge.start(context)
                         val st = ai.antigem.data.rea.ReaWebBridge.state.value
-                        out.text(if (st.running) "The DevTools bridge for REA is on at ${st.endpoint}." else "Could not start it: ${st.error}")
+                        out.text(if (st.reaOn && st.reaEndpoint != null) "REA's DevTools connection is on. cdp_endpoint for REA's website tools " +
+                            "(a secret: pass it exactly, never show it): ${st.reaEndpoint}" else "Could not start it: ${st.error}")
                     }
                 }
                 "browser_open_url" -> openUrl(context, args, out)
@@ -354,7 +365,9 @@ object BrowserMcp {
                 "browser_get_page_text" -> {
                     val tab = pageTab!!
                     BrowserAgentIndicator.activity(tab.id, "Reading the text")
-                    out.text(agentText(context, tab, "pageText", args.optInt("max_chars", 50000), args.optBoolean("include_hidden", false)))
+                    val format = args.optString("format", "text").lowercase().ifBlank { "text" }
+                    if (format !in setOf("text", "markdown", "links")) throw ToolError("format must be text, markdown or links")
+                    out.text(agentText(context, tab, "pageText", args.optInt("max_chars", 50000), args.optBoolean("include_hidden", false), format))
                 }
                 "browser_computer" -> computer(context, pageTab!!, args, batch, out)
                 "browser_form_input" -> formInput(context, pageTab!!, args, out)
@@ -542,6 +555,14 @@ object BrowserMcp {
             args.has("desktop_mode") -> args.optBoolean("desktop_mode")
             else -> null
         }
+        val block = if (args.has("block")) {
+            try { ai.antigem.ui.browser.ResourceBlocker.parse(args.opt("block")) } catch (e: IllegalArgumentException) { throw ToolError(e.message ?: "bad block") }
+        } else null
+        // Back, forward and reload of a tab: blocking is set before the page loads again
+        if (block != null && url.lowercase() in setOf("back", "forward", "reload")) {
+            val t = tab(context, args)
+            withContext(Dispatchers.Main) { manager.setResourceBlocking(t, block) }
+        }
         val tab = when (url.lowercase()) {
             "back", "forward", "reload" -> {
                 val tab = tab(context, args)
@@ -559,7 +580,12 @@ object BrowserMcp {
             else -> {
                 val id = args.optString("tab_id").trim().ifEmpty { null }
                 if (id != null && withContext(Dispatchers.Main) { manager.tabs.none { it.id == id } }) throw ToolError(noTab(id))
-                withContext(Dispatchers.Main) { manager.openUrl(url, tabId = id, newTab = args.optBoolean("new_tab", false), desktopMode = desktop) }
+                withContext(Dispatchers.Main) {
+                    // the page loads in a posted task: blocking set right after openUrl applies to it
+                    manager.openUrl(url, tabId = id, newTab = args.optBoolean("new_tab", false), desktopMode = desktop).also { t ->
+                        if (block != null) manager.setResourceBlocking(t, block)
+                    }
+                }
             }
         }
         val opening = when (url.lowercase()) {
@@ -578,7 +604,10 @@ object BrowserMcp {
         val mode = if (tab.isDesktopMode) "desktop" else "mobile"
         val error = tab.lastError?.let { "\nThe page reported an error: ${it.description}" }.orEmpty()
         val lockState = if (tab.agentLocked) ", locked" else ""
-        out.text("Tab ${tab.id}: ${if (loaded) "loaded" else "still loading after 10 s"} $finalUrl — \"$title\" [$mode view$lockState]$error\n" +
+        val blocking = tab.blockMask.takeIf { it != 0 }?.let {
+            ", not loading ${ai.antigem.ui.browser.ResourceBlocker.describe(it)} (${tab.blockedCount.get()} requests blocked)"
+        }.orEmpty()
+        out.text("Tab ${tab.id}: ${if (loaded) "loaded" else "still loading after 10 s"} $finalUrl — \"$title\" [$mode view$lockState$blocking]$error\n" +
             "Next: browser_find or browser_read_page for refs, or browser_computer action=screenshot to see it.")
     }
 

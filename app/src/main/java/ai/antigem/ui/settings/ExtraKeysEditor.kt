@@ -52,7 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +68,8 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import kotlinx.coroutines.launch
 import ai.antigem.i18n.L
+import ai.antigem.ui.components.LocalTalkBackOn
+import ai.antigem.ui.components.a11yMinTouchTarget
 
 /**
  * Settings → Terminal → Extra keys and shortcuts: the terminal's keys above the keyboard (any number of rows, any keys,
@@ -152,7 +153,7 @@ fun ExtraKeysEditorDialog(onDismiss: () -> Unit) {
                                     ) { editing = r to i }
                                 }
                                 Box(
-                                    Modifier.width(30.dp).height(38.dp).clip(RoundedCornerShape(5.dp)).clickable(
+                                    Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).width(30.dp).height(38.dp).clip(RoundedCornerShape(5.dp)).clickable(
                                         onClickLabel = L.settings.extraKeys.addAKey, role = Role.Button
                                     ) { editing = r to row.size },
                                     contentAlignment = Alignment.Center
@@ -280,7 +281,7 @@ fun ExtraKeysEditorDialog(onDismiss: () -> Unit) {
 @Composable
 private fun KeyCell(label: String, popup: String?, modifier: Modifier, onClick: () -> Unit) {
     Box(
-        modifier.height(38.dp).clip(RoundedCornerShape(5.dp)).background(Color.White.copy(alpha = 0.06f))
+        modifier.a11yMinTouchTarget(LocalTalkBackOn.current).height(38.dp).clip(RoundedCornerShape(5.dp)).background(Color.White.copy(alpha = 0.06f))
             .clickable(onClickLabel = L.settings.extraKeys.changeTheKey, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -291,8 +292,8 @@ private fun KeyCell(label: String, popup: String?, modifier: Modifier, onClick: 
     }
 }
 
-/** Like the terminal's keys: white on a dark terminal theme. */
-private fun keyTextColor(): Color = if (AppColors.terminalBg.luminance() < 0.5f) Color.White else AppColors.editorText
+/** Like the terminal's keys: white on a dark terminal theme, the terminal's own text color on a light one. */
+private fun keyTextColor(): Color = AppColors.onTerminal(Color.White)
 
 @Composable
 private fun subtle() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)

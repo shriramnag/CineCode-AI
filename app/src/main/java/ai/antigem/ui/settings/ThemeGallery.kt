@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Landscape
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
@@ -28,7 +29,12 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.theme.AppTheme
 import ai.antigem.theme.BuiltInThemes
 import ai.antigem.theme.ThemeManager
+import ai.antigem.theme.themeCardWallpaper
 import ai.antigem.i18n.L
+import ai.antigem.ui.settings.search.searchTarget
+import ai.antigem.ui.settings.search.SearchableSetting
+import ai.antigem.ui.components.LocalTalkBackOn
+import ai.antigem.ui.components.a11yMinTouchTarget
 
 /**
  * Settings → Themes: pick the light theme and the dark theme from previews of every built-in and custom theme.
@@ -50,9 +56,21 @@ fun ThemeGallery(cardBg: Color, themeMode: String, onSetThemeMode: (String) -> U
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        GalleryHeader(L.settings.themeGallery.lightTheme, L.settings.themeGallery.usedInLightModeAndBy)
+        // what shows behind the chat: the theme's wallpaper, none, or the user's picture
+        ChatWallpaperCard(cardBg)
+        SearchableSetting(
+            SettingsSection.THEMES, L.settings.themeGallery.lightTheme, hint = L.settings.themeGallery.usedInLightModeAndBy,
+            keywords = "colors palette day"
+        ) {
+            GalleryHeader(L.settings.themeGallery.lightTheme, L.settings.themeGallery.usedInLightModeAndBy)
+        }
         ThemeGrid(all.filter { !it.dark }, lightId, cardBg, ::pick) { toDelete = it }
-        GalleryHeader(L.settings.themeGallery.darkTheme, L.settings.themeGallery.usedInDarkModeAndBy)
+        SearchableSetting(
+            SettingsSection.THEMES, L.settings.themeGallery.darkTheme, hint = L.settings.themeGallery.usedInDarkModeAndBy,
+            keywords = "colors palette night"
+        ) {
+            GalleryHeader(L.settings.themeGallery.darkTheme, L.settings.themeGallery.usedInDarkModeAndBy)
+        }
         ThemeGrid(all.filter { it.dark }, darkId, cardBg, ::pick) { toDelete = it }
         Text(
             L.settings.themeGallery.makeYourOwnAddTheTheme,
@@ -105,12 +123,15 @@ internal fun ThemeCard(t: AppTheme, selected: Boolean, cardBg: Color, modifier: 
     val shape = RoundedCornerShape(14.dp)
     Column(
         modifier
+            // a theme opened from Settings search
+            .searchTarget(SettingsSection.THEMES, t.name)
             .clip(shape)
             .background(cardBg)
             .border(if (selected) 2.dp else 1.dp, if (selected) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), shape)
             .clickable { onClick() }
     ) {
-        Box(Modifier.fillMaxWidth().height(84.dp).background(col("background")).padding(8.dp)) {
+        // the theme's background, and its wallpaper when it has one
+        Box(Modifier.fillMaxWidth().height(84.dp).background(col("background")).themeCardWallpaper(t).padding(8.dp)) {
             // a card with two text lines and a button
             Column(
                 Modifier.fillMaxWidth(0.72f).clip(RoundedCornerShape(8.dp)).background(col("card", col("surface"))).padding(7.dp),
@@ -152,6 +173,18 @@ internal fun ThemeCard(t: AppTheme, selected: Boolean, cardBg: Color, modifier: 
                     Icon(Icons.Filled.Star, L.settings.themeGallery.defaultTheme, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(11.dp))
                 }
             }
+            // a theme with a wallpaper (a "world"): a small landscape in the same corner (never the default and never
+            // custom, so it meets neither badge)
+            if (ai.antigem.theme.themeHasWallpaper(t)) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).size(18.dp)
+                        .clip(CircleShape).background(accent)
+                        .border(1.5.dp, col("background"), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Landscape, L.settings.chatWallpaper.withAWallpaper, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(11.dp))
+                }
+            }
             // a custom theme: a small brush in the same corner (a custom theme is never the default, so the two never
             // meet), instead of a "Custom" text line that made its card taller than the others
             if (!t.builtIn) {
@@ -171,8 +204,11 @@ internal fun ThemeCard(t: AppTheme, selected: Boolean, cardBg: Color, modifier: 
                     color = MaterialTheme.colorScheme.onSurface)
             }
             if (onDelete != null) {
-                Icon(Icons.Outlined.Delete, L.common.delete, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                    modifier = Modifier.size(18.dp).clip(CircleShape).clickable { onDelete() })
+                // TalkBack on: a 48dp target around the same 18dp icon
+                Box(Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(18.dp).clip(CircleShape).clickable { onDelete() }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Delete, L.common.delete, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                        modifier = Modifier.size(18.dp))
+                }
                 Spacer(Modifier.width(4.dp))
             }
             if (selected) Icon(Icons.Filled.CheckCircle, L.common.inUse, tint = accent, modifier = Modifier.size(18.dp))

@@ -1,7 +1,11 @@
 package ai.antigem.ui.notes
 
+import android.content.Context
+import android.net.Uri
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
+import ai.antigem.ui.components.rememberFilePickerLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -51,8 +55,17 @@ import ai.antigem.data.notes.NoteKind
 import ai.antigem.data.notes.NotesRepository
 import ai.antigem.data.notes.TodoItem
 import ai.antigem.theme.ClaudeTerracotta
+import ai.antigem.theme.chatPartBackground
+import ai.antigem.theme.pageWallpaper
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ai.antigem.i18n.L
+import java.io.ByteArrayOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private enum class NotesFilter(private val labelText: () -> String) { ALL({ L.notes.screen.all }), NOTES({ L.common.notes }), TODOS({ L.notes.screen.toDos }) ;
     val label: String get() = labelText()
@@ -90,6 +103,43 @@ fun NotesScreen(
         }
     }
 
+    fun say(message: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(message, duration = SnackbarDuration.Short)
+        }
+    }
+
+    // Export / import: a file the user keeps outside the app (the Linux environment backup doesn't hold the notes)
+    val exportFile = rememberFilePickerLauncher(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        uri ?: return@rememberFilePickerLauncher
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val out = context.contentResolver.openOutputStream(uri, "wt") ?: return@runCatching false
+                    out.use { it.write(NotesRepository.exportJson().toByteArray()) }
+                    true
+                }.getOrDefault(false)
+            }
+            say(if (ok) L.notes.screen.notesExported else L.notes.screen.couldntSaveTheFile)
+        }
+    }
+    val importFile = rememberFilePickerLauncher(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri ?: return@rememberFilePickerLauncher
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { readNotesFile(context, uri) }.mapCatching { NotesRepository.importJson(it).getOrThrow() }
+            }
+            say(result.fold(
+                onSuccess = { r ->
+                    if (r.added + r.updated == 0) L.notes.screen.nothingNewEveryNoteInThis
+                    else L.notes.screen.importedAddedNewUpdatedUpdated(r.added, r.updated)
+                },
+                onFailure = { L.notes.screen.couldntReadThisFileAsAntigem }
+            ))
+        }
+    }
+
     // A new note left untouched is dropped, and blank to-do rows are tidied away
     fun closeEditor() {
         focusManager.clearFocus()
@@ -119,8 +169,9 @@ fun NotesScreen(
     BackHandler(enabled = isVisible && openId != null) { closeEditor() }
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+        // the chat's wallpaper behind the page (Settings → Chat wallpaper); its background then lets it show through
+        modifier = modifier.fillMaxSize().pageWallpaper(),
+        containerColor = chatPartBackground(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbar, Modifier.navigationBarsPadding().imePadding()) }
     ) { padding ->
@@ -136,7 +187,9 @@ fun NotesScreen(
                     notes = notes,
                     onClose = onClose,
                     onOpen = { openId = it.id },
-                    onNew = { openNew(it) }
+                    onNew = { openNew(it) },
+                    onExport = { exportFile.launch("antigem_notes_" + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) + ".json") },
+                    onImport = { importFile.launch(arrayOf("*/*")) }
                 )
             }
         }
@@ -151,13 +204,16 @@ private fun NotesList(
     notes: List<Note>,
     onClose: () -> Unit,
     onOpen: (Note) -> Unit,
-    onNew: (NoteKind) -> Unit
+    onNew: (NoteKind) -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit
 ) {
     var filter by rememberSaveable { mutableStateOf(NotesFilter.ALL) }
     val chipsBounce = ai.antigem.ui.components.rememberBouncyOverscrollEffect()
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var showNewMenu by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val searchFocus = remember { FocusRequester() }
 
@@ -177,7 +233,9 @@ private fun NotesList(
     val others = shown.filterNot { it.pinned }
 
     Column(Modifier.fillMaxSize()) {
-        Surface(color = MaterialTheme.colorScheme.background, shadowElevation = 1.dp) {
+        // see-through over a wallpaper (no shadow then: it would show through as a grey band)
+        val barColor = chatPartBackground()
+        Surface(color = barColor, shadowElevation = if (barColor == Color.Transparent) 0.dp else 1.dp) {
             Column(Modifier.fillMaxWidth().statusBarsPadding()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
@@ -200,6 +258,22 @@ private fun NotesList(
                     } else {
                         Text(L.common.notes, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 4.dp).semantics { heading() })
                         IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, contentDescription = L.common.search) }
+                        Box {
+                            IconButton(onClick = { showMoreMenu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = L.common.more) }
+                            DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(L.notes.screen.exportNotes) },
+                                    leadingIcon = { Icon(Icons.Outlined.FileUpload, null) },
+                                    enabled = notes.isNotEmpty(),
+                                    onClick = { showMoreMenu = false; onExport() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(L.notes.screen.importNotes) },
+                                    leadingIcon = { Icon(Icons.Outlined.FileDownload, null) },
+                                    onClick = { showMoreMenu = false; onImport() }
+                                )
+                            }
+                        }
                     }
                 }
                 Row(
@@ -271,6 +345,24 @@ private fun NotesList(
                 }
             }
         }
+    }
+}
+
+/** The most an imported notes file may be: far more than real notes need, little enough not to run the phone out of memory. */
+private const val MAX_IMPORT_BYTES = 20 * 1024 * 1024
+
+private fun readNotesFile(context: Context, uri: Uri): String {
+    val input = context.contentResolver.openInputStream(uri) ?: error("Can't open the file")
+    return input.use { stream ->
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = stream.read(buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
+            check(out.size() <= MAX_IMPORT_BYTES) { "Too big for a notes file" }
+        }
+        out.toString("UTF-8")
     }
 }
 
@@ -387,7 +479,7 @@ private fun NoteEditor(note: Note, onBack: () -> Unit, onDelete: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Surface(color = MaterialTheme.colorScheme.background) {
+        Surface(color = chatPartBackground()) {
             Row(
                 Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically

@@ -130,7 +130,7 @@ fun ProjectPickerDialog(
                                 modifier = Modifier.semantics { heading() }
                             )
                             Text(
-                                text = L.components.projectPickerBottom.projectscountAvailableWorkspaceValue(projects.size, if (projects.size == 1) "" else "s"),
+                                text = L.components.projectPickerBottom.availableWorkspaces(projects.size),
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                             )
@@ -141,7 +141,7 @@ fun ProjectPickerDialog(
                         if (onRefresh != null) {
                             IconButton(
                                 onClick = onRefresh,
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(32.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
@@ -154,7 +154,7 @@ fun ProjectPickerDialog(
                         }
                         IconButton(
                             onClick = onDismiss,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(32.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Close,

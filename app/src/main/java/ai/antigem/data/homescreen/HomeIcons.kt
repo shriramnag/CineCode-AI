@@ -27,6 +27,8 @@ object HomeIcons {
         AgentKind.CLAUDE -> 0xFFD97757.toInt()
         AgentKind.OPENCODE -> 0xFF10B981.toInt()
         AgentKind.CODEX -> 0xFF8B5CF6.toInt()
+        AgentKind.LOCAL -> 0xFF0EA5E9.toInt()
+        AgentKind.DSH -> 0xFF4D6BFE.toInt()
     }
 
     fun agentLabel(agent: AgentKind): String = when (agent) {
@@ -34,6 +36,8 @@ object HomeIcons {
         AgentKind.CLAUDE -> "Claude Code"
         AgentKind.OPENCODE -> "OpenCode"
         AgentKind.CODEX -> "Codex"
+        AgentKind.LOCAL -> "On-device"
+        AgentKind.DSH -> "DeepSeek Harness"
     }
 
     /** One or two letters for a chat: the first letters of its first two words ("Fix login bug" → "FL"). */
@@ -46,15 +50,18 @@ object HomeIcons {
 
     fun action(context: Context, action: HomeAction): IconCompat = glyphIcon(context, action.color.toInt(), action.glyph)
 
-    fun glyphIcon(context: Context, color: Int, glyph: Int): IconCompat =
-        IconCompat.createWithAdaptiveBitmap(draw(context, color) { c, unit, size ->
+    fun glyphIcon(context: Context, color: Int, glyph: Int): IconCompat = IconCompat.createWithAdaptiveBitmap(glyphBitmap(context, color, glyph))
+
+    /** [glyph] in white on [color]'s gradient, as a 108dp adaptive-icon bitmap (also the icon dialog's built-in icons). */
+    fun glyphBitmap(context: Context, color: Int, glyph: Int): Bitmap =
+        draw(context, color) { c, unit, size ->
             val d = ContextCompat.getDrawable(context, glyph)?.mutate() ?: return@draw
             d.setTint(Color.WHITE)
             val g = (42 * unit).toInt()
             val left = ((size - g) / 2f).toInt()
             d.setBounds(left, left, left + g, left + g)
             d.draw(c)
-        })
+        }
 
     fun chat(context: Context, agent: AgentKind, title: String): IconCompat {
         val color = agentColor(agent)

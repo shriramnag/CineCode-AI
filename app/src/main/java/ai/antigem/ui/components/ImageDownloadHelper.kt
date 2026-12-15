@@ -68,7 +68,7 @@ object ImageDownloadHelper {
     }
 
     /**
-     * Saves a video (local path, file://, content:// or http(s) URL) to Downloads/AntiGem, streaming it to disk.
+     * Saves a video (local path, file://, content:// or http(s) URL) to Downloads/CineCode-AI, streaming it to disk.
      */
     fun downloadVideo(context: Context, videoSource: String, title: String, coroutineScope: CoroutineScope) {
         if (videoSource.isBlank()) {
@@ -97,7 +97,7 @@ object ImageDownloadHelper {
         }
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val safeTitle = title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(30).trimEnd('_')
-        val fileName = if (safeTitle.isNotBlank()) "VID_${safeTitle}_$timestamp.$extension" else "VID_$timestamp.$extension"
+        val fileName = if (safeTitle.isNotBlank()) "CineCode-AI_${safeTitle}_$timestamp.$extension" else "CineCode-AI_$timestamp.$extension"
 
         // a file only the bridge sees (Server mode, a Linux distro) is streamed from it, never loaded whole into memory
         val media = ai.antigem.data.remote.HubMediaResolver.mediaStreamFor(source)
@@ -117,7 +117,7 @@ object ImageDownloadHelper {
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                     put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AntiGem")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/CineCode-AI")
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
                 val resolver = context.contentResolver
@@ -129,7 +129,7 @@ object ImageDownloadHelper {
                     resolver.update(uri, values, null, null)
                 }
             } else {
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AntiGem").apply { mkdirs() }
+                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "CineCode-AI").apply { mkdirs() }
                 val target = File(dir, fileName)
                 target.outputStream().use { out -> stream.copyTo(out) }
                 Uri.fromFile(target)
@@ -167,13 +167,13 @@ object ImageDownloadHelper {
                 .replace("[^a-zA-Z0-9_-]".toRegex(), "_")
                 .take(30)
                 .trimEnd('_')
-            val fileName = if (safeTitle.isNotBlank()) "IMG_${safeTitle}_$timestamp$extension" else "IMG_$timestamp$extension"
+            val fileName = if (safeTitle.isNotBlank()) "CineCode-AI_${safeTitle}_$timestamp$extension" else "CineCode-AI_$timestamp$extension"
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val contentValues = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                     put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AntiGem")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/CineCode-AI")
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
 
@@ -192,7 +192,7 @@ object ImageDownloadHelper {
 
                 Pair(itemUri, mimeType)
             } else {
-                val downloadsDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AntiGem")
+                val downloadsDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "CineCode-AI")
                 if (!downloadsDir.exists()) downloadsDir.mkdirs()
                 val targetFile = File(downloadsDir, fileName)
                 targetFile.writeBytes(bytes)

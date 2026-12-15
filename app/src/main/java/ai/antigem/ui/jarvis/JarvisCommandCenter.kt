@@ -62,6 +62,8 @@ import ai.antigem.data.jarvis.JarvisManagers
 import ai.antigem.data.jarvis.JarvisTasks
 import kotlinx.coroutines.launch
 import ai.antigem.i18n.L
+import ai.antigem.ui.components.LocalTalkBackOn
+import ai.antigem.ui.components.a11yMinTouchTarget
 
 private fun agentLabel(name: String) = when (name.uppercase()) {
     "AGY" -> L.common.antigravity
@@ -106,7 +108,7 @@ fun JarvisCommandStrip(chatId: String, onOpenChat: (String) -> Unit, toolsMissin
     val subtitle = when {
         status != null -> status
         active.any { it.state.needsUser } -> L.jarvis.commandCenter.aTaskNeedsADecision
-        active.isNotEmpty() -> L.jarvis.commandCenter.activecountTaskValueWorkingNewsComes(active.size, if (active.size == 1) "" else "s")
+        active.isNotEmpty() -> L.jarvis.commandCenter.tasksWorking(active.size)
         mission.status == "done" -> L.jarvis.commandCenter.missionComplete
         mission.status == "paused" -> L.jarvis.commandCenter.missionPaused
         mission.isEmpty -> L.jarvis.commandCenter.giveMeABigJobI
@@ -166,7 +168,7 @@ fun JarvisCommandStrip(chatId: String, onOpenChat: (String) -> Unit, toolsMissin
             }
             active.forEach { t -> TaskPill(t) { onOpenChat(t.id) } }
             if (active.isEmpty() && mine.isNotEmpty()) {
-                Text(L.jarvis.commandCenter.minecountFinishedTaskValue(mine.size, if (mine.size == 1) "" else "s"), fontSize = 11.sp, color = onSurface.copy(alpha = 0.5f))
+                Text(L.jarvis.commandCenter.finishedTasks(mine.size), fontSize = 11.sp, color = onSurface.copy(alpha = 0.5f))
             }
         }
         if (toolsMissing) {
@@ -339,7 +341,7 @@ private fun SmallAction(label: String, color: Color, onClick: () -> Unit) {
 
 @Composable
 private fun IconMini(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
-    Box(Modifier.size(30.dp).clip(CircleShape).clickable(role = Role.Button) { onClick() }, contentAlignment = Alignment.Center) {
+    Box(Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(30.dp).clip(CircleShape).clickable(role = Role.Button) { onClick() }, contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = tint, modifier = Modifier.size(16.dp))
     }
 }

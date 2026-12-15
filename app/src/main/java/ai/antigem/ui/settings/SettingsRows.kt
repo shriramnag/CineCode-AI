@@ -33,13 +33,29 @@ import ai.antigem.ui.components.bouncyVerticalScroll
  * (with a status dot when [valueColor] is set) and a chevron. No description: the title says what it is.
  */
 class SettingsRowItem(
-    val icon: ImageVector,
+    val icon: @Composable (Modifier) -> Unit,
     val tint: Color,
     val title: String,
     val value: String? = null,
     val valueColor: Color? = null,
     val onClick: () -> Unit
-)
+) {
+    constructor(
+        icon: ImageVector,
+        tint: Color,
+        title: String,
+        value: String? = null,
+        valueColor: Color? = null,
+        onClick: () -> Unit
+    ) : this(
+        icon = { modifier -> Icon(icon, null, tint = tint, modifier = modifier) },
+        tint = tint,
+        title = title,
+        value = value,
+        valueColor = valueColor,
+        onClick = onClick
+    )
+}
 
 /** A page of settings rows: rounded groups (no titles) like a phone's settings app; empty groups are skipped. */
 @Composable
@@ -47,7 +63,9 @@ fun SettingsRowList(
     groups: List<List<SettingsRowItem>>,
     cardBg: Color,
     modifier: Modifier = Modifier,
-    scrollState: ScrollState = rememberScrollState()
+    scrollState: ScrollState = rememberScrollState(),
+    // above the groups, scrolling with them (the main page's search pill)
+    header: (@Composable () -> Unit)? = null
 ) {
     // iOS-style bounce, also when the page is short and cannot scroll
     Column(
@@ -56,6 +74,7 @@ fun SettingsRowList(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        header?.invoke()
         groups.filter { it.isNotEmpty() }.forEach { SettingsRowGroup(it, cardBg) }
     }
 }
@@ -99,7 +118,7 @@ private fun SettingsRow(item: SettingsRowItem) {
             Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(item.tint.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(item.icon, null, tint = item.tint, modifier = Modifier.size(19.dp))
+            item.icon(Modifier.size(19.dp))
         }
         Spacer(Modifier.width(14.dp))
         Text(

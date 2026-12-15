@@ -8,6 +8,11 @@ package handlers
 // app ask for the sign-in status. Saved copies live in ~/.gemini/antigem-accounts/<email>.json; tokens never leave
 // the bridge (the app only gets emails and dates).
 //
+// One thing a running hub does not reload on its own after the file is swapped: its account feature switches (agy's
+// postAuthInit only runs at start and sign-in), so cloud agents stay off for the new account. Only when the app has
+// cloud agents on does it ask for restartHub: the bridge then stops its agy --hub, swaps the file and starts the hub
+// again. Without cloud agents the hub keeps running (a restart would cut off running chats for nothing).
+//
 // A watcher on ~/.gemini (see agy_accounts_watch_*.go) tells the app over the WebSocket when the signed-in account
 // changes from outside (the Agy Accounts mini app, a terminal, a new sign-in), so the app refreshes right away.
 
@@ -285,6 +290,8 @@ type agyAccountsReq struct {
 	// SaveCurrent saves the signed-in login first; Force goes on without saving it.
 	SaveCurrent bool `json:"saveCurrent"`
 	Force       bool `json:"force"`
+	// RestartHub (switch only): restart the hub around the swap; the app sends it only while cloud agents are on
+	RestartHub bool `json:"restartHub"`
 }
 
 // AgyAccountsHandler serves /api/agy/accounts (GET: state) and /api/agy/accounts/{save,switch,delete,clear} (POST).
@@ -378,12 +385,23 @@ func (h *Handler) AgyAccountsHandler(w http.ResponseWriter, r *http.Request) {
 			fail(http.StatusInternalServerError, err.Error())
 			return
 		}
-		if err := writeFileAtomic(h.agyLiveTokenPath(), data); err != nil {
+		applySwitch := func() error {
+			if err := writeFileAtomic(h.agyLiveTokenPath(), data); err != nil {
+				return err
+			}
+			target.UsedAt = time.Now().UnixMilli()
+			_ = h.writeAgySaved(*target)
+			return nil
+		}
+		if req.RestartHub && h.HubManager != nil {
+			if err := h.HubManager.RestartWith(applySwitch); err != nil {
+				fail(http.StatusInternalServerError, err.Error())
+				return
+			}
+		} else if err := applySwitch(); err != nil {
 			fail(http.StatusInternalServerError, err.Error())
 			return
 		}
-		target.UsedAt = time.Now().UnixMilli()
-		_ = h.writeAgySaved(*target)
 
 	case "clear":
 		// Add account: agy signed out locally, without agy's logout (that could revoke the saved token).

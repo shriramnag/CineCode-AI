@@ -1,6 +1,8 @@
 package ai.antigem.ui.components
 
 import ai.antigem.data.clipboard.SafeClipboard
+import ai.antigem.ui.components.feedselect.isInFeedSelection
+import ai.antigem.ui.components.feedselect.rememberFeedText
 import android.annotation.SuppressLint
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -11,8 +13,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -80,14 +80,21 @@ private val SynPunctuation: Color get() = AppColors.syntaxPunctuation
  */
 fun isPreviewableCode(code: String, language: String): Boolean {
     val lang = language.lowercase().trim()
-    if (lang in listOf("html", "htm", "svg", "xhtml", "web", "webapp", "xml")) return true
-
     val trimmed = code.trim()
-    return trimmed.startsWith("<!DOCTYPE html", ignoreCase = true) ||
+    // a whole page or drawing, or markup with its own script or style: always worth a preview
+    val whole = trimmed.startsWith("<!DOCTYPE html", ignoreCase = true) ||
             trimmed.startsWith("<html", ignoreCase = true) ||
             trimmed.startsWith("<svg", ignoreCase = true) ||
             (trimmed.contains("<script", ignoreCase = true) && trimmed.contains("</script>", ignoreCase = true)) ||
             (trimmed.contains("<style", ignoreCase = true) && trimmed.contains("</style>", ignoreCase = true))
+    if (whole) return true
+    // a drawing often starts with its xml header, a comment or a doctype before the <svg> tag
+    if (lang == "svg") return trimmed.contains("<svg", ignoreCase = true)
+    // a short snippet (a tag or two in an explanation) and plain xml (a config, a layout) stay plain code blocks
+    if (lang in listOf("html", "htm", "xhtml", "web", "webapp")) {
+        return trimmed.contains("<body", ignoreCase = true) || trimmed.count { it == '\n' } + 1 >= PREVIEW_MIN_LINES
+    }
+    return false
 }
 
 /**
@@ -104,6 +111,12 @@ private class PreviewWebViewClient(private val onLink: (String) -> Unit) : andro
         if (scheme != "http" && scheme != "https") return true
         if (request.isForMainFrame) { onLink(request.url.toString()); return true }
         return false
+    }
+
+    // all of the app's WebViews share one renderer: a death left unhandled makes Chromium kill the whole app
+    override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+        ChatWebViewCache.onRendererGone(view)
+        return true
     }
 }
 
@@ -305,65 +318,19 @@ fun CodeBlock(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            // Interactive Switcher: [Code | Preview] when previewable
+            // Code / Preview switch, when previewable
             if (isPreviewable) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .padding(2.dp)
-                        .selectableGroup(),
-                    verticalAlignment = Alignment.CenterVertically
+                IconButton(
+                    onClick = { selectedTab = if (selectedTab == 1) 0 else 1 },
+                    modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
                 ) {
-                    // Code Tab (selectable: TalkBack says which tab is on; same tap and ripple as clickable)
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selectedTab == 0) ClaudeTerracotta else Color.Transparent)
-                            .selectable(selected = selectedTab == 0, role = Role.Tab) { selectedTab = 0 }
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Outlined.Code,
-                                contentDescription = null,
-                                tint = if (selectedTab == 0) Color.White else AppColors.codeText.copy(alpha = 0.6f),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = L.common.code,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selectedTab == 0) Color.White else AppColors.codeText.copy(alpha = 0.6f)
-                            )
-                        }
-                    }
-
-                    // Preview Tab
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selectedTab == 1) ClaudeTerracotta else Color.Transparent)
-                            .selectable(selected = selectedTab == 1, role = Role.Tab) { selectedTab = 1 }
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Filled.PlayArrow,
-                                contentDescription = null,
-                                tint = if (selectedTab == 1) Color.White else AppColors.codeText.copy(alpha = 0.6f),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = L.common.preview,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selectedTab == 1) Color.White else AppColors.codeText.copy(alpha = 0.6f)
-                            )
-                        }
-                    }
+                    // one button that shows where a tap goes: the eye opens the preview, </> goes back to the code
+                    Icon(
+                        imageVector = if (selectedTab == 1) Icons.Outlined.Code else Icons.Outlined.Visibility,
+                        contentDescription = if (selectedTab == 1) L.components.codeBlock.showCode else L.components.codeBlock.showPreview,
+                        tint = if (selectedTab == 1) ClaudeTerracotta else AppColors.codeText.copy(alpha = 0.7f),
+                        modifier = Modifier.size(15.dp)
+                    )
                 }
 
                 Spacer(modifier = Modifier.width(6.dp))
@@ -372,7 +339,7 @@ fun CodeBlock(
                 if (selectedTab == 1) {
                     IconButton(
                         onClick = { reloadKey++ },
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
@@ -387,7 +354,7 @@ fun CodeBlock(
             // Fullscreen Button (always present for all code blocks and preview modes)
             IconButton(
                 onClick = { isFullscreen = true },
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.OpenInFull,
@@ -401,7 +368,7 @@ fun CodeBlock(
             if (isLongCode && selectedTab == 0) {
                 IconButton(
                     onClick = { toggleExpand() },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
                 ) {
                     Icon(
                         imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -420,7 +387,7 @@ fun CodeBlock(
                         Toast.makeText(context, L.components.codeBlock.codeCopiedToClipboard, Toast.LENGTH_SHORT).show()
                     }
                 },
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
             ) {
                 if (isCopied) {
                     Icon(
@@ -443,7 +410,7 @@ fun CodeBlock(
             if (isShellCode) {
                 IconButton(
                     onClick = { showRunDialog = true },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.PlayArrow,
@@ -499,20 +466,31 @@ fun CodeBlock(
             val horizontalScroll = rememberScrollState()
 
             Box(modifier = Modifier.fillMaxWidth()) {
-                // Rebuilt on expand/collapse so a live selection can't point at swapped-out text
-                key(isExpanded) {
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(
-                            text = displayText,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.5.sp,
-                            lineHeight = 19.sp,
-                            softWrap = false,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(horizontalScroll)
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
-                        )
+                val inFeed = isInFeedSelection()
+                val codeFeed = rememberFeedText(0L)
+                val codeText: @Composable () -> Unit = {
+                    Text(
+                        text = displayText,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.5.sp,
+                        lineHeight = 19.sp,
+                        softWrap = false,
+                        onTextLayout = { codeFeed?.onTextLayout?.invoke(it) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(horizontalScroll)
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .then(codeFeed?.modifier ?: Modifier)
+                    )
+                }
+                if (inFeed) {
+                    codeText()
+                } else {
+                    // Rebuilt on expand/collapse so a live selection can't point at swapped-out text
+                    key(isExpanded) {
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            codeText()
+                        }
                     }
                 }
             }
@@ -605,42 +583,15 @@ fun CodeBlock(
                         },
                         actions = {
                             if (isPreviewable) {
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                        .padding(2.dp)
-                                        .selectableGroup(),
-                                    verticalAlignment = Alignment.CenterVertically
+                                IconButton(
+                                    onClick = { selectedTab = if (selectedTab == 1) 0 else 1 }
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(if (selectedTab == 0) ClaudeTerracotta else Color.Transparent)
-                                            .selectable(selected = selectedTab == 0, role = Role.Tab) { selectedTab = 0 }
-                                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                                    ) {
-                                        Text(
-                                            text = L.common.code,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (selectedTab == 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(if (selectedTab == 1) ClaudeTerracotta else Color.Transparent)
-                                            .selectable(selected = selectedTab == 1, role = Role.Tab) { selectedTab = 1 }
-                                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                                    ) {
-                                        Text(
-                                            text = L.common.preview,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (selectedTab == 1) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                                    // one button that shows where a tap goes: the eye opens the preview, </> goes back to the code
+                                    Icon(
+                                        imageVector = if (selectedTab == 1) Icons.Outlined.Code else Icons.Outlined.Visibility,
+                                        contentDescription = if (selectedTab == 1) L.components.codeBlock.showCode else L.components.codeBlock.showPreview,
+                                        tint = if (selectedTab == 1) ClaudeTerracotta else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
 
                                 if (selectedTab == 1) {
@@ -776,6 +727,9 @@ fun CodeBlock(
 
 const val CODE_PREVIEW_LINES = 10
 
+/** A tagged html block shorter than this (and without a page's own parts) is a snippet: no Preview tab. */
+const val PREVIEW_MIN_LINES = 8
+
 data class CachedCodeBlock(
     val fullText: AnnotatedString,
     val previewText: AnnotatedString,
@@ -871,6 +825,16 @@ private val FUNCTION_PATTERN = Pattern.compile("\\b([a-zA-Z_][a-zA-Z0-9_]*)(?=\\
  * Fast regex-based lexical tokenizer for syntax highlighting with precompiled patterns and zero allocations.
  */
 private fun highlightSyntax(code: String, lang: String): AnnotatedString {
+    // a ```diff block: coloured like a file edit's card (added green, removed red)
+    if (lang == "diff" || lang == "patch" || lang == "udiff") {
+        return highlightDiff(code, DiffColors(
+            addedText = ai.antigem.theme.AppColors.editorAddedText,
+            addedBg = ai.antigem.theme.AppColors.editorAddedBg,
+            removedText = ai.antigem.theme.AppColors.editorRemovedText,
+            removedBg = ai.antigem.theme.AppColors.editorRemovedBg,
+            hunk = ai.antigem.theme.ClaudeTerracotta
+        ), fileHeaders = true)
+    }
     val builder = AnnotatedString.Builder(code)
 
     data class Span(val start: Int, val end: Int, val style: SpanStyle)

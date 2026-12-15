@@ -3,6 +3,7 @@ package ai.antigem.ui.claude
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,6 +41,8 @@ import ai.antigem.theme.QuotaRed
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.ClaudeAccent
 import ai.antigem.i18n.L
+import ai.antigem.ui.components.LocalTalkBackOn
+import ai.antigem.ui.components.a11yMinTouchTarget
 
 @Composable
 fun claudeCardColor(): Color = ai.antigem.theme.AppColors.card
@@ -132,7 +136,8 @@ fun UsageBar(label: String, usedFraction: Double, resetText: String?, modifier: 
     }
 }
 
-/** Small pill used in the chat controls strip. */
+/** Small pill used in the chat controls strip. [onLongClick] (with [onLongClickLabel] for TalkBack): a long press too. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ControlChip(
     text: String,
@@ -140,12 +145,27 @@ fun ControlChip(
     icon: ImageVector? = null,
     color: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
     highlighted: Boolean = false,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null
 ) {
     Surface(
-        modifier = modifier.clip(RoundedCornerShape(14.dp)).then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
+        // TalkBack on: a tappable chip is at least 48dp (nothing changes otherwise)
+        modifier = modifier.a11yMinTouchTarget(LocalTalkBackOn.current && (onClick != null || onLongClick != null)).clip(RoundedCornerShape(14.dp)).then(
+            when {
+                onLongClick != null -> Modifier.combinedClickable(
+                    onLongClickLabel = onLongClickLabel,
+                    onLongClick = onLongClick,
+                    onClick = { onClick?.invoke() }
+                )
+                onClick != null -> Modifier.clickable { onClick() }
+                else -> Modifier
+            }
+        ),
         shape = RoundedCornerShape(14.dp),
-        color = if (highlighted) color.copy(alpha = 0.14f) else MaterialTheme.colorScheme.background,
+        // the tint mixed onto the background, solid: over a theme's wallpaper a see-through tint let the picture
+        // show through and the chip's text got hard to read (OpenCode's green Thinking chip on Mountain Mist)
+        color = if (highlighted) color.copy(alpha = 0.14f).compositeOver(MaterialTheme.colorScheme.background) else MaterialTheme.colorScheme.background,
         border = BorderStroke(1.dp, if (highlighted) color.copy(alpha = 0.45f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
     ) {
         Row(Modifier.padding(horizontal = 9.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
