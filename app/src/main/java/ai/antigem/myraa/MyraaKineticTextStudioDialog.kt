@@ -100,6 +100,7 @@ private val COLOR_SWATCHES: List<Pair<String, String>> = listOf(
 fun MyraaKineticTextStudioDialog(
     initialVideoPath: String,
     initialFormat: MyraaVideoTools.VideoAspectFormat,
+    initialTopic: String = "",
     onSelectVideoPath: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -111,6 +112,7 @@ fun MyraaKineticTextStudioDialog(
     val renderState by MyraaVideoTools.renderState.collectAsState()
 
     var videoPath by remember { mutableStateOf(initialVideoPath) }
+    var videoTopic by remember { mutableStateOf(initialTopic) }
     var availableVideos by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var showVideoPicker by remember { mutableStateOf(false) }
 
@@ -228,7 +230,28 @@ fun MyraaKineticTextStudioDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // 1. Source Video & Voiceover Card
-                    StudioSectionCard("1. वीडियो और आवाज़ चुनें") {
+                    StudioSectionCard("1. वीडियो, विषय (Topic) और आवाज़") {
+                        OutlinedTextField(
+                            value = videoTopic,
+                            onValueChange = { videoTopic = it },
+                            placeholder = {
+                                Text(
+                                    "वीडियो का विषय / टाइटल (फ़ाइल व YouTube नाम इसी पर बनेगा)…",
+                                    color = Color.White.copy(alpha = 0.42f),
+                                    fontSize = 11.sp
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(8.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                cursorColor = StudioGold,
+                                focusedBorderColor = StudioGold,
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.16f)
+                            )
+                        )
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = if (videoPath.isBlank()) "कोई वीडियो नहीं चुना गया" else videoPath.substringAfterLast('/'),
@@ -595,6 +618,16 @@ fun MyraaKineticTextStudioDialog(
                         }
                     }
 
+                    // Live Multi-Track Visual Timeline & Frame Preview
+                    MyraaVisualEditorBoard(
+                        onPlayRendered = { path ->
+                            scope.launch {
+                                val t = videoTopic.trim().ifBlank { "CineCode Kinetic Text" }
+                                MyraaVideoTools.previewVideoJson(path, t)
+                            }
+                        }
+                    )
+
                     // Render status banner
                     if (matteProgress.active || renderState.message.isNotBlank()) {
                         Surface(
@@ -672,6 +705,7 @@ fun MyraaKineticTextStudioDialog(
                                     videoPath = videoPath,
                                     script = scriptText,
                                     config = buildConfigNow(),
+                                    topic = videoTopic.trim(),
                                     formatOverride = formatSpec.id,
                                     voiceoverPath = voiceoverPath.takeIf { it.isNotBlank() },
                                     draft = true
@@ -699,6 +733,7 @@ fun MyraaKineticTextStudioDialog(
                                     videoPath = videoPath,
                                     script = scriptText,
                                     config = buildConfigNow(),
+                                    topic = videoTopic.trim(),
                                     formatOverride = formatSpec.id,
                                     voiceoverPath = voiceoverPath.takeIf { it.isNotBlank() },
                                     draft = false
@@ -723,7 +758,10 @@ fun MyraaKineticTextStudioDialog(
                         IconButton(
                             onClick = {
                                 scope.launch {
-                                    MyraaVideoTools.previewVideoJson(playable, "CineCode Kinetic Text")
+                                    MyraaVideoTools.previewVideoJson(
+                                        path = playable,
+                                        title = videoTopic.trim().ifBlank { null }
+                                    )
                                 }
                             },
                             modifier = Modifier

@@ -131,6 +131,7 @@ fun MyraaAssistantScreen(
     val videoFormatPref by MyraaAgentMonitor.videoFormatPref.collectAsState()
     val buildWatcherEnabled by MyraaDevTools.buildWatcherEnabled.collectAsState()
     val videoRenderState by MyraaVideoTools.renderState.collectAsState()
+    val visualTimelineSession by MyraaVisualTimelineTracker.session.collectAsState()
     val voiceStudioState by MyraaVoiceStudio.state.collectAsState()
     val transcriptHistory by MyraaAgentMonitor.transcriptHistory.collectAsState()
     val buildSummary by MyraaDevTools.latestBuildStatus.collectAsState()
@@ -153,6 +154,8 @@ fun MyraaAssistantScreen(
     val customVersionText = remember { MyraaVersioning.getCurrentVersion(context) }
     var checkingBuild by remember { mutableStateOf(false) }
     var selectedVideoSource by remember { mutableStateOf("") }
+    var videoTopicDraft by remember { mutableStateOf("") }
+    var showVisualTimeline by remember { mutableStateOf(false) }
     var showKineticTextDialog by remember { mutableStateOf(false) }
     var selectedCastRole by remember { mutableStateOf(MyraaVoiceStudio.CharacterRole.HERO_SHRIRAM) }
     var pendingPermCallback by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
@@ -1001,6 +1004,27 @@ fun MyraaAssistantScreen(
                                 )
                             }
                         }
+                        OutlinedTextField(
+                            value = videoTopicDraft,
+                            onValueChange = { videoTopicDraft = it },
+                            placeholder = {
+                                Text(
+                                    "वीडियो का विषय / टाइटल (फ़ाइल व YouTube नाम इसी पर बनेगा)…",
+                                    color = Color.White.copy(alpha = 0.42f),
+                                    fontSize = 10.5.sp
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(8.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                cursorColor = HudCyan,
+                                focusedBorderColor = HudCyan,
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.16f)
+                            )
+                        )
                         if (selectedVideoSource.isNotBlank() || videoRenderState.message.isNotBlank()) {
                             val infoLine = buildString {
                                 if (selectedVideoSource.isNotBlank()) append("Source: ${selectedVideoSource.substringAfterLast('/')}")
@@ -1037,10 +1061,12 @@ fun MyraaAssistantScreen(
                             ) {
                                 if (!videoRenderState.active) {
                                     scope.launch {
+                                        showVisualTimeline = true
                                         val res = MyraaVideoTools.renderVideoJson(
                                             videoPath = selectedVideoSource.takeIf { it.isNotBlank() },
                                             format = videoFormatPref.id,
-                                            draft = true
+                                            draft = true,
+                                            topic = videoTopicDraft.trim().ifBlank { quickGoal.trim() }.takeIf { it.isNotBlank() }
                                         )
                                         AppToastHelper.showToast(
                                             if (res.optBoolean("ok")) "Draft ready!" else res.optString("error", "Render failed"),
@@ -1052,10 +1078,12 @@ fun MyraaAssistantScreen(
                             MiniActionButton("1080p Final", HudGreen, Icons.Default.Check) {
                                 if (!videoRenderState.active) {
                                     scope.launch {
+                                        showVisualTimeline = true
                                         val res = MyraaVideoTools.renderVideoJson(
                                             videoPath = selectedVideoSource.takeIf { it.isNotBlank() },
                                             format = videoFormatPref.id,
-                                            draft = false
+                                            draft = false,
+                                            topic = videoTopicDraft.trim().ifBlank { quickGoal.trim() }.takeIf { it.isNotBlank() }
                                         )
                                         AppToastHelper.showToast(
                                             if (res.optBoolean("ok")) "Final 1080p ready!" else res.optString("error", "Render failed"),
@@ -1093,7 +1121,7 @@ fun MyraaAssistantScreen(
                             }
                             MiniActionButton("Script", HudGreen, Icons.Default.Check) {
                                 scope.launch {
-                                    val topic = quickGoal.trim().ifBlank { snap.activeProjectName.ifBlank { "CineCode Video" } }
+                                    val topic = videoTopicDraft.trim().ifBlank { quickGoal.trim() }.ifBlank { snap.activeProjectName.ifBlank { "CineCode Video" } }
                                     val sec = if (videoFormatPref.id == "16:9") 180 else 45
                                     val res = MyraaVideoTools.prepareVoiceoverScriptJson(
                                         topic = topic,
@@ -1111,6 +1139,22 @@ fun MyraaAssistantScreen(
                             MiniActionButton("Text FX (108 Fonts)", HudAmber, Icons.Default.Movie) {
                                 showKineticTextDialog = true
                             }
+                            MiniActionButton(
+                                label = if (showVisualTimeline || visualTimelineSession.active) "Timeline ✓" else "Timeline",
+                                color = HudCyan,
+                                icon = Icons.Default.Visibility
+                            ) {
+                                showVisualTimeline = !showVisualTimeline
+                            }
+                        }
+                        if (showVisualTimeline || visualTimelineSession.active || visualTimelineSession.blocks.isNotEmpty()) {
+                            MyraaVisualEditorBoard(
+                                onPlayRendered = { path ->
+                                    scope.launch {
+                                        MyraaVideoTools.previewVideoJson(path, videoTopicDraft.trim().takeIf { it.isNotBlank() })
+                                    }
+                                }
+                            )
                         }
                         // Free Multi-Character Voice Studio (Google AI Studio TTS + KikiVoice Browser)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1685,6 +1729,7 @@ fun MyraaAssistantScreen(
             MyraaKineticTextStudioDialog(
                 initialVideoPath = selectedVideoSource,
                 initialFormat = videoFormatPref,
+                initialTopic = videoTopicDraft.trim().ifBlank { quickGoal.trim() },
                 onSelectVideoPath = { selectedVideoSource = it },
                 onDismiss = { showKineticTextDialog = false }
             )

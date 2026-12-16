@@ -237,7 +237,8 @@ object MyraaMotionAutoEditor {
         val rendered = MyraaVideoTools.renderVideoJson(
             planPath = planPath,
             format = fmtSpec.id,
-            draft = draft
+            draft = draft,
+            topic = topic.takeIf { it.isNotBlank() }
         )
         rendered.put("brand", "CineCode Motion Studio · MYRAA")
         rendered.put("preset", preset.id)

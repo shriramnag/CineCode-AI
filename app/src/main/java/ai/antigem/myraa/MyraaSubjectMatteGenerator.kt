@@ -162,12 +162,25 @@ object MyraaSubjectMatteGenerator {
                     outStream.write(bufArr, 0, n)
 
                     if (idx == 0 || idx == total - 1 || idx % 10 == 0) {
+                        val msg = "AI बैकग्राउंड कटआउट: ${idx + 1}/$total फ़्रेम"
                         _progress.value = MatteProgress(
                             active = true,
                             frameIndex = idx + 1,
                             totalFrames = total,
-                            message = "AI बैकग्राउंड कटआउट: ${idx + 1}/$total फ़्रेम"
+                            message = msg
                         )
+                        if (idx == 0 || idx == total - 1 || idx % 25 == 0) {
+                            val liveThumb = File(workDir, "live_matte_thumb.jpg")
+                            runCatching { frameFile.copyTo(liveThumb, overwrite = true) }
+                            val ratio = 0.45f + 0.35f * ((idx + 1).toFloat() / total.coerceAtLeast(1))
+                            MyraaVisualTimelineTracker.pushStep(
+                                progress = ratio,
+                                currentActionLabel = msg,
+                                iconTag = "MATTE",
+                                logMessage = msg,
+                                thumbPath = liveThumb.absolutePath
+                            )
+                        }
                     }
                 }
                 outStream.flush()

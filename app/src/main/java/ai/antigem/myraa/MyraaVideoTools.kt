@@ -136,7 +136,8 @@ object MyraaVideoTools {
         bgmPath: String? = null,
         bgmVolume: Double = 0.18,
         srcWidth: Int = 0,
-        srcHeight: Int = 0
+        srcHeight: Int = 0,
+        metadataTitle: String? = null
     ): List<String> {
         val args = mutableListOf("ffmpeg", "-y", "-hide_banner", "-loglevel", "error")
         val safeStart = trimStart?.takeIf { it > 0.0 }
@@ -204,9 +205,12 @@ object MyraaVideoTools {
             "-c:a", "aac",
             "-b:a", if (draft) "128k" else "192k",
             "-shortest",
-            "-movflags", "+faststart",
-            outputPath
+            "-movflags", "+faststart"
         )
+        if (!metadataTitle.isNullOrBlank()) {
+            args += CineCodeTopicNaming.buildFfmpegMetadataArgs(metadataTitle)
+        }
+        args += outputPath
         return args
     }
 
@@ -593,7 +597,8 @@ object MyraaVideoTools {
         videoPath: String? = null,
         outputPath: String? = null,
         format: String? = null,
-        draft: Boolean = false
+        draft: Boolean = false,
+        topic: String? = null
     ): JSONObject = withContext(Dispatchers.IO) {
         val workDir = defaultEditWorkDir()
         var targetPlan = planPath?.trim()?.takeIf { it.isNotBlank() }?.let(::resolveVideoPath)
@@ -605,6 +610,7 @@ object MyraaVideoTools {
                 sources = listOf(videoPath),
                 planPath = targetPlan,
                 format = format,
+                title = topic?.trim()?.takeIf { it.isNotEmpty() },
                 trimSilence = false
             )
             if (!built.optBoolean("ok")) return@withContext built
@@ -625,8 +631,17 @@ object MyraaVideoTools {
             planFile.writeText(plan.toString(2))
         }
 
+        val firstSrc = plan.optJSONArray("scenes")?.optJSONObject(0)?.optString("source").takeUnless { it.isNullOrBlank() } ?: videoPath
+        val resolvedTopic = CineCodeTopicNaming.resolveTopicTitle(
+            explicitTopic = topic,
+            planTitle = plan.optString("title", ""),
+            scriptHint = plan.optString("goal", ""),
+            sourcePath = firstSrc
+        )
+        val topicDir = CineCodeTopicNaming.topicWorkDir(workDir, resolvedTopic)
+        val tsTag = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())
         val outFile = outputPath?.trim()?.takeIf { it.isNotBlank() }?.let(::resolveVideoPath)?.let(::File)
-            ?: File(workDir, if (draft) "preview_${fmtSpec.id.replace(':', 'x')}.mp4" else "final_${fmtSpec.id.replace(':', 'x')}.mp4")
+            ?: File(topicDir, CineCodeTopicNaming.buildTopicVideoFileName(resolvedTopic, draft = draft, kinetic = false, timestampTag = tsTag))
         outFile.parentFile?.mkdirs()
 
         _renderState.value = RenderProgress(
@@ -635,9 +650,74 @@ object MyraaVideoTools {
             format = fmtSpec.id,
             planPath = targetPlan,
             outputPath = outFile.absolutePath,
-            message = "Rendering ${fmtSpec.label}...",
+            message = "Rendering \"$resolvedTopic\" (${fmtSpec.label})...",
             updatedAt = System.currentTimeMillis()
         )
+
+        val scenes = plan.optJSONArray("scenes") ?: JSONArray()
+        val bgmPath = plan.optString("bgm", "").takeIf { it.isNotBlank() && File(it).exists() }
+        val bgmVol = plan.optDouble("bgm_volume", 0.18)
+
+        // Build live multi-track timeline blocks before rendering
+        val timelineBlocks = ArrayList<MyraaVisualTimelineTracker.TimelineBlock>()
+        var cursorSec = 0.0
+        val sourceList = ArrayList<String>()
+        var primaryVoiceover: String? = null
+        for (i in 0 until scenes.length()) {
+            val sc = scenes.optJSONObject(i) ?: continue
+            val src = sc.optString("source")
+            if (src.isNotBlank()) sourceList.add(src)
+            val s0 = sc.optDouble("trim_start", 0.0)
+            val s1 = sc.optDouble("trim_end", sc.optDouble("source_duration_s", 5.0)).coerceAtLeast(s0 + 0.5)
+            val dur = (s1 - s0).coerceAtLeast(0.5)
+            val spd = sc.optDouble("speed", 1.0)
+            val zm = sc.optDouble("zoom", 1.0)
+            val badgeParts = mutableListOf<String>()
+            if (s0 > 0.05) badgeParts += "Cut"
+            if (kotlin.math.abs(spd - 1.0) > 0.02) badgeParts += "${String.format(Locale.US, "%.2f", spd)}x"
+            if (zm > 1.01) badgeParts += "Zoom"
+            val clipLabel = src.substringAfterLast('/').ifBlank { "सीन ${i + 1}" }
+            timelineBlocks += MyraaVisualTimelineTracker.TimelineBlock(
+                id = "vid_${i + 1}",
+                track = MyraaVisualTimelineTracker.TrackType.VIDEO_CUT,
+                title = clipLabel,
+                detail = "ट्रिम ${String.format(Locale.US, "%.1f–%.1fs", s0, s1)} · ${sc.optString("crop_mode", "auto")}",
+                startSec = cursorSec,
+                endSec = cursorSec + dur,
+                badge = badgeParts.joinToString("·").ifBlank { fmtSpec.id },
+                status = MyraaVisualTimelineTracker.BlockStatus.PENDING
+            )
+            val vo = sc.optString("voiceover", "").takeIf { it.isNotBlank() && File(it).exists() }
+            if (vo != null) {
+                if (primaryVoiceover == null) primaryVoiceover = vo
+                timelineBlocks += MyraaVisualTimelineTracker.TimelineBlock(
+                    id = "vo_${i + 1}",
+                    track = MyraaVisualTimelineTracker.TrackType.AUDIO_VOICE,
+                    title = vo.substringAfterLast('/'),
+                    detail = "वॉइसओवर सिंक + -14 LUFS",
+                    startSec = cursorSec,
+                    endSec = cursorSec + dur,
+                    badge = "वॉइस",
+                    status = MyraaVisualTimelineTracker.BlockStatus.PENDING
+                )
+            }
+            cursorSec += dur
+        }
+        val totalTimelineDur = cursorSec.coerceAtLeast(1.0)
+        if (bgmPath != null) {
+            timelineBlocks += MyraaVisualTimelineTracker.TimelineBlock(
+                id = "bgm_1",
+                track = MyraaVisualTimelineTracker.TrackType.BGM_DUCK,
+                title = bgmPath.substringAfterLast('/'),
+                detail = "ऑटो डकिंग (${(bgmVol * 100).toInt()}%)",
+                startSec = 0.0,
+                endSec = totalTimelineDur,
+                badge = "BGM",
+                status = MyraaVisualTimelineTracker.BlockStatus.PENDING
+            )
+        }
+        MyraaVisualTimelineTracker.startSession(resolvedTopic, fmtSpec.id, totalTimelineDur, timelineBlocks)
+        MyraaVisualTimelineTracker.pushStep(0.12f, "विषय \"$resolvedTopic\" की टाइमलाइन तैयार (${scenes.length()} सीन)", "CUT", "टाइमलाइन व कट योजना तैयार (${scenes.length()} सीन)")
 
         // Try `rea-video edit render` first (supports multi-scene caching & -14 LUFS loudnorm)
         val reaCmd = "if command -v rea-video >/dev/null 2>&1; then " +
@@ -645,30 +725,62 @@ object MyraaVideoTools {
             "else echo '__NO_REA_VIDEO__'; fi"
         val (reaCode, reaOut) = executeVideoShell(reaCmd, workDir.absolutePath, timeoutSeconds = 600L)
         if (reaCode == 0 && !reaOut.contains("__NO_REA_VIDEO__") && outFile.exists() && outFile.length() > 0L) {
+            val previewThumb = MyraaVisualTimelineTracker.captureFrameThumbnail(
+                outFile.absolutePath, 0.5, File(topicDir, "live_final_thumb.jpg"),
+                runShell = { cmd, cwd -> executeVideoShell(cmd, cwd, 60L) }
+            )
+            val dlUri = appContext()?.let {
+                ai.antigem.ui.components.ImageDownloadHelper.saveVideoToDownloads(it, outFile.absolutePath, resolvedTopic)?.toString()
+            }.orEmpty()
+            CineCodeTopicNaming.writeProjectBundleManifest(
+                projectDir = topicDir, topic = resolvedTopic, format = fmtSpec.id,
+                outputMp4Path = outFile.absolutePath, downloadsUri = dlUri,
+                sources = sourceList, voiceoverPath = primaryVoiceover, planPath = targetPlan
+            )
+            MyraaVisualTimelineTracker.finishSession(
+                ok = true, outputMp4Path = outFile.absolutePath, downloadsUri = dlUri,
+                summaryMessage = "तैयार: ${outFile.name}", thumbPath = previewThumb
+            )
             return@withContext finishRenderSuccess(fmtSpec, targetPlan, outFile, draft, reaOut)
+                .put("topic", resolvedTopic)
+                .put("downloadsUri", dlUri)
         }
 
         // Direct FFmpeg multi-scene fallback so editing works standalone without Python venv
-        val scenes = plan.optJSONArray("scenes") ?: JSONArray()
         if (scenes.length() == 0) {
+            MyraaVisualTimelineTracker.finishSession(ok = false, summaryMessage = "Edit plan में कोई सीन नहीं मिला।")
             return@withContext finishRenderFailure(fmtSpec, targetPlan, "Edit plan has no scenes.")
         }
 
-        val cacheDir = File(workDir, ".rea_cache").apply { mkdirs() }
+        val cacheDir = File(topicDir, ".rea_cache").apply { mkdirs() }
         val segFiles = ArrayList<File>(scenes.length())
-        val bgmPath = plan.optString("bgm", "").takeIf { it.isNotBlank() && File(it).exists() }
-        val bgmVol = plan.optDouble("bgm_volume", 0.18)
 
         for (i in 0 until scenes.length()) {
             val sc = scenes.getJSONObject(i)
             val src = sc.optString("source")
             if (src.isBlank() || !File(src).exists()) {
+                MyraaVisualTimelineTracker.finishSession(ok = false, summaryMessage = "फ़ाइल नहीं मिली: $src")
                 return@withContext finishRenderFailure(fmtSpec, targetPlan, "Missing source file: $src")
             }
             val meta = inspectVideoJson(src)
             val sw = meta.optInt("width", 0)
             val sh = meta.optInt("height", 0)
             val segOut = if (scenes.length() == 1) outFile else File(cacheDir, "seg_${i + 1}.mp4")
+
+            val stepProgress = 0.20f + 0.60f * (i.toFloat() / scenes.length().coerceAtLeast(1))
+            MyraaVisualTimelineTracker.updateBlockStatus("vid_${i + 1}", MyraaVisualTimelineTracker.BlockStatus.ACTIVE)
+            MyraaVisualTimelineTracker.updateBlockStatus("vo_${i + 1}", MyraaVisualTimelineTracker.BlockStatus.ACTIVE)
+            val preThumb = MyraaVisualTimelineTracker.captureFrameThumbnail(
+                src, sc.optDouble("trim_start", 0.0) + 0.25, File(cacheDir, "scene_${i + 1}_pre.jpg"),
+                runShell = { cmd, cwd -> executeVideoShell(cmd, cwd, 60L) }
+            )
+            MyraaVisualTimelineTracker.pushStep(
+                progress = stepProgress,
+                currentActionLabel = "सीन ${i + 1}/${scenes.length()} (${src.substringAfterLast('/')}) रेंडर व कट लागू…",
+                iconTag = "CUT",
+                logMessage = "सीन ${i + 1}: ${sc.optString("crop_mode", "auto")} + ${String.format(Locale.US, "%.2f", sc.optDouble("speed", 1.0))}x",
+                thumbPath = preThumb
+            )
 
             val cmdList = buildDirectFfmpegCommand(
                 inputPath = src,
@@ -684,30 +796,70 @@ object MyraaVideoTools {
                 bgmPath = if (scenes.length() == 1) bgmPath else null,
                 bgmVolume = bgmVol,
                 srcWidth = sw,
-                srcHeight = sh
+                srcHeight = sh,
+                metadataTitle = if (scenes.length() == 1) resolvedTopic else null
             )
-            val (code, errOut) = executeVideoShell(cmdList.joinToString(" ") { shellQuote(it) }, workDir.absolutePath, timeoutSeconds = 600L)
+            val (code, errOut) = executeVideoShell(cmdList.joinToString(" ") { shellQuote(it) }, topicDir.absolutePath, timeoutSeconds = 600L)
             if (code != 0) {
+                MyraaVisualTimelineTracker.finishSession(ok = false, summaryMessage = "सीन ${i + 1} पर FFmpeg त्रुटि")
                 return@withContext finishRenderFailure(fmtSpec, targetPlan, errOut.ifBlank { "ffmpeg failed on scene ${i + 1}" })
             }
+            val doneThumb = MyraaVisualTimelineTracker.captureFrameThumbnail(
+                segOut.absolutePath, 0.3, File(cacheDir, "scene_${i + 1}_done.jpg"),
+                runShell = { cmd, cwd -> executeVideoShell(cmd, cwd, 60L) }
+            )
+            MyraaVisualTimelineTracker.updateBlockStatus("vid_${i + 1}", MyraaVisualTimelineTracker.BlockStatus.DONE, thumbPath = doneThumb)
+            MyraaVisualTimelineTracker.updateBlockStatus("vo_${i + 1}", MyraaVisualTimelineTracker.BlockStatus.DONE)
+            MyraaVisualTimelineTracker.updateLiveThumbOnly(doneThumb.orEmpty(), "सीन ${i + 1} तैयार")
             segFiles.add(segOut)
         }
 
         if (segFiles.size > 1) {
+            MyraaVisualTimelineTracker.pushStep(0.85f, "सभी सीन जोड़े जा रहे हैं + MP4 टाइटल लिखा जा रहा है…", "AUDIO", "मल्टी-सीन मर्ज व मेटाडेटा सिंक")
             val concatFile = File(cacheDir, "concat_list.txt")
             concatFile.writeText(segFiles.joinToString("\n") { "file '${it.absolutePath.replace("'", "'\\''")}'" })
-            val concatCmd = listOf(
+            val concatCmd = mutableListOf(
                 "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
                 "-f", "concat", "-safe", "0", "-i", concatFile.absolutePath,
-                "-c", "copy", "-movflags", "+faststart", outFile.absolutePath
+                "-c", "copy", "-movflags", "+faststart"
             )
-            val (cCode, cErr) = executeVideoShell(concatCmd.joinToString(" ") { shellQuote(it) }, workDir.absolutePath, timeoutSeconds = 300L)
+            concatCmd += CineCodeTopicNaming.buildFfmpegMetadataArgs(resolvedTopic)
+            concatCmd += outFile.absolutePath
+            val (cCode, cErr) = executeVideoShell(concatCmd.joinToString(" ") { shellQuote(it) }, topicDir.absolutePath, timeoutSeconds = 300L)
             if (cCode != 0) {
+                MyraaVisualTimelineTracker.finishSession(ok = false, summaryMessage = "सीन जोड़ने में त्रुटि")
                 return@withContext finishRenderFailure(fmtSpec, targetPlan, cErr.ifBlank { "ffmpeg concat failed" })
             }
         }
 
+        val finalThumb = MyraaVisualTimelineTracker.captureFrameThumbnail(
+            outFile.absolutePath, 0.4, File(topicDir, "live_final_thumb.jpg"),
+            runShell = { cmd, cwd -> executeVideoShell(cmd, cwd, 60L) }
+        )
+        val dlUri = appContext()?.let {
+            ai.antigem.ui.components.ImageDownloadHelper.saveVideoToDownloads(it, outFile.absolutePath, resolvedTopic)?.toString()
+        }.orEmpty()
+        CineCodeTopicNaming.writeProjectBundleManifest(
+            projectDir = topicDir,
+            topic = resolvedTopic,
+            format = fmtSpec.id,
+            outputMp4Path = outFile.absolutePath,
+            downloadsUri = dlUri,
+            sources = sourceList,
+            voiceoverPath = primaryVoiceover,
+            planPath = targetPlan
+        )
+        MyraaVisualTimelineTracker.finishSession(
+            ok = true,
+            outputMp4Path = outFile.absolutePath,
+            downloadsUri = dlUri,
+            summaryMessage = "तैयार: ${outFile.name}",
+            thumbPath = finalThumb
+        )
+
         return@withContext finishRenderSuccess(fmtSpec, targetPlan, outFile, draft, "")
+            .put("topic", resolvedTopic)
+            .put("downloadsUri", dlUri)
     }
 
     private fun finishRenderSuccess(
@@ -774,13 +926,16 @@ object MyraaVideoTools {
         if (!f.exists()) {
             return JSONObject().put("ok", false).put("error", "Video file not found: $target")
         }
+        val activeTopic = title?.takeIf { it.isNotBlank() }
+            ?: MyraaVisualTimelineTracker.session.value.takeIf { it.outputMp4Path == f.absolutePath }?.topic?.takeIf { it.isNotBlank() }
+            ?: f.name
         withContext(Dispatchers.Main.immediate) {
-            FullscreenVideo.play(ctx, f.absolutePath, title ?: f.name)
+            FullscreenVideo.play(ctx, f.absolutePath, activeTopic)
         }
         return JSONObject().apply {
             put("ok", true)
             put("playing", f.absolutePath)
-            put("title", title ?: f.name)
+            put("title", activeTopic)
         }
     }
 

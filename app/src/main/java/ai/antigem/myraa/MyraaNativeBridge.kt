@@ -456,7 +456,8 @@ class MyraaNativeBridge(
                     "videoPath" to prop("STRING", "Optional direct source video if no plan exists yet"),
                     "outputPath" to prop("STRING", "Optional output MP4 path"),
                     "format" to prop("STRING", "9:16 or 16:9"),
-                    "draft" to prop("BOOLEAN", "true for fast draft preview (480p ultrafast), false for full 1080p clean final render")
+                    "draft" to prop("BOOLEAN", "true for fast draft preview (480p ultrafast), false for full 1080p clean final render"),
+                    "topic" to prop("STRING", "Optional video topic/title embedded into output filename, Downloads/CineCode-AI name, and MP4 title metadata")
                 )
             )
             decls.put(
@@ -770,6 +771,7 @@ class MyraaNativeBridge(
                     "action" to prop("STRING", "render_kinetic, download_fonts, list_fonts, list_presets, or transcribe_align"),
                     "videoPath" to prop("STRING", "Input video path (auto-picks latest video if empty)"),
                     "script" to prop("STRING", "Optional spoken script with optional [behind:WORD], [count:240->550], *italic* tags; auto-transcribed via Gemini STT if empty"),
+                    "topic" to prop("STRING", "Video topic/title embedded into output filename, Downloads/CineCode-AI, and MP4 metadata title"),
                     "preset" to prop("STRING", "klickpin_viral_mix, behind_subject_giant, counter_pop, neon_underline_sweep, hindi_karaoke_shorts, or custom"),
                     "depthMode" to prop("STRING", "behind_and_front (AI person cutout + behind & front text) or foreground_only"),
                     "motion" to prop("STRING", "spring_pop, slide_up_blur, scale_zoom, karaoke_sweep, beat_bounce, or fade_smooth"),
@@ -932,7 +934,8 @@ class MyraaNativeBridge(
                     videoPath = fnArgs.optString("videoPath", "").takeIf { it.isNotBlank() },
                     outputPath = fnArgs.optString("outputPath", "").takeIf { it.isNotBlank() },
                     format = fnArgs.optString("format", "").takeIf { it.isNotBlank() },
-                    draft = fnArgs.optBoolean("draft", false)
+                    draft = fnArgs.optBoolean("draft", false),
+                    topic = fnArgs.optString("topic", "").takeIf { it.isNotBlank() }
                 )
                 "cinecodePreviewVideo" -> MyraaVideoTools.previewVideoJson(
                     path = fnArgs.optString("path", "").takeIf { it.isNotBlank() },
@@ -1124,6 +1127,7 @@ class MyraaNativeBridge(
                     action = fnArgs.optString("action", "render_kinetic"),
                     videoPath = fnArgs.optString("videoPath", "").takeIf { it.isNotBlank() },
                     script = fnArgs.optString("script", ""),
+                    topic = fnArgs.optString("topic", ""),
                     preset = fnArgs.optString("preset", CineCodeKineticTextEngine.KineticStylePreset.KLICKPIN_VIRAL_MIX.id),
                     depthMode = fnArgs.optString("depthMode", CineCodeKineticTextEngine.DepthLayerMode.BEHIND_AND_FRONT.id),
                     motion = fnArgs.optString("motion", CineCodeKineticTextEngine.KineticMotionType.SPRING_POP.id),
