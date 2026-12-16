@@ -96,8 +96,11 @@ object ImageDownloadHelper {
             else -> "video/mp4"
         }
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val safeTitle = title.replace(Regex("[^A-Za-z0-9_-]"), "_").take(30).trimEnd('_')
-        val fileName = if (safeTitle.isNotBlank()) "CineCode-AI_${safeTitle}_$timestamp.$extension" else "CineCode-AI_$timestamp.$extension"
+        val fileName = ai.antigem.myraa.CineCodeTopicNaming.buildDownloadDisplayName(
+            rawTitle = title,
+            timestamp = timestamp,
+            extension = extension
+        )
 
         val localDirect = File(source.removePrefix("file://")).takeIf { !source.startsWith("http") && !source.startsWith("content://") && it.exists() && it.isFile }
         val input: java.io.InputStream? = if (localDirect != null) {

@@ -27,6 +27,7 @@ object MyraaKineticTextStudio {
         action: String,
         videoPath: String? = null,
         script: String = "",
+        topic: String = "",
         preset: String = CineCodeKineticTextEngine.KineticStylePreset.KLICKPIN_VIRAL_MIX.id,
         depthMode: String = CineCodeKineticTextEngine.DepthLayerMode.BEHIND_AND_FRONT.id,
         motion: String = CineCodeKineticTextEngine.KineticMotionType.SPRING_POP.id,
@@ -83,6 +84,7 @@ object MyraaKineticTextStudio {
                     videoPath = videoPath,
                     script = script,
                     config = cfg,
+                    topic = topic,
                     formatOverride = format,
                     voiceoverPath = voiceoverPath,
                     draft = draft
@@ -142,6 +144,7 @@ object MyraaKineticTextStudio {
         videoPath: String?,
         script: String,
         config: CineCodeKineticTextEngine.KineticTextConfig,
+        topic: String = "",
         formatOverride: String? = null,
         voiceoverPath: String? = null,
         draft: Boolean = false,
@@ -153,23 +156,66 @@ object MyraaKineticTextStudio {
         val resolvedSrc = resolveSourceOrLatestVideo(videoPath)
             ?: return@withContext MyraaVideoTools.finishKineticRenderFailure(fmtSpec, "कोई वीडियो क्लिप नहीं मिला। पहले वीडियो चुनें।")
 
+        val resolvedTopic = CineCodeTopicNaming.resolveTopicTitle(
+            explicitTopic = topic,
+            scriptHint = script.ifBlank { config.manualBehindWord },
+            sourcePath = resolvedSrc
+        )
         val srcInfo = MyraaVideoTools.inspectVideoJson(resolvedSrc)
         val srcW = srcInfo.optInt("width", 0)
         val srcH = srcInfo.optInt("height", 0)
+        val srcDur = srcInfo.optDouble("durationSec", 10.0).coerceAtLeast(1.0)
         val outW = if (draft) fmtSpec.draftWidth else fmtSpec.width
         val outH = if (draft) fmtSpec.draftHeight else fmtSpec.height
         val targetFps = if (draft) 24.0 else 30.0
 
-        val jobDir = File(MyraaVideoTools.videoWorkDir(), "kinetic_${System.currentTimeMillis()}").apply { mkdirs() }
+        val jobDir = CineCodeTopicNaming.topicWorkDir(MyraaVideoTools.videoWorkDir(), resolvedTopic)
+        val tsTag = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())
         val preparedMp4 = File(jobDir, "base_prepared.mp4")
         val speechProbeMp3 = File(jobDir, "speech_probe.mp3")
         val behindAssFile = File(jobDir, "behind.ass")
         val frontAssFile = File(jobDir, "front.ass")
-        val finalFile = File(jobDir, "CineCode-AI_kinetic_${System.currentTimeMillis()}.mp4")
+        val finalFile = File(
+            jobDir,
+            CineCodeTopicNaming.buildTopicVideoFileName(
+                topic = resolvedTopic,
+                draft = draft,
+                kinetic = true,
+                timestampTag = tsTag
+            )
+        )
+
+        val voResolved = voiceoverPath?.trim()?.takeIf { it.isNotBlank() && File(it).exists() }
+        val initBlocks = mutableListOf(
+            MyraaVisualTimelineTracker.TimelineBlock(
+                id = "k_vid",
+                track = MyraaVisualTimelineTracker.TrackType.VIDEO_CUT,
+                title = resolvedSrc.substringAfterLast('/'),
+                detail = "स्केल ${outW}x${outH} · $resolvedTopic",
+                startSec = 0.0,
+                endSec = srcDur,
+                badge = fmtSpec.id,
+                status = MyraaVisualTimelineTracker.BlockStatus.ACTIVE
+            )
+        )
+        if (voResolved != null) {
+            initBlocks += MyraaVisualTimelineTracker.TimelineBlock(
+                id = "k_vo",
+                track = MyraaVisualTimelineTracker.TrackType.AUDIO_VOICE,
+                title = voResolved.substringAfterLast('/'),
+                detail = "वॉइसओवर सिंक + लाउडनेस",
+                startSec = 0.0,
+                endSec = srcDur,
+                badge = "वॉइस",
+                status = MyraaVisualTimelineTracker.BlockStatus.PENDING
+            )
+        }
+        MyraaVisualTimelineTracker.startSession(resolvedTopic, fmtSpec.id, srcDur, initBlocks)
 
         try {
             // 1. Ensure chosen fonts (plus Devanagari defaults if needed) are installed on device
             MyraaVideoTools.updateKineticProgress(fmtSpec, "चुने गए ओपन-सोर्स फ़ॉन्ट तैयार किए जा रहे हैं…", "fonts")
+            MyraaVisualTimelineTracker.pushStep(0.08f, "फ़ॉन्ट तैयार: ${config.primaryFont}, ${config.accentFont}", "TEXT", "ओपन-सोर्स फ़ॉन्ट सत्यापित")
             val fontsToEnsure = linkedSetOf(
                 config.primaryFont,
                 config.accentFont,
@@ -188,7 +234,7 @@ object MyraaKineticTextStudio {
 
             // 2. Prepare clean base video scaled/cropped to exact output canvas & mixed voiceover if given
             MyraaVideoTools.updateKineticProgress(fmtSpec, "वीडियो आकार व ऑडियो तैयार हो रहा है…", "prepare")
-            val voResolved = voiceoverPath?.trim()?.takeIf { it.isNotBlank() && File(it).exists() }
+            MyraaVisualTimelineTracker.pushStep(0.18f, "बेस वीडियो स्केल (${outW}x${outH}) व वॉइस सिंक…", "ZOOM", "क्लिप आकार व ऑडियो सिंक तैयार हो रहा है")
             val prepArgs = MyraaVideoTools.buildDirectFfmpegCommand(
                 inputPath = resolvedSrc,
                 outputPath = preparedMp4.absolutePath,
@@ -201,15 +247,23 @@ object MyraaKineticTextStudio {
             )
             val (prepCode, prepOut) = MyraaVideoTools.runVideoShell(prepArgs.joinToString(" ") { q(it) }, jobDir.absolutePath, 240L)
             if (prepCode != 0 || !preparedMp4.exists() || preparedMp4.length() == 0L) {
+                MyraaVisualTimelineTracker.finishSession(ok = false, summaryMessage = "बेस वीडियो तैयारी विफल")
                 return@withContext MyraaVideoTools.finishKineticRenderFailure(fmtSpec, "बेस वीडियो तैयारी विफल: ${prepOut.take(180)}")
             }
 
             val prepInfo = MyraaVideoTools.inspectVideoJson(preparedMp4.absolutePath)
-            val durationSec = prepInfo.optDouble("durationSec", srcInfo.optDouble("durationSec", 10.0)).coerceAtLeast(1.0)
+            val durationSec = prepInfo.optDouble("durationSec", srcDur).coerceAtLeast(1.0)
             val prepFps = prepInfo.optDouble("fps", targetFps).coerceIn(12.0, 60.0)
+            val baseThumb = MyraaVisualTimelineTracker.captureFrameThumbnail(
+                preparedMp4.absolutePath, min(0.5, durationSec * 0.2), File(jobDir, "live_base_thumb.jpg"),
+                runShell = { cmd, cwd -> MyraaVideoTools.runVideoShell(cmd, cwd, 60L) }
+            )
+            MyraaVisualTimelineTracker.updateBlockStatus("k_vid", MyraaVisualTimelineTracker.BlockStatus.DONE, thumbPath = baseThumb)
+            if (voResolved != null) MyraaVisualTimelineTracker.updateBlockStatus("k_vo", MyraaVisualTimelineTracker.BlockStatus.DONE)
 
             // 3. Extract speech probe + align words via Gemini STT or offline FFmpeg silencedetect
             MyraaVideoTools.updateKineticProgress(fmtSpec, "आवाज़ से शब्दों का टाइमस्टैम्प मिलाया जा रहा है…", "align")
+            MyraaVisualTimelineTracker.pushStep(0.32f, "बोलने की टाइमिंग और शब्दों का मिलान…", "AUDIO", "बोलने पर शब्द टाइमस्टैम्प निकाले जा रहे हैं", thumbPath = baseThumb)
             val words = alignWordsForPreparedVideo(
                 preparedVideoPath = preparedMp4.absolutePath,
                 speechProbeMp3 = speechProbeMp3,
@@ -218,6 +272,7 @@ object MyraaKineticTextStudio {
                 workDir = jobDir
             )
             if (words.isEmpty()) {
+                MyraaVisualTimelineTracker.finishSession(ok = false, summaryMessage = "वीडियो में कोई शब्द नहीं मिले।")
                 return@withContext MyraaVideoTools.finishKineticRenderFailure(
                     fmtSpec,
                     "वीडियो में कोई शब्द नहीं मिले। कृपया स्क्रिप्ट बॉक्स में बोलने वाला टेक्स्ट लिखें या बोलती हुई क्लिप चुनें।"
@@ -230,6 +285,36 @@ object MyraaKineticTextStudio {
                     }
                 }
             }
+
+            // Populate Visual Timeline with phrase & behind-subject text blocks
+            val phraseGroups = CineCodeKineticTextEngine.buildViralPhraseGroups(words)
+            val updatedBlocks = MyraaVisualTimelineTracker.session.value.blocks.toMutableList()
+            if (config.depthMode == CineCodeKineticTextEngine.DepthLayerMode.BEHIND_AND_FRONT) {
+                updatedBlocks += MyraaVisualTimelineTracker.TimelineBlock(
+                    id = "k_matte",
+                    track = MyraaVisualTimelineTracker.TrackType.AI_MATTE,
+                    title = "AI आगे-पीछे कटआउट",
+                    detail = "व्यक्ति अलग कर पीछे टेक्स्ट लगाना",
+                    startSec = 0.0,
+                    endSec = durationSec,
+                    badge = "Depth AI",
+                    status = MyraaVisualTimelineTracker.BlockStatus.PENDING
+                )
+            }
+            phraseGroups.take(16).forEachIndexed { idx, grp ->
+                val label = grp.joinToString(" ") { it.word }
+                updatedBlocks += MyraaVisualTimelineTracker.TimelineBlock(
+                    id = "txt_${idx + 1}",
+                    track = MyraaVisualTimelineTracker.TrackType.TEXT_LAYER,
+                    title = label,
+                    detail = "${config.preset.labelHi} · ${config.motion.labelHi}",
+                    startSec = grp.first().startSec,
+                    endSec = grp.last().endSec,
+                    badge = "आगे",
+                    status = MyraaVisualTimelineTracker.BlockStatus.ACTIVE
+                )
+            }
+            MyraaVisualTimelineTracker.setBlocks(updatedBlocks, durationSec)
 
             // 4. Generate Dual-Layer ASS Scripts (Behind Subject + Front Kinetic Mixed Fonts)
             val assPair = CineCodeKineticTextEngine.generateAssPair(
@@ -251,6 +336,7 @@ object MyraaKineticTextStudio {
 
             if (config.depthMode == CineCodeKineticTextEngine.DepthLayerMode.BEHIND_AND_FRONT && assPair.behindAss != null) {
                 MyraaVideoTools.updateKineticProgress(fmtSpec, "AI व्यक्ति कटआउट (आगे-पीछे लेयर) बन रही है…", "matte")
+                MyraaVisualTimelineTracker.updateBlockStatus("k_matte", MyraaVisualTimelineTracker.BlockStatus.ACTIVE)
                 val matteRes = MyraaSubjectMatteGenerator.generateSubjectMatteVideo(
                     context = context,
                     preparedVideoPath = preparedMp4.absolutePath,
@@ -263,19 +349,26 @@ object MyraaKineticTextStudio {
                 if (matteRes.ok && matteRes.maskVideoPath != null) {
                     depthUsed = true
                     maskVideoPath = matteRes.maskVideoPath
+                    MyraaVisualTimelineTracker.updateBlockStatus("k_matte", MyraaVisualTimelineTracker.BlockStatus.DONE)
                 } else {
                     depthFallbackReason = matteRes.fallbackReason
+                    MyraaVisualTimelineTracker.updateBlockStatus("k_matte", MyraaVisualTimelineTracker.BlockStatus.ERROR, detail = matteRes.fallbackReason)
                 }
             }
 
-            // 6. Composite Final Video via FFmpeg libass + HarfBuzz (+ alphamerge depth when mask ready)
+            // 6. Composite Final Video via FFmpeg libass + HarfBuzz (+ alphamerge depth when mask ready) + Topic Metadata
             MyraaVideoTools.updateKineticProgress(fmtSpec, "काइनेटिक टेक्स्ट एनिमेशन रेंडर हो रहा है…", "composite")
+            MyraaVisualTimelineTracker.pushStep(0.86f, "टेक्स्ट एनिमेशन व MP4 टाइटल \"$resolvedTopic\" रेंडर…", "TEXT", "ASS लेयर व मेटाडेटा जोड़ा जा रहा है")
             val fontsArg = CineCodeKineticTextEngine.escapeFfmpegFilterPath(fontsDir.absolutePath)
             val frontArg = CineCodeKineticTextEngine.escapeFfmpegFilterPath(frontAssFile.absolutePath)
             val behindArg = CineCodeKineticTextEngine.escapeFfmpegFilterPath(behindAssFile.absolutePath)
 
             val presetStr = if (draft) "ultrafast" else "medium"
             val crfStr = if (draft) "27" else "19"
+            val metaFlags = CineCodeTopicNaming.buildFfmpegMetadataArgs(
+                topic = resolvedTopic,
+                comment = "CineCode-AI Kinetic Text Studio (${config.preset.labelHi})"
+            ).joinToString(" ") { q(it) }
 
             val compositeCmd = if (depthUsed && maskVideoPath != null) {
                 val filter = "[0:v]format=yuv420p,ass='$behindArg':fontsdir='$fontsArg'[bg];" +
@@ -287,7 +380,7 @@ object MyraaKineticTextStudio {
                 "ffmpeg -y -hide_banner -loglevel error " +
                     "-i ${q(preparedMp4.absolutePath)} -i ${q(maskVideoPath)} " +
                     "-filter_complex ${q(filter)} -map \"[vout]\" -map \"0:a?\" " +
-                    "-c:v libx264 -preset $presetStr -crf $crfStr -pix_fmt yuv420p -c:a copy -movflags +faststart ${q(finalFile.absolutePath)}"
+                    "-c:v libx264 -preset $presetStr -crf $crfStr -pix_fmt yuv420p -c:a copy -movflags +faststart $metaFlags ${q(finalFile.absolutePath)}"
             } else {
                 val vf = if (assPair.behindAss != null) {
                     "ass='$behindArg':fontsdir='$fontsArg',ass='$frontArg':fontsdir='$fontsArg',format=yuv420p"
@@ -296,22 +389,46 @@ object MyraaKineticTextStudio {
                 }
                 "ffmpeg -y -hide_banner -loglevel error " +
                     "-i ${q(preparedMp4.absolutePath)} " +
-                    "-vf ${q(vf)} -c:v libx264 -preset $presetStr -crf $crfStr -pix_fmt yuv420p -c:a copy -movflags +faststart ${q(finalFile.absolutePath)}"
+                    "-vf ${q(vf)} -c:v libx264 -preset $presetStr -crf $crfStr -pix_fmt yuv420p -c:a copy -movflags +faststart $metaFlags ${q(finalFile.absolutePath)}"
             }
 
             val (compCode, compOut) = MyraaVideoTools.runVideoShell(compositeCmd, jobDir.absolutePath, 300L)
             if (compCode != 0 || !finalFile.exists() || finalFile.length() == 0L) {
+                MyraaVisualTimelineTracker.finishSession(ok = false, summaryMessage = "काइनेटिक रेंडर विफल")
                 return@withContext MyraaVideoTools.finishKineticRenderFailure(
                     fmtSpec,
                     "रेंडर विफल: ${compOut.take(220)}"
                 )
             }
 
+            val finalThumb = MyraaVisualTimelineTracker.captureFrameThumbnail(
+                finalFile.absolutePath, min(0.8, durationSec * 0.35), File(jobDir, "live_final_thumb.jpg"),
+                runShell = { cmd, cwd -> MyraaVideoTools.runVideoShell(cmd, cwd, 60L) }
+            )
             val savedUri = if (saveToDownloads) {
-                ImageDownloadHelper.saveVideoToDownloads(context, finalFile.absolutePath, "kinetic_${config.preset.id}")?.toString()
+                ImageDownloadHelper.saveVideoToDownloads(context, finalFile.absolutePath, resolvedTopic)?.toString()
             } else null
 
+            CineCodeTopicNaming.writeProjectBundleManifest(
+                projectDir = jobDir,
+                topic = resolvedTopic,
+                format = fmtSpec.id,
+                outputMp4Path = finalFile.absolutePath,
+                downloadsUri = savedUri ?: "",
+                sources = listOf(resolvedSrc),
+                voiceoverPath = voResolved,
+                notes = "preset=${config.preset.id}, depthUsed=$depthUsed, words=${words.size}"
+            )
+            MyraaVisualTimelineTracker.finishSession(
+                ok = true,
+                outputMp4Path = finalFile.absolutePath,
+                downloadsUri = savedUri ?: "",
+                summaryMessage = "तैयार: ${finalFile.name}",
+                thumbPath = finalThumb
+            )
+
             val extra = JSONObject()
+                .put("topic", resolvedTopic)
                 .put("depthUsed", depthUsed)
                 .put("behindCueCount", assPair.behindCueCount)
                 .put("frontEventCount", assPair.frontEventCount)
@@ -319,7 +436,7 @@ object MyraaKineticTextStudio {
                 .put("preset", config.preset.id)
                 .put("fontsUsed", JSONArray(fontsToEnsure.toList()))
                 .put("downloadsUri", savedUri ?: "")
-                .put("message", if (depthUsed) "आगे-पीछे AI कटआउट व काइनेटिक टेक्स्ट के साथ वीडियो तैयार!" else "काइनेटिक टेक्स्ट वीडियो तैयार!")
+                .put("message", if (depthUsed) "आगे-पीछे AI कटआउट व काइनेटिक टेक्स्ट के साथ \"$resolvedTopic\" तैयार!" else "\"$resolvedTopic\" काइनेटिक टेक्स्ट वीडियो तैयार!")
             if (!depthFallbackReason.isNullOrBlank()) {
                 extra.put("depthFallbackReason", depthFallbackReason)
             }
@@ -331,6 +448,7 @@ object MyraaKineticTextStudio {
 
             MyraaVideoTools.finishKineticRenderSuccess(fmtSpec, finalFile, draft, extra)
         } catch (t: Throwable) {
+            MyraaVisualTimelineTracker.finishSession(ok = false, summaryMessage = t.message ?: "त्रुटि")
             MyraaVideoTools.finishKineticRenderFailure(fmtSpec, t.message ?: "Kinetic text render error")
         }
     }
