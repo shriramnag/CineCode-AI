@@ -7,15 +7,15 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341191,
-    "version_name": "2.0.9-beta.4",
+    "version_code": 341193,
+    "version_name": "2.0.9-beta.6",
     "changelog": [
+      "feat(video-editor): integrate verified topic-naming & visual timeline editor from feature/visual-video-editor",
       "test(video-studio): fix expected token count in parsesCuesForBehindWordsCountersAndItalicsInEnglishAndHindi",
       "fix(branding): replace remaining AntiGem UI text including Security Review with CineCode-AI",
       "chore(ci): increase Kotlin compiler daemon heap to 6GB to prevent OOM",
       "feat(core): merge AntiGem 2.0.9-beta.7 core (long-chat OOM pagination, Message Queue, Teams, VScreen, DeepSeek Harness, 16KB Termux, Community Plugins details) with privacy hardening & CineCode-AI download branding",
-      "feat(video-skill): integrate rebranded talking-head motion graphics editing skill & fix Chrome suggestions unit test",
-      "fix(browser): show all device Gmail accounts & enable reliable 2nd account join/switch"
+      "feat(video-skill): integrate rebranded talking-head motion graphics editing skill & fix Chrome suggestions unit test"
     ]
   }
 }
