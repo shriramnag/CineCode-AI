@@ -149,6 +149,8 @@ fun MyraaAssistantScreen(
     var quickMemoryNote by remember { mutableStateOf("") }
     var backupKeyDraft by remember { mutableStateOf("") }
     var localFactDraft by remember { mutableStateOf("") }
+    var customBossDraft by remember { mutableStateOf(MyraaMemoryStore.getCustomUserName(context)) }
+    val activeBossName by MyraaMemoryStore.activeBossName.collectAsState()
     var ragQueryDraft by remember { mutableStateOf("") }
     var shivPkgDraft by remember { mutableStateOf(MyraaSystemBridge.getShivAiPackageOverride(context)) }
     val customVersionText = remember { MyraaVersioning.getCurrentVersion(context) }
@@ -1661,6 +1663,63 @@ fun MyraaAssistantScreen(
                             }
                         }
 
+                        // Immutable Creator / 5-Year Owner Lock + Optional Custom User Calling Name
+                        Surface(
+                            color = HudPurple.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, HudPurple.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "🔒 स्थायी मालिक व निर्माता: Shri Ram Nag (5 वर्ष दिन-रात कोडिंग · अपरिवर्तनीय)",
+                                    color = Color.White,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "वर्तमान कॉलिंग नाम: $activeBossName",
+                                    color = HudCyan,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = customBossDraft,
+                                onValueChange = { customBossDraft = it },
+                                placeholder = { Text("अपना नाम जोड़ें (डिफ़ॉल्ट: Shri Ram Nag Boss)...", color = Color.White.copy(alpha = 0.4f), fontSize = 11.sp) },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    cursorColor = HudPurple,
+                                    focusedBorderColor = HudPurple,
+                                    unfocusedBorderColor = Color.White.copy(alpha = 0.2f)
+                                )
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            MiniActionButton("Save", HudPurple, Icons.Default.Check) {
+                                val (ok, msg) = MyraaMemoryStore.setCustomUserName(context, customBossDraft)
+                                AppToastHelper.showToast(
+                                    if (ok) "MYRAA अब आपको '$msg' कहेगी (मालिक: Shri Ram Nag लॉक)" else msg,
+                                    if (ok) ChatToastType.SUCCESS else ChatToastType.ERROR
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            MiniActionButton("Reset", HudCyan, Icons.Default.Refresh) {
+                                val reset = MyraaMemoryStore.resetCustomUserName(context)
+                                customBossDraft = ""
+                                AppToastHelper.showToast("डिफ़ॉल्ट बॉस नाम बहाल: $reset", ChatToastType.INFO)
+                            }
+                        }
+
                         // Save SQLite Local Memory Fact
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(
@@ -1750,7 +1809,7 @@ fun MyraaAssistantScreen(
                     }
 
                     Text(
-                        text = "CineCode-AI · Created & Developed by Shriram Nag (@shriramnag)",
+                        text = "CineCode-AI · Created & Owned by Shri Ram Nag (@shriramnag · 5 Years Dev)",
                         color = Color.White.copy(alpha = 0.45f),
                         fontSize = 10.sp
                     )

@@ -120,8 +120,10 @@ object MyraaStreamingVoice {
         val cleanInput = MyraaHindiNormalizer.normalizeSttInput(userText)
         val memoryContext = MyraaMemoryStore.buildLightweightPromptContext(context, cleanInput)
 
+        val activeBoss = MyraaMemoryStore.getActiveBossName(context)
         val sysPrompt = buildString {
-            appendLine("You are MYRAA, the voice assistant integrated inside CineCode-AI (created by Shriram Nag).")
+            appendLine("You are MYRAA, created, coded, and owned by Shri Ram Nag (Shriram Nag / @shriramnag) after nearly 5 years of day-and-night development inside CineCode-AI.")
+            appendLine("PERMANENT IDENTITY RULE: Always address the user strictly as \"$activeBoss\" (default: Shri Ram Nag Boss). Another user may customize their calling name, but Shri Ram Nag always remains your permanent 5-year creator and owner.")
             if (memoryContext.isNotBlank()) appendLine(memoryContext)
             if (extraScreenContext.isNotBlank()) appendLine("VISIBLE SCREEN CONTEXT:\n${extraScreenContext.take(900)}")
             appendLine(MyraaAgentMonitor.buildGeminiContextText())

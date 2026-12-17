@@ -542,6 +542,11 @@ fun ChatScreen(
     val artifacts by viewModel.artifacts.collectAsState()
     val selectedModelId by viewModel.selectedModelId.collectAsState()
     val availableModels by viewModel.availableModels.collectAsState()
+    val unifiedRouteMode by viewModel.unifiedRouteMode.collectAsState()
+    val commonChatMode by viewModel.commonChatMode.collectAsState()
+    val autoFallbackEnabled by viewModel.autoFallbackEnabled.collectAsState()
+    val hasOpenRouterKey by viewModel.hasOpenRouterKey.collectAsState()
+    val preferredOpenRouterModel by viewModel.preferredOpenRouterModel.collectAsState()
     val enabledModels by viewModel.enabledModels.collectAsState()
     val enabledModelIds by viewModel.enabledModelIds.collectAsState()
     val isRefreshingModels by viewModel.isRefreshingModels.collectAsState()
@@ -1803,17 +1808,54 @@ fun ChatScreen(
         val linkedTeamMember = remember(currentConv?.id, teamPending, teamVersion) {
             if (ai.antigem.data.teams.TeamCore.attached) ai.antigem.data.teams.TeamCore.memberOfChat(currentConv?.id) else null
         }
-        ai.antigem.ui.components.AgentPicker(
-            selected = currentConv?.agent ?: newChatAgent,
-            onSelect = pickAgent,
-            modifier = Modifier.padding(top = 16.dp),
-            agents = enabledAgents,
-            statusColors = agentEntries.associate { it.agent to it.color },
-            statusLabels = agentEntries.associate { it.agent to it.label },
-            onNewJarvisChat = if (showJarvisShortcut) { { showJarvisModeConfirmation = true } } else null,
-            teamsSelected = linkedTeamMember != null,
-            onOpenTeams = if (teamsAvailable) { { ai.antigem.ui.teams.TeamsOverlayState.showNewChatPicker.value = true } } else null
-        )
+        if (commonChatMode) {
+            Column(
+                modifier = Modifier.padding(top = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { openChatModelSelector() }
+                ) {
+                    Text(
+                        text = unifiedRouteMode.displayLabel,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+                if (showJarvisShortcut || teamsAvailable) {
+                    ai.antigem.ui.components.AgentPicker(
+                        selected = currentConv?.agent ?: newChatAgent,
+                        onSelect = pickAgent,
+                        agents = listOf(ai.antigem.domain.model.AgentKind.AGY),
+                        statusColors = agentEntries.associate { it.agent to it.color },
+                        statusLabels = agentEntries.associate { it.agent to it.label },
+                        onNewJarvisChat = if (showJarvisShortcut) { { showJarvisModeConfirmation = true } } else null,
+                        teamsSelected = linkedTeamMember != null,
+                        onOpenTeams = if (teamsAvailable) { { ai.antigem.ui.teams.TeamsOverlayState.showNewChatPicker.value = true } } else null
+                    )
+                }
+            }
+        } else {
+            ai.antigem.ui.components.AgentPicker(
+                selected = currentConv?.agent ?: newChatAgent,
+                onSelect = pickAgent,
+                modifier = Modifier.padding(top = 16.dp),
+                agents = enabledAgents,
+                statusColors = agentEntries.associate { it.agent to it.color },
+                statusLabels = agentEntries.associate { it.agent to it.label },
+                onNewJarvisChat = if (showJarvisShortcut) { { showJarvisModeConfirmation = true } } else null,
+                teamsSelected = linkedTeamMember != null,
+                onOpenTeams = if (teamsAvailable) { { ai.antigem.ui.teams.TeamsOverlayState.showNewChatPicker.value = true } } else null
+            )
+        }
     }
 
     /** Opens a chat Jarvis points at (a task of its team) and keeps the way back to the Jarvis chat. */
@@ -3243,6 +3285,7 @@ fun ChatScreen(
                                             AssistantMessageFooter(
                                                 message = feedItem.message,
                                                 showStats = showMessageStats,
+                                                activeAgent = currentConv?.agent ?: ai.antigem.domain.model.AgentKind.AGY,
                                                 // fades in where the working row fades out (no pop-in at the end of a turn)
                                                 modifier = Modifier.animateItem(fadeInSpec = tween(220), placementSpec = null, fadeOutSpec = null),
                                                 isDevModeEnabled = isDevModeEnabled,
@@ -3264,6 +3307,7 @@ fun ChatScreen(
                                                     message = feedItem.message,
                                                     modelId = selectedModelId,
                                                     showStats = showMessageStats,
+                                                    activeAgent = currentConv?.agent ?: ai.antigem.domain.model.AgentKind.AGY,
                                                     isDevModeEnabled = isDevModeEnabled,
                                                     onApproveTool = { toolCall, msgId ->
                                                         viewModel.approveAndExecuteTerminalTool(toolCall, msgId)
@@ -3830,13 +3874,19 @@ fun ChatScreen(
                 }
 
                 // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
+                val unifiedManualOpenRouterOnline = isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENROUTER && hasOpenRouterKey
+                val unifiedManualOpenCodeOnline = isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENCODE && !openCodeState.isBlocking
                 if (!isReadOnlyChat) ChatInputBar(
                     isOnline = if (ai.antigem.ui.local.isLocalChatOnScreen()) ai.antigem.ui.local.localStateOnScreen() == ai.antigem.data.agent.local.LocalState.READY
                         else if (ai.antigem.ui.dsh.isDshChatOnScreen()) !ai.antigem.ui.dsh.dshStateOnScreen().isBlocking
                         else if (isCodexChat) codexState != ai.antigem.data.agent.codex.CodexState.OFFLINE && codexState != ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED && codexState != ai.antigem.data.agent.codex.CodexState.DISABLED && codexState != ai.antigem.data.agent.codex.CodexState.OUTDATED
-                        else if (isOpenCodeChat) !openCodeState.isBlocking else if (isClaudeChat) !claudeState.isBlocking else systemConnectionState.canSend,
+                        else if (isOpenCodeChat) !openCodeState.isBlocking
+                        else if (isClaudeChat) !claudeState.isBlocking
+                        else if (unifiedManualOpenRouterOnline || unifiedManualOpenCodeOnline) true
+                        else systemConnectionState.canSend,
                     isAuth = when {
                         needsApiModel || ai.antigem.ui.local.isLocalChatOnScreen() || ai.antigem.ui.dsh.isDshChatOnScreen() || isOpenCodeChat -> true
+                        unifiedManualOpenRouterOnline || unifiedManualOpenCodeOnline -> true
                         isCodexChat -> codexState != CodexState.SIGNED_OUT
                         isClaudeChat -> !claudeChatState.needsSignIn
                         else -> systemConnectionState.isAuth
@@ -3863,9 +3913,16 @@ fun ChatScreen(
                     } else if (agyNotInstalled) L.chat.screen.antigravityAgyIsNotInstalledInstall
                     else L.chat.screen.serverIsOfflineStartTheServer,
                     // an Antigravity model the hub groups by thinking level: the pill names the model, its Thinking chip the level
-                    selectedModel = if (isAgyChat && currentModel.groupKey.isNotBlank() && currentModel.baseName.isNotBlank() &&
-                        enabledModels.count { it.groupKey == currentModel.groupKey } > 1
-                    ) currentModel.copy(displayName = currentModel.baseName) else currentModel,
+                    selectedModel = when {
+                        isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENROUTER ->
+                            currentModel.copy(displayName = "🔄 ${preferredOpenRouterModel.substringAfterLast('/').ifBlank { "OpenRouter Free" }}")
+                        isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENCODE ->
+                            currentModel.copy(displayName = "🛠️ OpenCode")
+                        isAgyChat && currentModel.groupKey.isNotBlank() && currentModel.baseName.isNotBlank() &&
+                            enabledModels.count { it.groupKey == currentModel.groupKey } > 1 ->
+                            currentModel.copy(displayName = currentModel.baseName)
+                        else -> currentModel
+                    },
                     quota = currentQuota,
                     thinkingPreference = thinkingPref,
                     textFieldState = inputState,
@@ -4062,7 +4119,30 @@ fun ChatScreen(
             isRefreshing = isRefreshingModels,
             isRunning = isActivelyRunning,
             onRefresh = { viewModel.refreshQuotas(force = true, showToastFeedback = true) },
-            onSelectModel = { modelId -> viewModel.selectModel(modelId) },
+            onSelectModel = { modelId ->
+                if (unifiedRouteMode != ai.antigem.data.agent.unified.UnifiedRouteMode.AUTO_GOOGLE_FIRST &&
+                    unifiedRouteMode != ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_ANTIGRAVITY
+                ) {
+                    viewModel.setUnifiedRouteMode(ai.antigem.data.agent.unified.UnifiedRouteMode.AUTO_GOOGLE_FIRST)
+                }
+                viewModel.selectModel(modelId)
+            },
+            unifiedRouterHeader = {
+                ai.antigem.ui.unified.UnifiedRouterQuickPanel(
+                    currentMode = unifiedRouteMode,
+                    autoFallbackEnabled = autoFallbackEnabled,
+                    commonChatEnabled = commonChatMode,
+                    hasOpenRouterKey = hasOpenRouterKey,
+                    preferredOpenRouterModel = preferredOpenRouterModel,
+                    mcpCount = mcpServers.count { it.isEnabled },
+                    onSelectMode = { mode -> viewModel.setUnifiedRouteMode(mode) },
+                    onToggleAutoFallback = { enabled -> viewModel.setAutoFallbackEnabled(enabled) },
+                    onToggleCommonChat = { enabled -> viewModel.setCommonChatModeEnabled(enabled) },
+                    onSaveOpenRouterKey = { key -> viewModel.saveUnifiedOpenRouterKey(key) },
+                    onSelectOpenRouterModel = { mId -> viewModel.selectPreferredOpenRouterModel(mId) },
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            },
             onDismiss = { showModelSelector = false }
         )
     }

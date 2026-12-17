@@ -148,7 +148,13 @@ data class ChatMessage(
     /** A user message: the id its project checkpoint was saved under, when the agent's transcript knows it. */
     val checkpointKey: String? = null,
     /** A user message whose [content] the chat shows collapsed (hidden parts removed): the text as it was sent. */
-    val sentContent: String? = null
+    val sentContent: String? = null,
+    /** Unified Chat: provider id that generated this reply ("ANTIGRAVITY", "OPENROUTER", "OPENCODE"). */
+    val providerId: String? = null,
+    /** Unified Chat: compact badge shown below AI replies (e.g. "⚡ Antigravity", "🔄 OpenRouter (Backup)"). */
+    val providerBadge: String? = null,
+    /** True when this reply came from automatic failover after a quota / 429 / 403 / token limit error. */
+    val isBackupFallback: Boolean = false
 )
 
 @Serializable

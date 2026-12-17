@@ -96,6 +96,7 @@ fun MessageBubble(
     pendingQueuedUserMessage: String? = null,
     /** The token, cache and time stats under the reply (Settings → Appearance). */
     showStats: Boolean = true,
+    activeAgent: ai.antigem.domain.model.AgentKind = ai.antigem.domain.model.AgentKind.AGY,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -389,6 +390,12 @@ fun MessageBubble(
                                     )
                                 }
                             }
+
+                            Spacer(modifier = Modifier.weight(1f))
+                            ai.antigem.ui.unified.UnifiedProviderBadgePill(
+                                message = message,
+                                activeAgent = activeAgent
+                            )
                         }
                     }
                 }
@@ -788,6 +795,7 @@ fun AssistantMessageFooter(
     canRetry: Boolean = true,
     /** The token, cache and time stats above the actions (Settings → Appearance). */
     showStats: Boolean = true,
+    activeAgent: ai.antigem.domain.model.AgentKind = ai.antigem.domain.model.AgentKind.AGY,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -899,6 +907,12 @@ fun AssistantMessageFooter(
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.weight(1f))
+            ai.antigem.ui.unified.UnifiedProviderBadgePill(
+                message = message,
+                activeAgent = activeAgent
+            )
         }
     }
 }
