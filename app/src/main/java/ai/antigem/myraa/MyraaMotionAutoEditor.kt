@@ -481,6 +481,7 @@ object MyraaMotionAutoEditor {
             exportBundledSkillTree(context, "desi-horror-kahani-video", skillDir)
 
             val storyFile = File(workRoot, "story.json")
+            val modernCfg = ModernHorrorPlugin.getConfig(context)
             if (!storyFile.exists()) {
                 val starterJson = File(skillDir, "examples/sample_story.json").takeIf { it.exists() }?.readText()
                 val storyObj = if (starterJson != null) JSONObject(starterJson) else JSONObject()
@@ -488,7 +489,14 @@ object MyraaMotionAutoEditor {
                 storyObj.put("captions", burnCaptions)
                 storyObj.put("aspect", fmtSpec.id)
                 storyObj.put("title", resolvedTopic)
+                ModernHorrorPlugin.applyToStoryJson(storyObj, modernCfg)
                 storyFile.writeText(storyObj.toString(2))
+            } else {
+                runCatching {
+                    val existingObj = JSONObject(storyFile.readText())
+                    ModernHorrorPlugin.applyToStoryJson(existingObj, modernCfg)
+                    storyFile.writeText(existingObj.toString(2))
+                }
             }
 
             val previewOut = File(workRoot, "preview.jpg")

@@ -120,6 +120,7 @@ fun WebViewExtensionsScreen(onChanged: () -> Unit) {
             if (busy) CircularProgressIndicator(Modifier.size(24.dp))
         }
         PluginRepositories.installProgress?.let { PluginInstallProgress(it) }
+        ModernHorrorPluginCard()
         manager.lastError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (manager.extensions.isEmpty()) Text(L.settings.webViewExtensions.noPluginsInstalledChooseAZip)
         manager.extensions.forEach { extension ->
