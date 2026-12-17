@@ -7,15 +7,15 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341199,
-    "version_name": "2.0.9-beta.12",
+    "version_code": 341200,
+    "version_name": "2.0.9-beta.13",
     "changelog": [
+      "merge: update verified ModernHorrorPluginTest on feature/myraa-integration",
       "feat(unified-chat,myraa): integrate verified 5-year creator/boss lock & unified AI chat router",
       "feat(skills): integrate verified Desi Horror 2D Studio & Arushi voice upgrades from feature/horror-and-arushi-skills",
       "fix(branding): integrate verified CineCode-AI notification & splash logo from fix/cinecode-notification-logo",
       "feat(video-editor): integrate verified topic-naming & visual timeline editor from feature/visual-video-editor",
-      "test(video-studio): fix expected token count in parsesCuesForBehindWordsCountersAndItalicsInEnglishAndHindi",
-      "fix(branding): replace remaining AntiGem UI text including Security Review with CineCode-AI"
+      "test(video-studio): fix expected token count in parsesCuesForBehindWordsCountersAndItalicsInEnglishAndHindi"
     ]
   }
 }
