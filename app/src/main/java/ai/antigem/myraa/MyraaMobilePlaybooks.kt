@@ -89,7 +89,10 @@ object MyraaMobilePlaybooks {
             triggers = listOf("image", "इमेज", "तस्वीर", "poster", "thumbnail", "थंबनेल"),
             summary = "विस्तृत इंग्लिश प्रॉम्प्ट बनाकर CineCode-AI ब्राउज़र (Google Flow / Imagen) में तैयार करना।",
             workflowSteps = "1) यूज़र के हिंदी विचार को साफ-सुथरे विस्तृत इमेज प्रॉम्प्ट में बदलें (बिना अनचाहे टेक्स्ट ओवरले के) 2) Google Flow / Image Studio में खोलें।"
-        ),
+        )
+    )
+
+    val SKILL_PLAYBOOKS: List<MobilePlaybook> = listOf(
         MobilePlaybook(
             id = "desi-horror-story",
             title = "देसी हॉरर कहानी व 2D वीडियो स्टूडियो (Desi Horror Studio)",
@@ -109,7 +112,7 @@ object MyraaMobilePlaybooks {
     fun matchPlaybooksForQuery(query: String, limit: Int = 2): List<MobilePlaybook> {
         val lower = query.trim().lowercase(Locale.ROOT)
         if (lower.isBlank()) return emptyList()
-        return ALL_PLAYBOOKS
+        return (SKILL_PLAYBOOKS + ALL_PLAYBOOKS)
             .map { pb ->
                 val hits = pb.triggers.count { trig -> lower.contains(trig.lowercase(Locale.ROOT)) }
                 pb to hits
@@ -126,10 +129,11 @@ object MyraaMobilePlaybooks {
         playbookId: String = "",
         query: String = ""
     ): JSONObject {
+        val combined = ALL_PLAYBOOKS + SKILL_PLAYBOOKS
         return when (action.trim().lowercase(Locale.ROOT)) {
             "daily_briefing", "briefing" -> runDailyBriefingCompositeJson(context)
             "get", "open" -> {
-                val found = ALL_PLAYBOOKS.firstOrNull { it.id.equals(playbookId.trim(), ignoreCase = true) }
+                val found = combined.firstOrNull { it.id.equals(playbookId.trim(), ignoreCase = true) }
                     ?: matchPlaybooksForQuery(query.ifBlank { playbookId }, limit = 1).firstOrNull()
                 if (found != null) {
                     JSONObject().put("ok", true).put("playbook", found.toJson())
@@ -143,8 +147,8 @@ object MyraaMobilePlaybooks {
                 JSONObject().put("ok", true).put("matches", arr)
             }
             else -> {
-                val arr = JSONArray().apply { ALL_PLAYBOOKS.forEach { put(it.toJson()) } }
-                JSONObject().put("ok", true).put("count", ALL_PLAYBOOKS.size).put("playbooks", arr)
+                val arr = JSONArray().apply { combined.forEach { put(it.toJson()) } }
+                JSONObject().put("ok", true).put("count", combined.size).put("playbooks", arr)
             }
         }
     }
