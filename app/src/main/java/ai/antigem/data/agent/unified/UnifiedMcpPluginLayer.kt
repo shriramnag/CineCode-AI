@@ -16,6 +16,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray as KxJsonArray
+import kotlinx.serialization.json.JsonObject as KxJsonObject
+import kotlinx.serialization.json.JsonPrimitive as KxJsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -60,40 +66,28 @@ object UnifiedMcpPluginLayer {
     @Volatile
     private var cachedAtMs: Long = 0L
 
-    /** Parses `mcp_config.json` into unified specs without mutating AGY's file format. */
+    /** Parses `mcp_config.json` into unified specs using pure Kotlin JSON (JVM-test & runtime safe). */
     fun parseMcpSpecs(rawConfigJson: String?): List<McpServerSpec> {
         if (rawConfigJson.isNullOrBlank()) return emptyList()
-        val root = runCatching { JSONObject(rawConfigJson) }.getOrNull() ?: return emptyList()
-        val serversObj = root.optJSONObject("mcpServers") ?: return emptyList()
+        val root = runCatching { Json.parseToJsonElement(rawConfigJson) as? KxJsonObject }.getOrNull() ?: return emptyList()
+        val serversObj = root["mcpServers"] as? KxJsonObject ?: return emptyList()
         val specs = ArrayList<McpServerSpec>()
-        val keys = serversObj.keys()
-        while (keys.hasNext()) {
-            val name = keys.next()
-            val entry = serversObj.optJSONObject(name) ?: continue
-            val disabled = entry.optBoolean("disabled", false)
-            val serverUrl = entry.optString("serverUrl").ifBlank { entry.optString("url") }.trim()
-            val command = entry.optString("command").trim()
-            val args = ArrayList<String>()
-            entry.optJSONArray("args")?.let { arr ->
-                for (i in 0 until arr.length()) {
-                    arr.optString(i).takeIf { it.isNotBlank() }?.let(args::add)
-                }
-            }
+        for ((name, valueEl) in serversObj) {
+            val entry = valueEl as? KxJsonObject ?: continue
+            val disabled = (entry["disabled"] as? KxJsonPrimitive)?.booleanOrNull ?: false
+            val serverUrl = ((entry["serverUrl"] as? KxJsonPrimitive)?.contentOrNull
+                ?: (entry["url"] as? KxJsonPrimitive)?.contentOrNull).orEmpty().trim()
+            val command = (entry["command"] as? KxJsonPrimitive)?.contentOrNull.orEmpty().trim()
+            val args = (entry["args"] as? KxJsonArray)
+                ?.mapNotNull { (it as? KxJsonPrimitive)?.contentOrNull?.takeIf { s -> s.isNotBlank() } }
+                .orEmpty()
             val env = LinkedHashMap<String, String>()
-            entry.optJSONObject("env")?.let { envObj ->
-                val ek = envObj.keys()
-                while (ek.hasNext()) {
-                    val k = ek.next()
-                    env[k] = envObj.optString(k)
-                }
+            (entry["env"] as? KxJsonObject)?.forEach { (k, v) ->
+                (v as? KxJsonPrimitive)?.contentOrNull?.let { env[k] = it }
             }
             val headers = LinkedHashMap<String, String>()
-            entry.optJSONObject("headers")?.let { hObj ->
-                val hk = hObj.keys()
-                while (hk.hasNext()) {
-                    val k = hk.next()
-                    headers[k] = hObj.optString(k)
-                }
+            (entry["headers"] as? KxJsonObject)?.forEach { (k, v) ->
+                (v as? KxJsonPrimitive)?.contentOrNull?.let { headers[k] = it }
             }
             specs.add(
                 McpServerSpec(

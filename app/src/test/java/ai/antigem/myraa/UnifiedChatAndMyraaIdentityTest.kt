@@ -157,16 +157,16 @@ class UnifiedChatAndMyraaIdentityTest {
             )
         )
 
-        val openAiJson = UnifiedMessageAdapter.toOpenRouterMessagesJson(
+        val openAiTurns = UnifiedMessageAdapter.toOpenRouterTurns(
             history = history,
             workspacePath = "/proj"
         )
-        assertEquals(3, openAiJson.length())
-        assertEquals("system", openAiJson.getJSONObject(0).getString("role"))
-        assertTrue(openAiJson.getJSONObject(0).getString("content").contains("/proj/Network.kt"))
-        assertEquals("user", openAiJson.getJSONObject(1).getString("role"))
-        assertEquals("assistant", openAiJson.getJSONObject(2).getString("role"))
-        assertFalse(openAiJson.getJSONObject(2).getString("content").contains("<!-- tool_call"))
+        assertEquals(3, openAiTurns.size)
+        assertEquals("system", openAiTurns[0].role)
+        assertTrue(openAiTurns[0].content.contains("/proj/Network.kt"))
+        assertEquals("user", openAiTurns[1].role)
+        assertEquals("assistant", openAiTurns[2].role)
+        assertFalse(openAiTurns[2].content.contains("<!-- tool_call"))
 
         val handoff = UnifiedMessageAdapter.toProviderHandoffPrompt(
             targetProvider = UnifiedProviderId.OPENCODE,

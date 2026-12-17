@@ -378,7 +378,7 @@ object MyraaMemoryStore {
     /** Returns true if a memory tries to erase or reassign MYRAA/CineCode-AI creator/owner identity away from Shri Ram Nag. */
     fun isCreatorContradiction(text: String): Boolean {
         val lower = text.lowercase(Locale.ROOT)
-        val touchesOwnership = Regex("\\b(creator|developer|owner|author|founder|built|created|developed|malik|nirmata|बनाया|मालिक|निर्माता)\\b").containsMatchIn(lower)
+        val touchesOwnership = Regex("\\b(creator|developer|owner|owns|ownership|owned|author|founder|built|created|developed|made|coded|malik|nirmata|बनाया|मालिक|निर्माता)\\b").containsMatchIn(lower)
         val touchesProduct = Regex("\\b(myraa|मायरा|cinecode|antigravity|antigem|assistant|app)\\b").containsMatchIn(lower)
         if (!touchesOwnership || !touchesProduct) return false
         val mentionsShriram = lower.contains("shriram") || lower.contains("shri ram") || lower.contains("श्रीराम") || lower.contains("श्री राम")

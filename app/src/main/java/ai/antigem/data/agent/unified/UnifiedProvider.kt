@@ -2,8 +2,13 @@ package ai.antigem.data.agent.unified
 
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import java.util.Locale
 
 /** Unified AI providers participating in CineCode-AI's shared chat architecture. */
@@ -166,28 +171,28 @@ object OpenRouterFreeModelCatalog {
         "openrouter/free"
     )
 
-    /** Parses OpenRouter `/api/v1/models` JSON and keeps ONLY zero-cost models supporting tool calls. */
+    /** Parses OpenRouter `/api/v1/models` JSON and keeps ONLY zero-cost models supporting tool calling. */
     fun parseFreeToolCallingModels(rawJson: String): List<OpenRouterModelInfo> {
-        val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return emptyList()
-        val data = root.optJSONArray("data") ?: JSONArray()
+        val root = runCatching { Json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull() ?: return emptyList()
+        val data = root["data"] as? JsonArray ?: return emptyList()
         val out = ArrayList<OpenRouterModelInfo>()
-        for (i in 0 until data.length()) {
-            val m = data.optJSONObject(i) ?: continue
-            val id = m.optString("id").trim()
+        for (item in data) {
+            val m = item as? JsonObject ?: continue
+            val id = (m["id"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
             if (id.isBlank()) continue
-            val pricing = m.optJSONObject("pricing")
-            val promptCost = pricing?.optString("prompt")?.toDoubleOrNull() ?: 1.0
-            val compCost = pricing?.optString("completion")?.toDoubleOrNull() ?: 1.0
+            val pricing = m["pricing"] as? JsonObject
+            val promptCost = (pricing?.get("prompt") as? JsonPrimitive)?.let { it.doubleOrNull ?: it.contentOrNull?.toDoubleOrNull() } ?: 1.0
+            val compCost = (pricing?.get("completion") as? JsonPrimitive)?.let { it.doubleOrNull ?: it.contentOrNull?.toDoubleOrNull() } ?: 1.0
             val isFree = id.endsWith(":free", ignoreCase = true) ||
                 id.equals("openrouter/free", ignoreCase = true) ||
                 (promptCost == 0.0 && compCost == 0.0)
             if (!isFree) continue
 
-            val params = m.optJSONArray("supported_parameters")
+            val params = m["supported_parameters"] as? JsonArray
             var supportsTools = id.equals("openrouter/free", ignoreCase = true)
             if (params != null) {
-                for (j in 0 until params.length()) {
-                    val p = params.optString(j)
+                for (pEl in params) {
+                    val p = (pEl as? JsonPrimitive)?.contentOrNull.orEmpty()
                     if (p.equals("tools", ignoreCase = true) || p.equals("tool_choice", ignoreCase = true)) {
                         supportsTools = true
                         break
@@ -196,11 +201,13 @@ object OpenRouterFreeModelCatalog {
             }
             if (!supportsTools) continue
 
+            val ctxLen = (m["context_length"] as? JsonPrimitive)?.intOrNull ?: 32_768
+            val name = (m["name"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: id
             out.add(
                 OpenRouterModelInfo(
                     id = id,
-                    name = m.optString("name", id).ifBlank { id },
-                    contextLength = m.optInt("context_length", 32_768).coerceAtLeast(4096),
+                    name = name,
+                    contextLength = ctxLen.coerceAtLeast(4096),
                     isFree = true,
                     supportsTools = true
                 )

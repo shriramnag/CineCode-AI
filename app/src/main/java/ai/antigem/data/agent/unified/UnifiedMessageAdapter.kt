@@ -6,6 +6,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
+ * Pure Kotlin chat role/content turn produced by [UnifiedMessageAdapter] so JVM tests & serializers
+ * operate cleanly without Android `org.json` stub quirks.
+ */
+data class AdaptedChatTurn(
+    val role: String,
+    val content: String
+)
+
+/**
  * Unified Chat Update #1: Message Format Adapter.
  *
  * Translates shared chat history, edited files, recent tool outputs, and active workspace path
@@ -53,16 +62,16 @@ object UnifiedMessageAdapter {
     }
 
     /**
-     * Converts the common conversation history into OpenAI/OpenRouter Chat Completions `messages`
-     * array (`system`, `user`, `assistant`) while capping older messages cleanly to fit free contexts.
+     * Converts the common conversation history into pure Kotlin `(role, content)` turns ready for
+     * OpenRouter Chat Completions while capping older messages cleanly to fit free contexts.
      */
-    fun toOpenRouterMessagesJson(
+    fun toOpenRouterTurns(
         history: List<ChatMessage>,
         systemInstructions: String = "",
         workspacePath: String? = null,
         maxChars: Int = DEFAULT_MAX_HISTORY_CHARS
-    ): JSONArray {
-        val result = JSONArray()
+    ): List<AdaptedChatTurn> {
+        val out = ArrayList<AdaptedChatTurn>()
         val digest = extractCodeAndToolDigest(history, workspacePath)
         val sysText = buildString {
             appendLine(
@@ -76,7 +85,7 @@ object UnifiedMessageAdapter {
                 appendLine(digest)
             }
         }.trim()
-        result.put(JSONObject().put("role", "system").put("content", sysText))
+        out.add(AdaptedChatTurn("system", sysText))
 
         val usable = history.filter {
             it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT
@@ -85,8 +94,7 @@ object UnifiedMessageAdapter {
             clean.isNotBlank() || it.toolCalls.isNotEmpty()
         }
 
-        // Walk backward from newest messages so recent turns & code snippets always survive truncation.
-        val selectedReversed = ArrayList<JSONObject>()
+        val selectedReversed = ArrayList<AdaptedChatTurn>()
         var usedChars = sysText.length
         for (i in usable.indices.reversed()) {
             val msg = usable[i]
@@ -95,11 +103,25 @@ object UnifiedMessageAdapter {
             if (textBody.isBlank()) continue
             if (usedChars + textBody.length > maxChars && selectedReversed.isNotEmpty()) break
             usedChars += textBody.length
-            selectedReversed.add(JSONObject().put("role", role).put("content", textBody))
+            selectedReversed.add(AdaptedChatTurn(role, textBody))
         }
 
         for (i in selectedReversed.indices.reversed()) {
-            result.put(selectedReversed[i])
+            out.add(selectedReversed[i])
+        }
+        return out
+    }
+
+    /** Runtime `org.json.JSONArray` helper delegating to [toOpenRouterTurns]. */
+    fun toOpenRouterMessagesJson(
+        history: List<ChatMessage>,
+        systemInstructions: String = "",
+        workspacePath: String? = null,
+        maxChars: Int = DEFAULT_MAX_HISTORY_CHARS
+    ): JSONArray {
+        val result = JSONArray()
+        for (t in toOpenRouterTurns(history, systemInstructions, workspacePath, maxChars)) {
+            result.put(JSONObject().put("role", t.role).put("content", t.content))
         }
         return result
     }
