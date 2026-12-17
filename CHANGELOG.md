@@ -7,9 +7,9 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
-## 2.0.9-beta.7 (beta)
+## 2.0.9-beta.8 (beta) · 2026-12-17
 
-1. fix(branding): replace AntiGem notification and splash logos with CineCode-AI
+1. fix(branding): integrate verified CineCode-AI notification & splash logo from fix/cinecode-notification-logo
 2. feat(video-editor): integrate verified topic-naming & visual timeline editor from feature/visual-video-editor
 3. test(video-studio): fix expected token count in parsesCuesForBehindWordsCountersAndItalicsInEnglishAndHindi
 4. fix(branding): replace remaining AntiGem UI text including Security Review with CineCode-AI
@@ -226,7 +226,7 @@ documentation as one text file, for AI tools: [llms-full.txt](https://antigem.gi
 
 1. CineCode-AI clean build: unmodified AntiGem 2.0.5 code with CineCode-AI app name, logo, and ai.cinecod package ID
 
-## 2.0.5 · 2026-12-16
+## 2.0.5 · 2026-12-17
 
 1. CineCode-AI v2.0.5 built on AntiGem 2.0.5 core (package ai.cinecod, native Termux relocation, CineCode-AI branding and logo)
 
