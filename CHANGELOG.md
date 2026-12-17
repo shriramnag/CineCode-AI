@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.11 (beta)
+
+1. fix(unified,test): migrate shared JSON parsers to kotlinx.serialization & expand creator guard
+2. feat(skills): integrate verified Desi Horror 2D Studio & Arushi voice upgrades from feature/horror-and-arushi-skills
+3. fix(branding): integrate verified CineCode-AI notification & splash logo from fix/cinecode-notification-logo
+4. feat(video-editor): integrate verified topic-naming & visual timeline editor from feature/visual-video-editor
+5. test(video-studio): fix expected token count in parsesCuesForBehindWordsCountersAndItalicsInEnglishAndHindi
+6. fix(branding): replace remaining AntiGem UI text including Security Review with CineCode-AI
+
 ## 2.0.9-beta.10 (beta) · 2026-12-17
 
 1. feat(skills): integrate verified Desi Horror 2D Studio & Arushi voice upgrades from feature/horror-and-arushi-skills
