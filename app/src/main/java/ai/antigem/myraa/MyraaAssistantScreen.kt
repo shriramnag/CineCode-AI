@@ -1578,7 +1578,7 @@ fun MyraaAssistantScreen(
                                     val res = MyraaMotionAutoEditor.renderDesiHorrorStoryJson(
                                         context = context,
                                         topic = activeTopic,
-                                        formatOverride = videoFormatPref,
+                                        formatOverride = videoFormatPref.id,
                                         burnCaptions = false,
                                         draft = false
                                     )
