@@ -1557,7 +1557,7 @@ fun MyraaAssistantScreen(
                                     AppToastHelper.showToast("CineCode Motion Auto Edit (16:9) शुरू...", ChatToastType.INFO)
                                     val res = MyraaMotionAutoEditor.autoEditVideoJson(
                                         context = context,
-                                        topic = "CineCode Long Video Auto Edit",
+                                        topic = videoTopicDraft.trim().ifBlank { "CineCode Long Video Auto Edit" },
                                         presetRaw = "documentary_long",
                                         formatOverride = "16:9",
                                         autoRender = true
@@ -1565,6 +1565,39 @@ fun MyraaAssistantScreen(
                                     val msg = res.optString("outputPath").takeIf { it.isNotBlank() }?.let { "तैयार: $it" }
                                         ?: res.optString("message", res.optString("error", "एडिट पूरा"))
                                     AppToastHelper.showToast(msg.take(120), if (res.optBoolean("ok")) ChatToastType.SUCCESS else ChatToastType.INFO)
+                                }
+                            }
+                            MiniActionButton(
+                                label = "हॉरर कहानी 2D",
+                                color = HudRed,
+                                icon = Icons.Default.Movie
+                            ) {
+                                scope.launch {
+                                    val activeTopic = videoTopicDraft.trim().ifBlank { "देसी हॉरर कहानी" }
+                                    AppToastHelper.showToast("देसी हॉरर 2D स्टूडियो शुरू: $activeTopic", ChatToastType.INFO)
+                                    val res = MyraaMotionAutoEditor.renderDesiHorrorStoryJson(
+                                        context = context,
+                                        topic = activeTopic,
+                                        formatOverride = videoFormatPref,
+                                        burnCaptions = false,
+                                        draft = false
+                                    )
+                                    val msg = res.optString("outputPath").takeIf { it.isNotBlank() }?.let { "हॉरर वीडियो तैयार: $it" }
+                                        ?: res.optString("message", res.optString("error", "हॉरर इंजन तैयार"))
+                                    AppToastHelper.showToast(msg.take(130), if (res.optBoolean("ok")) ChatToastType.SUCCESS else ChatToastType.INFO)
+                                }
+                            }
+                            MiniActionButton(
+                                label = "स्पीकर टेस्ट",
+                                color = HudCyan,
+                                icon = Icons.AutoMirrored.Filled.VolumeUp
+                            ) {
+                                scope.launch {
+                                    val ok = MyraaStreamingVoice.playTestSpeakerTone440Hz()
+                                    AppToastHelper.showToast(
+                                        if (ok) "440Hz स्पीकर टेस्ट ध्वनि बजाई गई ✔" else "स्पीकर टेस्ट नहीं चल सका",
+                                        if (ok) ChatToastType.SUCCESS else ChatToastType.ERROR
+                                    )
                                 }
                             }
                             MiniActionButton(

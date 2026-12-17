@@ -1,0 +1,24 @@
+{
+  "voiceover": "vo.mp3",
+  "default_bg": "room_night",
+  "cast": {"aman": {"kind": "boy"}, "dadi": {"kind": "dadi"}, "maa": {"kind": "mummy"}, "papa": {"kind": "papa"}},
+  "shots": [
+    {"bg": "room_night", "chars": [{"who": "aman"}], "props": [{"name": "tag", "x": 1250, "y": 300, "size": 34, "opts": {"text": "MAIN"}}],
+     "lines": ["Hamare ghar mein ek *niyam* tha."]},
+    {"bg": "door", "props": [{"name": "clock", "x": 1500, "y": 300, "size": 220, "opts": {"time": "2:40"}}],
+     "lines": ["Raat *2:40* par agar darwaze ki ghanti", "teen baar baje..."], "cam": "pan_right", "sfx": [{"name": "knock", "line": 1}]},
+    {"bg": "room_warm", "chars": [{"who": "dadi", "mood": "whisper"}], "lines": ["toh darwaza ^kabhi mat^ kholna."], "focus": [960, 380]},
+    {"bg": "bedroom", "props": [{"name": "bed", "x": 960, "y": 640, "size": 900, "opts": {"heads": [["boy", "scared"], ["dadi", "closed"]]}}],
+     "lines": ["Us raat Dadi mere paas soyi thi."], "fx": ["flicker"]},
+    {"bg": "window_close", "bg_opts": {"plate": false}, "lines": ["Bahar *bijli* chamki..."], "fx": [{"type": "lightning", "at": 0.6}], "drop_music": true},
+    {"bg": "void", "bg_opts": {"tone": "black"}, "props": [{"name": "impact", "x": 960, "y": 470, "size": 120, "opts": {"text": "DING... DING...|DING."}}],
+     "lines": ["aur ghanti ^teen baar^ baji."], "cam": "crash_zoom"},
+    {"bg": "room_night", "chars": [{"who": "dadi"}], "lines": ["Dadi uthi... aur darwaze ki taraf chal di.", "Maine unka haath pakda..."],
+     "swap": {"who": "dadi", "mood": "evil", "line": 1}},
+    {"type": "card", "text": "PART 1 · TEESRI GHANTI · KHATAM", "dur": 2.6},
+    {"bg": "room_night", "chars": [{"who": "aman", "mood": "scared"}], "props": [{"name": "phone", "x": 1450, "y": 560, "size": 420, "opts": {"caller": "Dadi"}}],
+     "lines": ["Tabhi mera phone baja.", "Screen par likha tha — *Dadi*."], "fx": [{"type": "shake", "line": 1}]},
+    {"bg": "void", "bg_opts": {"tone": "red"}, "chars": [{"kind": "shadow", "x": 960}], "lines": ["Toh mere bagal mein... ^kaun^ tha?"], "cam": "push_in", "focus": [960, 300]},
+    {"type": "season_card", "dur": 4.0}
+  ]
+}

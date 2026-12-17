@@ -89,6 +89,20 @@ object MyraaMobilePlaybooks {
             triggers = listOf("image", "इमेज", "तस्वीर", "poster", "thumbnail", "थंबनेल"),
             summary = "विस्तृत इंग्लिश प्रॉम्प्ट बनाकर CineCode-AI ब्राउज़र (Google Flow / Imagen) में तैयार करना।",
             workflowSteps = "1) यूज़र के हिंदी विचार को साफ-सुथरे विस्तृत इमेज प्रॉम्प्ट में बदलें (बिना अनचाहे टेक्स्ट ओवरले के) 2) Google Flow / Image Studio में खोलें।"
+        ),
+        MobilePlaybook(
+            id = "desi-horror-story",
+            title = "देसी हॉरर कहानी व 2D वीडियो स्टूडियो (Desi Horror Studio)",
+            triggers = listOf("horror", "bhoot", "darawni", "chudail", "हॉरर", "भूत", "डरावनी", "कहानी", "kahani"),
+            summary = "जब भी हॉरर कहानी या हॉरर वीडियो बनाना हो तो हमेशा `desi-horror-kahani-video` स्किल और मास्टर प्रॉम्प्ट से साफ़ फ़्रेम व श्रीराम क्लोन्ड आवाज़ में बनाना।",
+            workflowSteps = "1) पहले cinecodeMotionAutoEdit(action='get_skill', skillName='desi-horror-kahani-video/SKILL.md') पढ़ें 2) जरूरत हो तो horror-script-master-prompt.md से 1-एक करके सवाल (Q1-Q7) पूछें 3) डिफ़ॉल्ट रूप से बिना सबटाइटल साफ़ फ़्रेम (--no-captions) व श्रीराम क्लोन आवाज़ विकल्प रखें 4) render_horror_story या export_horror_kit चलाएं।"
+        ),
+        MobilePlaybook(
+            id = "arushi-voice-live",
+            title = "आरुषि लाइव वॉइस-टू-वॉइस असिस्टेंट नियमों (Arushi Gemini Live)",
+            triggers = listOf("arushi", "आरुषि", "voice assistant", "speaker test", "audio pipeline", "gemini live"),
+            summary = "रियल-टाइम Gemini Live PCM ऑडियो क्यू, तुरंत इंटरप्शन, 440Hz स्पीकर जांच और स्वतः बहुभाषी हिंदी/हिंग्लिश/अंग्रेज़ी संवाद नियम।",
+            workflowSteps = "1) arushi-voice-assistant/SKILL.md पढ़ें 2) AudioContext / AudioTrack क्यू और इंटरप्शन गार्ड की जांच करें 3) ज़रूरत पर 440Hz स्पीकर डायग्नोस्टिक चलाएँ 4) केवल अनुमति प्राप्त WhatsApp/कॉल/ऐप/URL कार्य चलाएँ।"
         )
     )
 
