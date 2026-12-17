@@ -7,9 +7,9 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
-## 2.0.9-beta.9 (beta)
+## 2.0.9-beta.10 (beta) · 2026-12-17
 
-1. fix(playbooks): isolate new Horror & Arushi playbooks in SKILL_PLAYBOOKS to preserve locked 8-item core
+1. feat(skills): integrate verified Desi Horror 2D Studio & Arushi voice upgrades from feature/horror-and-arushi-skills
 2. fix(branding): integrate verified CineCode-AI notification & splash logo from fix/cinecode-notification-logo
 3. feat(video-editor): integrate verified topic-naming & visual timeline editor from feature/visual-video-editor
 4. test(video-studio): fix expected token count in parsesCuesForBehindWordsCountersAndItalicsInEnglishAndHindi
