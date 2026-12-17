@@ -1,0 +1,1064 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="color-scheme" content="dark">
+<title>CineCode-AI Modern 2D Horror &amp; Lip-Sync Studio</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #181c26;
+    --surface2: #222838;
+    --accent: #a8c7fa;
+    --danger: #ff4b5c;
+    --ice: #38bdf8;
+    --text: #e6ebf5;
+    --muted: #9aa5be;
+    --border: rgba(255, 255, 255, 0.1);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, Roboto, sans-serif;
+    overflow: hidden; user-select: none;
+  }
+  .stage-wrap {
+    position: relative; width: 100%; height: 100%;
+    display: flex; flex-direction: column;
+    background: radial-gradient(circle at 50% 35%, #181d2b 0%, #090b10 100%);
+  }
+  .viewport {
+    position: relative; flex: 1 1 auto; width: 100%; height: 100%;
+    overflow: hidden; display: flex; align-items: center; justify-content: center;
+  }
+  canvas#stage {
+    width: 100%; height: 100%; display: block; touch-action: none;
+  }
+  svg#rig-mesh {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    pointer-events: none; overflow: visible;
+  }
+  .hud-top {
+    position: absolute; top: 8px; left: 8px; right: 8px;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 6px; pointer-events: none;
+  }
+  .badge {
+    pointer-events: auto;
+    background: rgba(15, 17, 23, 0.78);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 11px; font-weight: 600; color: var(--text);
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .dot {
+    width: 7px; height: 7px; border-radius: 50%; background: #22c55e;
+    box-shadow: 0 0 8px #22c55e;
+  }
+  .dot.hot { background: var(--danger); box-shadow: 0 0 10px var(--danger); }
+  .hud-bottom {
+    position: absolute; bottom: 8px; left: 8px; right: 8px;
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 6px; flex-wrap: wrap; pointer-events: none;
+  }
+  .pill-row { display: flex; gap: 6px; flex-wrap: wrap; pointer-events: auto; }
+  button.btn {
+    appearance: none; border: 1px solid var(--border);
+    background: rgba(24, 28, 38, 0.88); color: var(--text);
+    border-radius: 999px; padding: 6px 12px;
+    font-size: 11px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+    transition: transform 0.12s ease, background 0.15s ease;
+  }
+  button.btn:active { transform: scale(0.95); }
+  button.btn.primary { background: #1e3a5f; border-color: rgba(168,199,250,0.4); color: #dbeafe; }
+  button.btn.scare { background: #4a131c; border-color: rgba(255,75,92,0.45); color: #ffd5da; }
+  button.btn.active { background: #1d4ed8; border-color: #60a5fa; color: #fff; }
+  .viseme-meter {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(15, 17, 23, 0.8);
+    border: 1px solid var(--border);
+    border-radius: 999px; padding: 4px 10px;
+    font-size: 11px; pointer-events: auto;
+  }
+  .bar-bg { width: 46px; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.12); overflow: hidden; }
+  .bar-fill { width: 0%; height: 100%; background: linear-gradient(90deg, #38bdf8, #ff4b5c); transition: width 0.04s linear; }
+</style>
+</head>
+<body>
+<div class="stage-wrap">
+  <div class="viewport" id="viewport">
+    <canvas id="stage"></canvas>
+    <svg id="rig-mesh" viewBox="0 0 960 540" preserveAspectRatio="xMidYMid slice"></svg>
+
+    <div class="hud-top">
+      <div class="badge">
+        <span class="dot" id="fpsDot"></span>
+        <span id="statusText">Cel-Rig 60 FPS</span>
+      </div>
+      <div class="viseme-meter">
+        <span>मुख:</span>
+        <strong id="visemeLabel">बंद</strong>
+        <div class="bar-bg"><div class="bar-fill" id="ampBar"></div></div>
+      </div>
+    </div>
+
+    <div class="hud-bottom">
+      <div class="pill-row">
+        <button type="button" class="btn primary" id="btnDemoVo">▶ डेमो आवाज़</button>
+        <button type="button" class="btn" id="btnPickAudio">🎵 ऑडियो सिंक</button>
+        <button type="button" class="btn scare" id="btnScare">⚡ डरावना शॉक</button>
+        <button type="button" class="btn" id="btnSkeleton">🦴 बोन रिग</button>
+      </div>
+      <input type="file" id="audioInput" accept="audio/*" hidden>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const canvas = document.getElementById("stage");
+  const ctx = canvas.getContext("2d", { alpha: false });
+  const svgMesh = document.getElementById("rig-mesh");
+  const statusText = document.getElementById("statusText");
+  const visemeLabel = document.getElementById("visemeLabel");
+  const ampBar = document.getElementById("ampBar");
+  const fpsDot = document.getElementById("fpsDot");
+  const btnDemoVo = document.getElementById("btnDemoVo");
+  const btnPickAudio = document.getElementById("btnPickAudio");
+  const btnScare = document.getElementById("btnScare");
+  const btnSkeleton = document.getElementById("btnSkeleton");
+  const audioInput = document.getElementById("audioInput");
+
+  const CFG = {
+    enabled: true,
+    characterKind: "mummy",
+    mood: "scared",
+    celShading: true,
+    breathing: true,
+    blinking: true,
+    trembling: true,
+    walking: false,
+    handGestures: true,
+    lipSyncEnabled: true,
+    lipSyncSensitivity: 1.35,
+    flashlightEnabled: true,
+    flashlightIntensity: 0.78,
+    rimLighting: true,
+    castShadows: true,
+    glowEyesMode: "red", // "off" | "red" | "blue"
+    fogDensity: 0.62,
+    autoSpeakerZoom: true,
+    cameraPan: true,
+    cameraShake: true,
+    showSkeletonMesh: true,
+    aspectRatio: "16:9"
+  };
+
+  const CHAR_PALETTES = {
+    mummy: { skin: "#c99572", skinShadow: "#946143", cloth: "#1d5e58", clothShadow: "#103a36", border: "#d9b13b", hair: "#171316", label: "माँ (Mummy)", pallu: true, bindi: true },
+    boy: { skin: "#be8664", skinShadow: "#87573c", cloth: "#284c7c", clothShadow: "#183052", border: "#60a5fa", hair: "#161418", label: "लड़का (Raju)", pallu: false, bindi: false },
+    girl: { skin: "#d29c7a", skinShadow: "#9b6a4b", cloth: "#a94058", clothShadow: "#712336", border: "#f5c451", hair: "#161418", label: "लड़की (Chutki)", pallu: false, bindi: true },
+    papa: { skin: "#ab7454", skinShadow: "#774b32", cloth: "#2e4e6e", clothShadow: "#1b3148", border: "#93c5fd", hair: "#211f24", label: "पिता (Papa)", pallu: false, moustache: true },
+    dadi: { skin: "#b88a6e", skinShadow: "#825c46", cloth: "#e5dcc8", clothShadow: "#b5ab96", border: "#7a1d2a", hair: "#c9c9cf", label: "दादी (Dadi)", pallu: true, bindi: true },
+    chudail: { skin: "#8d9a94", skinShadow: "#57625d", cloth: "#d6d9d2", clothShadow: "#8c928c", border: "#343a36", hair: "#0c0b0e", label: "चुड़ैल (Chudail)", pallu: true, demonic: true },
+    brahmarakshas: { skin: "#919c8e", skinShadow: "#586256", cloth: "#272322", clothShadow: "#121010", border: "#ff3b5c", hair: "#141214", label: "ब्रह्मराक्षस", pallu: false, demonic: true },
+    ghost_child: { skin: "#9da7ab", skinShadow: "#5c666b", cloth: "#768186", clothShadow: "#4a5357", border: "#cbd5e1", hair: "#121317", label: "प्रेत बालक", pallu: false, demonic: true }
+  };
+
+  const VISEME_LABELS = {
+    closed: "बंद",
+    slightly_open: "हल्का",
+    wide_open: "खुला",
+    round_o: "गोल (O)"
+  };
+
+  const STATE = {
+    t: 0,
+    lastTs: 0,
+    fpsFrames: 0,
+    fpsTime: 0,
+    fps: 60,
+    amp: 0,
+    smoothAmp: 0,
+    lowBand: 0,
+    midBand: 0,
+    highBand: 0,
+    viseme: "closed",
+    camZoom: 1.0,
+    camX: 0,
+    camY: 0,
+    shakeTrauma: 0,
+    scareFlash: 0,
+    blinkProgress: 0,
+    nextBlinkAt: 2.2,
+    lightX: 0.25,
+    lightY: 0.28,
+    pointerDown: false,
+    demoPlaying: false,
+    audioPlaying: false
+  };
+
+  // Pre-seed deterministic fog puffs & dust particles
+  const FOG = Array.from({ length: 18 }, (_, i) => ({
+    x: (i * 0.173) % 1,
+    y: 0.56 + ((i * 0.29) % 0.42),
+    r: 120 + (i % 5) * 48,
+    speed: 0.012 + (i % 4) * 0.006,
+    alpha: 0.05 + (i % 3) * 0.025,
+    phase: i * 1.17
+  }));
+
+  const DUST = Array.from({ length: 28 }, (_, i) => ({
+    x: ((i * 0.37) % 1),
+    y: ((i * 0.53) % 1),
+    vx: 0.008 * ((i % 2) ? 1 : -1),
+    vy: -0.012 - (i % 3) * 0.004,
+    r: 1.1 + (i % 3) * 0.7
+  }));
+
+  // --------------------------------------------------- WebAudio Offline Lip-Sync Engine
+  let audioCtx = null;
+  let analyser = null;
+  let freqBuf = null;
+  let timeBuf = null;
+  let activeAudioEl = null;
+  let activeMediaSrc = null;
+  let demoStopTimer = null;
+
+  function ensureAudioCtx() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      audioCtx = new AC();
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.45;
+      freqBuf = new Uint8Array(analyser.frequencyBinCount);
+      timeBuf = new Float32Array(analyser.fftSize);
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function analyzeLiveAudio() {
+    if (!analyser || (!STATE.demoPlaying && !STATE.audioPlaying)) {
+      STATE.amp *= 0.75;
+      STATE.lowBand *= 0.75;
+      STATE.midBand *= 0.75;
+      STATE.highBand *= 0.75;
+      return;
+    }
+    analyser.getFloatTimeDomainData(timeBuf);
+    analyser.getByteFrequencyData(freqBuf);
+
+    let sumSq = 0;
+    for (let i = 0; i < timeBuf.length; i++) sumSq += timeBuf[i] * timeBuf[i];
+    const rms = Math.sqrt(sumSq / timeBuf.length);
+
+    let lo = 0, mid = 0, hi = 0;
+    for (let i = 1; i < 6; i++) lo += freqBuf[i];
+    for (let i = 6; i < 20; i++) mid += freqBuf[i];
+    for (let i = 20; i < 48; i++) hi += freqBuf[i];
+
+    STATE.amp = Math.min(1, rms * 3.8 * CFG.lipSyncSensitivity);
+    STATE.lowBand = lo / (5 * 255);
+    STATE.midBand = mid / (14 * 255);
+    STATE.highBand = hi / (28 * 255);
+  }
+
+  function classifyViseme() {
+    if (!CFG.lipSyncEnabled) return "closed";
+    const a = STATE.smoothAmp;
+    if (a < 0.08) return "closed";
+    if (a < 0.28) return "slightly_open";
+    // Round 'O'/'U' vowel signature when low frequency dominates over high/mid harmonics
+    if (STATE.lowBand > (STATE.midBand + STATE.highBand * 0.8) * 0.85 && a < 0.68) {
+      return "round_o";
+    }
+    return a >= 0.42 ? "wide_open" : "slightly_open";
+  }
+
+  function stopAudioPlayback() {
+    STATE.demoPlaying = false;
+    STATE.audioPlaying = false;
+    btnDemoVo.classList.remove("active");
+    btnDemoVo.textContent = "▶ डेमो आवाज़";
+    if (demoStopTimer) { clearTimeout(demoStopTimer); demoStopTimer = null; }
+    if (activeAudioEl) {
+      try { activeAudioEl.pause(); activeAudioEl.currentTime = 0; } catch (_) {}
+    }
+  }
+
+  function playSyntheticDemoSpeech() {
+    if (STATE.demoPlaying) {
+      stopAudioPlayback();
+      return;
+    }
+    stopAudioPlayback();
+    const ac = ensureAudioCtx();
+    if (!ac) return;
+    STATE.demoPlaying = true;
+    btnDemoVo.classList.add("active");
+    btnDemoVo.textContent = "⏹ रोकें";
+
+    const now = ac.currentTime;
+    const syllables = [
+      { t: 0.05, d: 0.22, f: 145, q: 650, gain: 0.34 },
+      { t: 0.30, d: 0.30, f: 132, q: 980, gain: 0.48 },
+      { t: 0.66, d: 0.24, f: 118, q: 460, gain: 0.40 },
+      { t: 0.96, d: 0.42, f: 126, q: 1200, gain: 0.56 },
+      { t: 1.56, d: 0.22, f: 142, q: 520, gain: 0.38 },
+      { t: 1.84, d: 0.36, f: 128, q: 1050, gain: 0.52 },
+      { t: 2.28, d: 0.52, f: 110, q: 430, gain: 0.62 }
+    ];
+
+    const master = ac.createGain();
+    master.gain.value = 0.65;
+    master.connect(analyser);
+    analyser.connect(ac.destination);
+
+    syllables.forEach((s) => {
+      const osc = ac.createOscillator();
+      const osc2 = ac.createOscillator();
+      const filter = ac.createBiquadFilter();
+      const env = ac.createGain();
+
+      osc.type = "sawtooth";
+      osc2.type = "triangle";
+      osc.frequency.setValueAtTime(s.f, now + s.t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(85, s.f * 0.86), now + s.t + s.d);
+      osc2.frequency.setValueAtTime(s.f * 2.02, now + s.t);
+
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(s.q, now + s.t);
+      filter.Q.value = 2.6;
+
+      env.gain.setValueAtTime(0.0001, now + s.t);
+      env.gain.linearRampToValueAtTime(s.gain, now + s.t + 0.04);
+      env.gain.exponentialRampToValueAtTime(0.001, now + s.t + s.d);
+
+      osc.connect(filter);
+      osc2.connect(filter);
+      filter.connect(env);
+      env.connect(master);
+
+      osc.start(now + s.t);
+      osc2.start(now + s.t);
+      osc.stop(now + s.t + s.d + 0.03);
+      osc2.stop(now + s.t + s.d + 0.03);
+    });
+
+    demoStopTimer = setTimeout(() => {
+      if (STATE.demoPlaying) triggerScareBeat();
+      setTimeout(stopAudioPlayback, 650);
+    }, 2850);
+  }
+
+  function playUrlOrFileAudio(srcUrl) {
+    stopAudioPlayback();
+    const ac = ensureAudioCtx();
+    if (!ac) return;
+    if (!activeAudioEl) {
+      activeAudioEl = new Audio();
+      activeAudioEl.crossOrigin = "anonymous";
+      activeMediaSrc = ac.createMediaElementSource(activeAudioEl);
+      activeMediaSrc.connect(analyser);
+      analyser.connect(ac.destination);
+      activeAudioEl.onended = () => {
+        STATE.audioPlaying = false;
+      };
+    }
+    activeAudioEl.src = srcUrl;
+    activeAudioEl.play().then(() => {
+      STATE.audioPlaying = true;
+    }).catch(() => {
+      STATE.audioPlaying = false;
+    });
+  }
+
+  function triggerScareBeat() {
+    STATE.shakeTrauma = 1.0;
+    STATE.scareFlash = 1.0;
+    notifyHost({ event: "scare_beat", t: STATE.t });
+  }
+
+  // --------------------------------------------------- Canvas Size & Input
+  function resizeCanvas() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const r = canvas.getBoundingClientRect();
+    const w = Math.max(320, Math.floor(r.width * dpr));
+    const h = Math.max(180, Math.floor(r.height * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+  }
+  window.addEventListener("resize", resizeCanvas);
+  resizeCanvas();
+
+  canvas.addEventListener("pointerdown", (e) => {
+    STATE.pointerDown = true;
+    updatePointerLight(e);
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (STATE.pointerDown) updatePointerLight(e);
+  });
+  window.addEventListener("pointerup", () => { STATE.pointerDown = false; });
+
+  function updatePointerLight(e) {
+    const r = canvas.getBoundingClientRect();
+    STATE.lightX = Math.max(0.05, Math.min(0.95, (e.clientX - r.left) / Math.max(1, r.width)));
+    STATE.lightY = Math.max(0.05, Math.min(0.90, (e.clientY - r.top) / Math.max(1, r.height)));
+  }
+
+  btnDemoVo.addEventListener("click", playSyntheticDemoSpeech);
+  btnPickAudio.addEventListener("click", () => audioInput.click());
+  btnScare.addEventListener("click", triggerScareBeat);
+  btnSkeleton.addEventListener("click", () => {
+    CFG.showSkeletonMesh = !CFG.showSkeletonMesh;
+    btnSkeleton.classList.toggle("active", CFG.showSkeletonMesh);
+    notifyHost({ event: "toggle_skeleton", showSkeletonMesh: CFG.showSkeletonMesh });
+  });
+  btnSkeleton.classList.toggle("active", CFG.showSkeletonMesh);
+
+  audioInput.addEventListener("change", (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    const objUrl = URL.createObjectURL(file);
+    playUrlOrFileAudio(objUrl);
+    notifyHost({ event: "audio_loaded", name: file.name });
+  });
+
+  // --------------------------------------------------- Cel-Shaded Character Rig Renderer
+  function drawBackground(W, H, t) {
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, "#0b0f1c");
+    sky.addColorStop(0.58, "#161b2e");
+    sky.addColorStop(1, "#090b12");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    // Moonlit window / haveli arch behind character
+    const wx = W * 0.5, wy = H * 0.34;
+    const ww = W * 0.22, wh = H * 0.38;
+    const moonGlow = ctx.createRadialGradient(wx, wy, 10, wx, wy, ww * 1.4);
+    moonGlow.addColorStop(0, "rgba(120, 165, 235, 0.24)");
+    moonGlow.addColorStop(1, "rgba(15, 20, 35, 0)");
+    ctx.fillStyle = moonGlow;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = "#1c2a44";
+    ctx.beginPath();
+    ctx.moveTo(wx - ww * 0.5, wy + wh * 0.5);
+    ctx.lineTo(wx - ww * 0.5, wy - wh * 0.1);
+    ctx.arc(wx, wy - wh * 0.1, ww * 0.5, Math.PI, 0);
+    ctx.lineTo(wx + ww * 0.5, wy + wh * 0.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Window mullions
+    ctx.strokeStyle = "#0e121e";
+    ctx.lineWidth = Math.max(3, W * 0.005);
+    ctx.beginPath();
+    ctx.moveTo(wx, wy - wh * 0.6); ctx.lineTo(wx, wy + wh * 0.5);
+    ctx.moveTo(wx - ww * 0.5, wy + wh * 0.05); ctx.lineTo(wx + ww * 0.5, wy + wh * 0.05);
+    ctx.stroke();
+
+    // Floor perspective strip
+    const floorGrad = ctx.createLinearGradient(0, H * 0.72, 0, H);
+    floorGrad.addColorStop(0, "#141821");
+    floorGrad.addColorStop(1, "#07080d");
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(0, H * 0.72, W, H * 0.28);
+
+    // Subtle lightning flash
+    if (STATE.scareFlash > 0.01) {
+      ctx.fillStyle = `rgba(220, 235, 255, ${(STATE.scareFlash * 0.35).toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  function drawArm(x, y, len1, len2, a1, a2, sleeveCol, skinCol, strokeW) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(a1);
+    // Upper arm
+    ctx.fillStyle = sleeveCol;
+    ctx.strokeStyle = "rgba(0,0,0,0.65)";
+    ctx.lineWidth = strokeW;
+    ctx.beginPath();
+    ctx.roundRect(-strokeW * 1.9, 0, strokeW * 3.8, len1, strokeW * 1.8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.translate(0, len1);
+    ctx.rotate(a2);
+    // Forearm
+    ctx.fillStyle = skinCol;
+    ctx.beginPath();
+    ctx.roundRect(-strokeW * 1.45, 0, strokeW * 2.9, len2, strokeW * 1.4);
+    ctx.fill();
+    ctx.stroke();
+    // Hand palm
+    ctx.beginPath();
+    ctx.ellipse(0, len2 + strokeW * 1.4, strokeW * 1.8, strokeW * 2.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawMouth(hx, hy, rx, ry, viseme, mood) {
+    const mw = rx * 0.34;
+    const my = hy + ry * 0.44;
+    ctx.save();
+    ctx.translate(hx, my);
+
+    ctx.strokeStyle = "#2b1316";
+    ctx.lineWidth = Math.max(1.8, rx * 0.032);
+
+    if (viseme === "closed") {
+      ctx.beginPath();
+      if (mood === "scared" || mood === "sad") {
+        ctx.moveTo(-mw * 0.75, ry * 0.05);
+        ctx.quadraticCurveTo(0, -ry * 0.04, mw * 0.75, ry * 0.05);
+      } else {
+        ctx.moveTo(-mw * 0.75, 0);
+        ctx.quadraticCurveTo(0, ry * 0.04, mw * 0.75, 0);
+      }
+      ctx.stroke();
+    } else if (viseme === "round_o") {
+      ctx.fillStyle = "#320b12";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, mw * 0.45, ry * 0.13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      const openH = viseme === "wide_open" ? ry * 0.19 : ry * 0.095;
+      const openW = viseme === "wide_open" ? mw * 0.92 : mw * 0.78;
+      ctx.fillStyle = "#360a10";
+      ctx.beginPath();
+      ctx.ellipse(0, openH * 0.35, openW, openH, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Upper teeth row
+      ctx.fillStyle = "#f2ebe4";
+      ctx.beginPath();
+      ctx.roundRect(-openW * 0.72, -openH * 0.55, openW * 1.44, openH * 0.45, 3);
+      ctx.fill();
+      // Tongue highlight
+      ctx.fillStyle = "#b54858";
+      ctx.beginPath();
+      ctx.ellipse(0, openH * 0.78, openW * 0.55, openH * 0.35, 0, Math.PI, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#2b1316";
+      ctx.beginPath();
+      ctx.ellipse(0, openH * 0.35, openW, openH, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawEyesAndBrows(hx, hy, rx, ry, pal, t, blinkAmt) {
+    const isGlow = CFG.glowEyesMode !== "off" || pal.demonic;
+    const eyeGlowCol = CFG.glowEyesMode === "blue" ? "#38bdf8" : "#ff2e43";
+    const eyeY = hy - ry * 0.04;
+    const eyeDist = rx * 0.38;
+    const erx = rx * 0.21;
+    const ery = ry * 0.13 * (1 - blinkAmt * 0.92);
+
+    [-1, 1].forEach((side) => {
+      const ex = hx + side * eyeDist;
+
+      // Upper lid / socket
+      if (isGlow && blinkAmt < 0.65) {
+        const g = ctx.createRadialGradient(ex, eyeY, erx * 0.1, ex, eyeY, erx * 2.2);
+        g.addColorStop(0, CFG.glowEyesMode === "blue" ? "rgba(56,189,248,0.85)" : "rgba(255,46,67,0.85)");
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(ex, eyeY, erx * 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Eye sclera
+      ctx.fillStyle = (pal.demonic && isGlow) ? "#16080b" : "#f5f4f0";
+      ctx.beginPath();
+      ctx.ellipse(ex, eyeY, erx, Math.max(1.5, ery), 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (blinkAmt < 0.72) {
+        const lookX = Math.sin(t * 0.8) * erx * 0.14;
+        // Iris + pupil
+        ctx.fillStyle = isGlow ? eyeGlowCol : "#251812";
+        ctx.beginPath();
+        ctx.arc(ex + lookX, eyeY, Math.min(erx * 0.48, Math.max(2, ery * 0.85)), 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = isGlow ? "#ffffff" : "#080605";
+        ctx.beginPath();
+        ctx.arc(ex + lookX, eyeY, Math.min(erx * 0.22, Math.max(1, ery * 0.42)), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Cel outline lid
+      ctx.strokeStyle = "#160c0a";
+      ctx.lineWidth = Math.max(1.8, rx * 0.036);
+      ctx.beginPath();
+      ctx.ellipse(ex, eyeY, erx, Math.max(1.5, ery), 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Expressive Brows (scared arch vs demonic furrow)
+      const browTilt = CFG.mood === "scared" ? side * -0.22 : (pal.demonic ? side * 0.26 : side * 0.08);
+      ctx.save();
+      ctx.translate(ex, eyeY - ry * 0.22 - (CFG.trembling ? Math.sin(t * 28) * 1.2 : 0));
+      ctx.rotate(browTilt);
+      ctx.strokeStyle = pal.hair;
+      ctx.lineWidth = Math.max(2.5, rx * 0.07);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-erx * 1.05, 0);
+      ctx.quadraticCurveTo(0, -ry * 0.07, erx * 1.05, 0);
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
+  function renderCharacter(W, H, t) {
+    const pal = CHAR_PALETTES[CFG.characterKind] || CHAR_PALETTES.mummy;
+    const baseScale = Math.min(W, H) / 540;
+    const cx = W * 0.5;
+    const footY = H * 0.86;
+
+    const breathPhase = CFG.breathing ? Math.sin(t * 2.2) : 0;
+    const walkPhase = CFG.walking ? Math.sin(t * 5.2) : 0;
+    const trembleX = CFG.trembling ? (Math.sin(t * 43) * 1.8 + Math.cos(t * 29) * 1.1) * baseScale : 0;
+    const walkBobY = CFG.walking ? Math.abs(walkPhase) * -8 * baseScale : 0;
+    const torsoLift = breathPhase * -3.5 * baseScale + walkBobY;
+
+    const h = 390 * baseScale;
+    const rx = h * 0.16;
+    const ry = h * 0.205;
+    const hx = cx + trembleX;
+    const hy = footY - h * 0.62 + torsoLift;
+    const headTilt = breathPhase * 0.02 + (STATE.smoothAmp * 0.04 * Math.sin(t * 5.5));
+    const sw = Math.max(2, baseScale * 3.2);
+
+    // 1. Soft Cast Shadow on Floor
+    if (CFG.castShadows) {
+      const shOffsetX = (0.5 - STATE.lightX) * 60 * baseScale;
+      const shGrad = ctx.createRadialGradient(cx + shOffsetX, footY + 6 * baseScale, 10, cx + shOffsetX, footY + 6 * baseScale, rx * 2.6);
+      shGrad.addColorStop(0, "rgba(0,0,0,0.68)");
+      shGrad.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = shGrad;
+      ctx.beginPath();
+      ctx.ellipse(cx + shOffsetX, footY + 6 * baseScale, rx * 2.6, rx * 0.52, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 2. Legs (Walking Stride)
+    const stride = CFG.walking ? walkPhase * rx * 0.55 : 0;
+    [-1, 1].forEach((side) => {
+      const lx = cx + side * rx * 0.45 + (side === -1 ? stride : -stride) * 0.4;
+      ctx.fillStyle = "#161a24";
+      ctx.strokeStyle = "#080a0e";
+      ctx.lineWidth = sw;
+      ctx.beginPath();
+      ctx.roundRect(lx - rx * 0.26, footY - h * 0.34, rx * 0.52, h * 0.34, 8);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // 3. Back Hair / Saree Pallu Layer
+    if (pal.pallu) {
+      const sway = Math.sin(t * 2.4) * rx * 0.12;
+      ctx.fillStyle = pal.border;
+      ctx.beginPath();
+      ctx.moveTo(hx - rx * 1.45, hy + ry * 1.1);
+      ctx.quadraticCurveTo(hx, hy - ry * 1.65, hx + rx * 1.45, hy + ry * 1.1);
+      ctx.lineTo(hx + rx * 1.7 + sway, footY);
+      ctx.lineTo(hx - rx * 1.7 + sway, footY);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = pal.cloth;
+      ctx.beginPath();
+      ctx.moveTo(hx - rx * 1.32, hy + ry * 1.12);
+      ctx.quadraticCurveTo(hx, hy - ry * 1.5, hx + rx * 1.32, hy + ry * 1.12);
+      ctx.lineTo(hx + rx * 1.56 + sway, footY);
+      ctx.lineTo(hx - rx * 1.56 + sway, footY);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 4. Arms (Rigged Back-Layer / Speaking Hand Gestures)
+    const talkGain = CFG.handGestures ? STATE.smoothAmp * 0.65 : 0;
+    const armLen1 = h * 0.19;
+    const armLen2 = h * 0.16;
+    const lA1 = 0.28 + walkPhase * 0.22 - talkGain * (0.45 + 0.2 * Math.sin(t * 6.4));
+    const lA2 = -0.35 - talkGain * (0.55 + 0.25 * Math.cos(t * 7.8));
+    const rA1 = -0.28 - walkPhase * 0.22 + talkGain * (0.48 + 0.2 * Math.cos(t * 5.9));
+    const rA2 = 0.35 + talkGain * (0.55 + 0.25 * Math.sin(t * 7.2));
+
+    const lShoulder = { x: hx - rx * 1.26, y: hy + ry * 1.24 };
+    const rShoulder = { x: hx + rx * 1.26, y: hy + ry * 1.24 };
+    drawArm(lShoulder.x, lShoulder.y, armLen1, armLen2, lA1, lA2, pal.cloth, pal.skin, sw * 0.8);
+    drawArm(rShoulder.x, rShoulder.y, armLen1, armLen2, rA1, rA2, pal.cloth, pal.skin, sw * 0.8);
+
+    // 5. Torso (Cel-Shaded Volume)
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(hx - rx * 1.35, hy + ry * 1.25);
+    ctx.quadraticCurveTo(hx, hy + ry * 0.92, hx + rx * 1.35, hy + ry * 1.25);
+    ctx.lineTo(hx + rx * 1.5, footY - h * 0.12);
+    ctx.lineTo(hx - rx * 1.5, footY - h * 0.12);
+    ctx.closePath();
+    ctx.fillStyle = pal.cloth;
+    ctx.fill();
+    if (CFG.celShading) {
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = pal.clothShadow;
+      ctx.fillRect(hx + rx * 0.25, hy + ry * 0.8, rx * 1.5, h);
+      if (CFG.rimLighting) {
+        ctx.strokeStyle = "rgba(125, 195, 255, 0.55)";
+        ctx.lineWidth = sw * 1.6;
+        ctx.beginPath();
+        ctx.moveTo(hx - rx * 1.33, hy + ry * 1.25);
+        ctx.lineTo(hx - rx * 1.48, footY - h * 0.14);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    ctx.strokeStyle = "#080a0e";
+    ctx.lineWidth = sw;
+    ctx.stroke();
+    ctx.restore();
+
+    // Neck
+    ctx.fillStyle = pal.skinShadow;
+    ctx.fillRect(hx - rx * 0.26, hy + ry * 0.65, rx * 0.52, ry * 0.65);
+
+    // 6. Head Bone Group
+    ctx.save();
+    ctx.translate(hx, hy);
+    ctx.rotate(headTilt);
+
+    // Hair Back
+    ctx.fillStyle = pal.hair;
+    ctx.beginPath();
+    ctx.ellipse(0, -ry * 0.16, rx * 1.07, ry * 0.98, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Face Cel-Base
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fillStyle = pal.skin;
+    ctx.fill();
+    if (CFG.celShading) {
+      ctx.clip();
+      // 2-tone cel shadow along right cheek + jaw
+      ctx.fillStyle = pal.skinShadow;
+      ctx.beginPath();
+      ctx.ellipse(rx * 0.42, ry * 0.12, rx * 0.92, ry * 1.02, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Re-carve sunlit side
+      ctx.fillStyle = pal.skin;
+      ctx.beginPath();
+      ctx.ellipse(-rx * 0.12, -ry * 0.06, rx * 0.88, ry * 0.92, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (CFG.rimLighting) {
+        ctx.strokeStyle = "rgba(138, 200, 255, 0.52)";
+        ctx.lineWidth = sw * 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, rx * 0.97, Math.PI * 0.65, Math.PI * 1.45);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // Head ink outline
+    ctx.strokeStyle = "#120c0a";
+    ctx.lineWidth = sw;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Hair Fringe
+    ctx.fillStyle = pal.hair;
+    ctx.beginPath();
+    ctx.ellipse(0, -ry * 0.56, rx * 0.98, ry * 0.45, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+
+    if (pal.bindi) {
+      ctx.fillStyle = pal.demonic ? "#19070a" : "#c81d25";
+      ctx.beginPath();
+      ctx.arc(0, -ry * 0.36, rx * 0.06, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Blink State
+    const blinkAmt = CFG.blinking ? STATE.blinkProgress : 0;
+    drawEyesAndBrows(0, 0, rx, ry, pal, t, blinkAmt);
+
+    // Nose cel line
+    ctx.strokeStyle = pal.skinShadow;
+    ctx.lineWidth = Math.max(1.8, rx * 0.04);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(0, -ry * 0.05);
+    ctx.lineTo(-rx * 0.08, ry * 0.22);
+    ctx.lineTo(rx * 0.06, ry * 0.25);
+    ctx.stroke();
+
+    if (pal.moustache) {
+      ctx.fillStyle = "#181312";
+      ctx.beginPath();
+      ctx.ellipse(0, ry * 0.34, rx * 0.32, ry * 0.07, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Synced Lip-Sync Mouth!
+    drawMouth(0, 0, rx, ry, STATE.viseme, CFG.mood);
+
+    ctx.restore();
+
+    return {
+      root: { x: cx, y: footY },
+      hips: { x: cx + trembleX * 0.4, y: footY - h * 0.34 + torsoLift * 0.4 },
+      chest: { x: hx, y: hy + ry * 1.3 },
+      head: { x: hx, y: hy },
+      jaw: { x: hx, y: hy + ry * 0.45 },
+      lShoulder,
+      rShoulder,
+      lElbow: { x: lShoulder.x - Math.sin(lA1) * armLen1, y: lShoulder.y + Math.cos(lA1) * armLen1 },
+      rElbow: { x: rShoulder.x - Math.sin(rA1) * armLen1, y: rShoulder.y + Math.cos(rA1) * armLen1 },
+      rx, ry, headTilt
+    };
+  }
+
+  function renderVfxLayers(W, H, t) {
+    // Drifting Fog Layer
+    if (CFG.fogDensity > 0.02) {
+      FOG.forEach((f) => {
+        const px = ((f.x + t * f.speed) % 1.3 - 0.15) * W;
+        const py = (f.y + Math.sin(t * 0.5 + f.phase) * 0.03) * H;
+        const rad = f.r * (Math.min(W, H) / 540);
+        const g = ctx.createRadialGradient(px, py, rad * 0.1, px, py, rad);
+        const a = f.alpha * CFG.fogDensity * 1.6;
+        g.addColorStop(0, `rgba(170, 195, 225, ${a.toFixed(3)})`);
+        g.addColorStop(1, "rgba(170, 195, 225, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(px, py, rad, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    // Floating Dust Motes
+    DUST.forEach((d) => {
+      const px = ((d.x + d.vx * t) % 1 + 1) % 1 * W;
+      const py = ((d.y + d.vy * t) % 1 + 1) % 1 * H;
+      ctx.fillStyle = "rgba(235, 225, 200, 0.36)";
+      ctx.beginPath();
+      ctx.arc(px, py, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Volumetric Flashlight Beam Cone
+    if (CFG.flashlightEnabled && CFG.flashlightIntensity > 0.02) {
+      const ox = W * STATE.lightX;
+      const oy = H * STATE.lightY;
+      const tx = W * 0.5;
+      const ty = H * 0.54;
+      const ang = Math.atan2(ty - oy, tx - ox);
+      const dist = Math.hypot(tx - ox, ty - oy) * 1.75;
+      const spread = 0.28;
+
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      const beam = ctx.createRadialGradient(ox, oy, 8, ox, oy, dist);
+      const alpha = 0.34 * CFG.flashlightIntensity;
+      beam.addColorStop(0, `rgba(255, 232, 180, ${(alpha * 1.35).toFixed(3)})`);
+      beam.addColorStop(0.55, `rgba(220, 205, 165, ${(alpha * 0.55).toFixed(3)})`);
+      beam.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy);
+      ctx.arc(ox, oy, dist, ang - spread, ang + spread);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Deep Horror Vignette
+    const vig = ctx.createRadialGradient(W * 0.5, H * 0.45, W * 0.18, W * 0.5, H * 0.5, W * 0.72);
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, "rgba(3,4,8,0.78)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function updateSvgSkeletonMesh(bones, camTransform) {
+    if (!CFG.showSkeletonMesh || !bones) {
+      if (svgMesh.innerHTML !== "") svgMesh.innerHTML = "";
+      return;
+    }
+    const { scale, tx, ty, W, H } = camTransform;
+    const toSvg = (pt) => ({
+      x: (((pt.x * scale + tx) / W) * 960).toFixed(1),
+      y: (((pt.y * scale + ty) / H) * 540).toFixed(1)
+    });
+    const r = toSvg(bones.root), hp = toSvg(bones.hips), ch = toSvg(bones.chest);
+    const hd = toSvg(bones.head), jw = toSvg(bones.jaw);
+    const ls = toSvg(bones.lShoulder), rs = toSvg(bones.rShoulder);
+    const le = toSvg(bones.lElbow), re = toSvg(bones.rElbow);
+    const rxSvg = ((bones.rx * scale / W) * 960).toFixed(1);
+    const rySvg = ((bones.ry * scale / H) * 540).toFixed(1);
+
+    svgMesh.innerHTML = `
+      <g stroke="#38bdf8" stroke-width="1.4" stroke-dasharray="4 3" fill="none" opacity="0.62">
+        <ellipse cx="${hd.x}" cy="${hd.y}" rx="${rxSvg}" ry="${rySvg}"/>
+        <line x1="${r.x}" y1="${r.y}" x2="${hp.x}" y2="${hp.y}"/>
+        <line x1="${hp.x}" y1="${hp.y}" x2="${ch.x}" y2="${ch.y}"/>
+        <line x1="${ch.x}" y1="${ch.y}" x2="${hd.x}" y2="${hd.y}"/>
+        <line x1="${hd.x}" y1="${hd.y}" x2="${jw.x}" y2="${jw.y}" stroke="#ff4b5c"/>
+        <line x1="${ch.x}" y1="${ch.y}" x2="${ls.x}" y2="${ls.y}"/>
+        <line x1="${ch.x}" y1="${ch.y}" x2="${rs.x}" y2="${rs.y}"/>
+        <line x1="${ls.x}" y1="${ls.y}" x2="${le.x}" y2="${le.y}"/>
+        <line x1="${rs.x}" y1="${rs.y}" x2="${re.x}" y2="${re.y}"/>
+      </g>
+      <g fill="#f5c451" stroke="#0f1117" stroke-width="1.2">
+        <circle cx="${r.x}" cy="${r.y}" r="3.5"/>
+        <circle cx="${hp.x}" cy="${hp.y}" r="4"/>
+        <circle cx="${ch.x}" cy="${ch.y}" r="4"/>
+        <circle cx="${hd.x}" cy="${hd.y}" r="4.5"/>
+        <circle cx="${jw.x}" cy="${jw.y}" r="3.5" fill="#ff4b5c"/>
+        <circle cx="${ls.x}" cy="${ls.y}" r="3.5"/>
+        <circle cx="${rs.x}" cy="${rs.y}" r="3.5"/>
+        <circle cx="${le.x}" cy="${le.y}" r="3"/>
+        <circle cx="${re.x}" cy="${re.y}" r="3"/>
+      </g>`;
+  }
+
+  // --------------------------------------------------- Main 60 FPS Loop
+  function tick(ts) {
+    if (!STATE.lastTs) STATE.lastTs = ts;
+    const dt = Math.min(0.05, (ts - STATE.lastTs) / 1000);
+    STATE.lastTs = ts;
+    STATE.t += dt;
+
+    // FPS counter
+    STATE.fpsFrames++;
+    STATE.fpsTime += dt;
+    if (STATE.fpsTime >= 0.5) {
+      STATE.fps = Math.round(STATE.fpsFrames / STATE.fpsTime);
+      STATE.fpsFrames = 0;
+      STATE.fpsTime = 0;
+      const pal = CHAR_PALETTES[CFG.characterKind] || CHAR_PALETTES.mummy;
+      statusText.textContent = `${pal.label} • ${STATE.fps} FPS`;
+    }
+
+    // Audio & Lip-sync solver
+    analyzeLiveAudio();
+    STATE.smoothAmp = STATE.smoothAmp * 0.55 + STATE.amp * 0.45;
+    STATE.viseme = classifyViseme();
+    visemeLabel.textContent = VISEME_LABELS[STATE.viseme] || "बंद";
+    ampBar.style.width = `${Math.round(Math.min(1, STATE.smoothAmp) * 100)}%`;
+    fpsDot.classList.toggle("hot", STATE.smoothAmp > 0.14 || STATE.shakeTrauma > 0.15);
+
+    // Natural Eye Blink Clock
+    if (CFG.blinking) {
+      if (STATE.t >= STATE.nextBlinkAt) {
+        STATE.blinkProgress += dt * 11;
+        if (STATE.blinkProgress >= 1.8) {
+          STATE.blinkProgress = 0;
+          STATE.nextBlinkAt = STATE.t + 2.1 + (Math.sin(STATE.t * 3.1) + 1) * 1.4;
+        }
+      }
+    } else {
+      STATE.blinkProgress = 0;
+    }
+
+    // Automatic Pointer Sweep when idle
+    if (!STATE.pointerDown) {
+      STATE.lightX = 0.22 + Math.sin(STATE.t * 0.45) * 0.12;
+      STATE.lightY = 0.24 + Math.cos(STATE.t * 0.35) * 0.06;
+    }
+
+    // Cinematic 2D Camera Animation (Speaker Close-Up Zoom + Pan + Shake)
+    const speaking = STATE.smoothAmp > 0.12;
+    const goalZoom = CFG.autoSpeakerZoom ? (speaking ? 1.24 : 1.04) : 1.0;
+    const goalPanX = CFG.cameraPan ? Math.sin(STATE.t * 0.55) * (speaking ? 10 : 28) : 0;
+    const goalPanY = CFG.autoSpeakerZoom && speaking ? -canvas.height * 0.095 : 0;
+
+    STATE.camZoom += (goalZoom - STATE.camZoom) * Math.min(1, dt * 4.5);
+    STATE.camX += (goalPanX - STATE.camX) * Math.min(1, dt * 3.5);
+    STATE.camY += (goalPanY - STATE.camY) * Math.min(1, dt * 3.5);
+
+    let shakeX = 0, shakeY = 0;
+    if (CFG.cameraShake && STATE.shakeTrauma > 0.01) {
+      const m = STATE.shakeTrauma * STATE.shakeTrauma * 22;
+      shakeX = (Math.random() * 2 - 1) * m;
+      shakeY = (Math.random() * 2 - 1) * m;
+      STATE.shakeTrauma = Math.max(0, STATE.shakeTrauma - dt * 1.9);
+    }
+    STATE.scareFlash = Math.max(0, STATE.scareFlash - dt * 3.2);
+
+    const W = canvas.width, H = canvas.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    const tx = W * 0.5 * (1 - STATE.camZoom) + STATE.camX + shakeX;
+    const ty = H * 0.42 * (1 - STATE.camZoom) + STATE.camY + shakeY;
+
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.scale(STATE.camZoom, STATE.camZoom);
+
+    drawBackground(W, H, STATE.t);
+    const bones = renderCharacter(W, H, STATE.t);
+    renderVfxLayers(W, H, STATE.t);
+    ctx.restore();
+
+    updateSvgSkeletonMesh(bones, { scale: STATE.camZoom, tx, ty, W, H });
+    requestAnimationFrame(tick);
+  }
+
+  function notifyHost(payload) {
+    if (window.AndroidHorrorBridge && typeof window.AndroidHorrorBridge.onStudioEvent === "function") {
+      try { window.AndroidHorrorBridge.onStudioEvent(JSON.stringify(payload)); } catch (_) {}
+    }
+  }
+
+  window.ModernHorrorStudio = {
+    setConfig(patchJson) {
+      const patch = typeof patchJson === "string" ? JSON.parse(patchJson) : (patchJson || {});
+      Object.assign(CFG, patch);
+      btnSkeleton.classList.toggle("active", !!CFG.showSkeletonMesh);
+      return JSON.stringify(CFG);
+    },
+    getConfig() {
+      return JSON.stringify(CFG);
+    },
+    triggerScareBeat,
+    playDemo: playSyntheticDemoSpeech,
+    stopAudio: stopAudioPlayback,
+    loadAudioDataUrl(dataUrl) {
+      if (dataUrl) playUrlOrFileAudio(dataUrl);
+    }
+  };
+
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

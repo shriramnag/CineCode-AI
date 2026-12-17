@@ -201,6 +201,7 @@ fun SkillsAndPluginsSubScreen(
                     )
                 }
                 1 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ModernHorrorPluginCard()
                     SearchableSetting(SettingsSection.SKILLS_PLUGINS, L.settings.skillsAndPlugins.installAPluginFromGithub, hint = L.settings.skillsAndPlugins.antigravityOrClaudeCodePluginsWith, keywords = "repository plugin add") {
                         GitHubActionRow(
                             L.settings.skillsAndPlugins.installAPluginFromGithub, L.settings.skillsAndPlugins.antigravityOrClaudeCodePluginsWith,
