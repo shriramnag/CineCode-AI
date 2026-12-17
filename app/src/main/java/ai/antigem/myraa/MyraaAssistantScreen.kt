@@ -104,6 +104,7 @@ private val HudCyan = Color(0xFF22D3EE)
 private val HudGreen = Color(0xFF22C55E)
 private val HudAmber = Color(0xFFF59E0B)
 private val HudRed = Color(0xFFEF4444)
+private val HudPurple = Color(0xFFA855F7)
 
 /**
  * Full-screen MYRAA 3D Assistant integrated inside CineCode-AI (created by Shriram Nag).
@@ -1664,11 +1665,12 @@ fun MyraaAssistantScreen(
                         }
 
                         // Immutable Creator / 5-Year Owner Lock + Optional Custom User Calling Name
-                        Surface(
-                            color = HudPurple.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, HudPurple.copy(alpha = 0.45f)),
-                            modifier = Modifier.fillMaxWidth()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(HudPurple.copy(alpha = 0.14f))
+                                .border(1.dp, HudPurple.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
