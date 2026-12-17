@@ -362,7 +362,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
 
         val priority = if (wakeLockHeld) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("CineCode-AI")
             .setContentText(notificationText)
             .setSmallIcon(R.drawable.ic_notif_antigem)
@@ -373,7 +373,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, L.service.antiGemService.exit, exitPendingIntent)
             .addAction(wakeActionIcon, wakeActionTitle, wakePendingIntent)
             .addAction(android.R.drawable.ic_menu_view, L.service.antiGemService.float, floatPendingIntent)
-            .build()
+        return CineCodeNotificationBrand.apply(builder, this).build()
     }
 
     @SuppressLint("WakelockTimeout")

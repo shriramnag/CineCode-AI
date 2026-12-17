@@ -71,16 +71,18 @@ class PluginUpdateCheckWorker(context: Context, params: WorkerParameters) : Coro
 
         val name = extension.name.ifBlank { extension.folderName }
         val change = "${PluginVersions.label(extension.version)} → ${PluginVersions.label(offered.version)}"
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notif_antigem)
-            .setContentTitle(L.updater.pluginUpdateCheckWorker.pluginUpdateName(name))
-            .setContentText(L.updater.pluginUpdateCheckWorker.changeUpdateItInSettingsPlugins(change))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(
-                L.updater.pluginUpdateCheckWorker.changeIsAvailableFromRepoValue(change, extension.source?.repo, (if (offered.description.isNotBlank()) "\n${offered.description}" else ""))
-            ))
-            .setContentIntent(pendingIntent)
-            .setAutoCancel(true)
-            .build()
+        val notification = ai.antigem.data.service.CineCodeNotificationBrand.apply(
+            NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notif_antigem)
+                .setContentTitle(L.updater.pluginUpdateCheckWorker.pluginUpdateName(name))
+                .setContentText(L.updater.pluginUpdateCheckWorker.changeUpdateItInSettingsPlugins(change))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(
+                    L.updater.pluginUpdateCheckWorker.changeIsAvailableFromRepoValue(change, extension.source?.repo, (if (offered.description.isNotBlank()) "\n${offered.description}" else ""))
+                ))
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true),
+            context,
+        ).build()
 
         return try {
             // One notification per plugin: a newer version replaces that plugin's previous one

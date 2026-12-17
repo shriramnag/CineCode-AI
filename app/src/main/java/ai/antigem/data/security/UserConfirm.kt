@@ -85,14 +85,16 @@ object UserConfirm {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val n = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notif_antigem)
-            .setContentTitle(L.security.userConfirm.antigemNeedsYourOk)
-            .setContentText(L.security.userConfirm.openAntigemToAnswerTitle(title))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(open)
-            .build()
+        val n = ai.antigem.data.service.CineCodeNotificationBrand.apply(
+            NotificationCompat.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_notif_antigem)
+                .setContentTitle(L.security.userConfirm.antigemNeedsYourOk)
+                .setContentText(L.security.userConfirm.openAntigemToAnswerTitle(title))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(open),
+            context,
+        ).build()
         nm.notify(NOTIF_ID, n)
     }
 }
