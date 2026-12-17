@@ -513,7 +513,7 @@ object MyraaApiFallbackManager {
         }
     }
 
-    private fun loadCustomSlots(context: Context): List<ApiSlot> = runCatching {
+    internal fun loadCustomSlots(context: Context): List<ApiSlot> = runCatching {
         val b64 = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(PREF_SLOTS_ENC, "")
             .orEmpty()

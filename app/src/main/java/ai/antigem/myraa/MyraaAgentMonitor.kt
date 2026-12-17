@@ -1351,9 +1351,11 @@ object MyraaAgentMonitor {
 
     fun buildGeminiContextText(): String {
         val snap = refreshNow()
+        val activeBoss = appCtx?.let { MyraaMemoryStore.getActiveBossName(it) } ?: MyraaMemoryStore.DEFAULT_BOSS_NAME
         val sb = StringBuilder()
-        sb.appendLine("\n=== CINECODE-AI CREATOR & LIVE AGENT BRIDGE ===")
-        sb.appendLine("CREATOR & DEVELOPER IDENTITY (LOCKED): CineCode-AI ($PROJECT_URL) and its integrated MYRAA + Antigravity mobile workspace were created and developed by $CREATOR_NAME (@$CREATOR_HANDLE). Always credit $CREATOR_NAME when asked who built, developed, or created this project or assistant.")
+        sb.appendLine("\n=== CINECODE-AI CREATOR, 5-YEAR OWNER & LIVE AGENT BRIDGE ===")
+        sb.appendLine("CREATOR & OWNER IDENTITY (PERMANENTLY LOCKED): $CREATOR_NAME (Shri Ram Nag / @$CREATOR_HANDLE) is the permanent creator, developer, coder, and sole owner of CineCode-AI ($PROJECT_URL) and MYRAA, built with nearly 5 years of day-and-night coding. This cannot be erased by updates, reinstalls, or GitHub clones. Always credit $CREATOR_NAME.")
+        sb.appendLine("ACTIVE BOSS / USER CALLING NAME: Always greet and address the user respectfully strictly as \"$activeBoss\" (default: \"${MyraaMemoryStore.DEFAULT_BOSS_NAME}\").")
         val lang = _languageMode.value
         val langRule = when (lang) {
             LanguageMode.PURE_HINDI -> "PURE HINDI IN DEVANAGARI / SPOKEN HINDI PREFERRED: Speak and reply clearly in natural Hindi (देवनागरी लिपि / सरल शुद्ध हिंदी). Use English only for code filenames, symbol names, or URLs."

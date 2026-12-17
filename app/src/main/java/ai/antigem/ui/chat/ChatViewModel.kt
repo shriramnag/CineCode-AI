@@ -9,6 +9,14 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ai.antigem.data.agent.queue.*
+import ai.antigem.data.agent.unified.OpenRouterModelInfo
+import ai.antigem.data.agent.unified.OpenRouterToolClient
+import ai.antigem.data.agent.unified.UnifiedChatRouter
+import ai.antigem.data.agent.unified.UnifiedChatStore
+import ai.antigem.data.agent.unified.UnifiedMcpPluginLayer
+import ai.antigem.data.agent.unified.UnifiedMessageAdapter
+import ai.antigem.data.agent.unified.UnifiedProviderId
+import ai.antigem.data.agent.unified.UnifiedRouteMode
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.PromptExpansion
@@ -256,7 +264,62 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val isConversationsLoading = agyBackend.isConversationsLoading
     val artifacts = agyBackend.artifacts
     val pendingApprovals = agyBackend.pendingApprovals
-    val isStreaming = byAgent(agyBackend.isStreaming, claudeBackend.isStreaming, openCodeBackend.isStreaming, codexBackend.isStreaming, localBackend.isStreaming, dshBackend.isStreaming)
+    val isStreaming = combine(
+        byAgent(agyBackend.isStreaming, claudeBackend.isStreaming, openCodeBackend.isStreaming, codexBackend.isStreaming, localBackend.isStreaming, dshBackend.isStreaming),
+        UnifiedChatRouter.isFailoverRunning
+    ) { agentStreaming, routerBusy -> agentStreaming || routerBusy }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    // ==================== UNIFIED CHAT ROUTER & SHARED CONTEXT ====================
+
+    val commonChatMode: StateFlow<Boolean> = UnifiedChatStore.commonChatModeEnabled
+    val autoFallbackEnabled: StateFlow<Boolean> = UnifiedChatStore.autoFallbackEnabled
+    val hasOpenRouterKey: StateFlow<Boolean> = UnifiedChatStore.hasOpenRouterKey
+    val preferredOpenRouterModel: StateFlow<String> = UnifiedChatStore.preferredOpenRouterModel
+    val openRouterFreeModels: StateFlow<List<OpenRouterModelInfo>> = OpenRouterToolClient.freeToolModels
+    val isUnifiedRouterBusy: StateFlow<Boolean> = UnifiedChatRouter.isFailoverRunning
+
+    val unifiedRouteMode: StateFlow<UnifiedRouteMode> = combine(
+        store.currentConversation,
+        UnifiedChatStore.timelineVersion,
+        UnifiedChatStore.activeRouteMode
+    ) { conv, _, globalDefault ->
+        val perChat = conv?.id?.let { UnifiedChatStore.getRecord(it)?.routeModeId }
+        if (!perChat.isNullOrBlank()) UnifiedRouteMode.fromId(perChat) else globalDefault
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, UnifiedChatStore.activeRouteMode.value)
+
+    fun setUnifiedRouteMode(mode: UnifiedRouteMode) {
+        val convId = store.currentConversation.value?.id
+        UnifiedChatStore.setGlobalRouteMode(getApplication(), mode)
+        if (!convId.isNullOrBlank()) {
+            UnifiedChatStore.updateRouteState(conversationId = convId, routeMode = mode)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            when (mode) {
+                UnifiedRouteMode.MANUAL_OPENCODE -> {
+                    runCatching {
+                        UnifiedMcpPluginLayer.syncCommonMcpToOpenCode(getApplication(), openCodeBackend.client, mcpServers.value)
+                    }
+                }
+                UnifiedRouteMode.MANUAL_OPENROUTER, UnifiedRouteMode.AUTO_GOOGLE_FIRST -> {
+                    runCatching {
+                        OpenRouterToolClient.refreshFreeToolModels(force = false)
+                        UnifiedMcpPluginLayer.discoverUnifiedTools(getApplication(), liveMcpStates = mcpServers.value)
+                    }
+                }
+                UnifiedRouteMode.MANUAL_ANTIGRAVITY -> Unit
+            }
+        }
+        ai.antigem.ui.components.AppToastHelper.showToast(
+            "मॉडल रूट: ${mode.displayLabel}",
+            ai.antigem.ui.components.ChatToastType.INFO
+        )
+    }
+
+    fun setAutoFallbackEnabled(enabled: Boolean) = UnifiedChatStore.setAutoFallbackEnabled(getApplication(), enabled)
+    fun setCommonChatModeEnabled(enabled: Boolean) = UnifiedChatStore.setCommonChatModeEnabled(getApplication(), enabled)
+    fun saveUnifiedOpenRouterKey(key: String) = UnifiedChatStore.setOpenRouterApiKey(getApplication(), key)
+    fun selectPreferredOpenRouterModel(modelId: String) = UnifiedChatStore.setPreferredOpenRouterModel(getApplication(), modelId)
     val availableModels = byAgent(agyBackend.availableModels, claudeBackend.availableModels, openCodeBackend.availableModels, codexBackend.availableModels, localBackend.availableModels, dshBackend.availableModels)
     val enabledModelIds = agyBackend.enabledModelIds
     val enabledModels = byAgent(agyBackend.enabledModels, claudeBackend.availableModels, openCodeBackend.availableModels, codexBackend.availableModels, localBackend.availableModels, dshBackend.availableModels)
@@ -400,7 +463,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }.combine(voiceCallActive) { reasons, call -> if (call) listOf(L.chat.viewModel.aVoiceCallWithAntigravityIs) + reasons else reasons }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val isCurrentChatActivelyRunning = byAgent(agyBackend.isCurrentChatActivelyRunning, claudeBackend.isCurrentChatActivelyRunning, openCodeBackend.isCurrentChatActivelyRunning, codexBackend.isCurrentChatActivelyRunning, localBackend.isStreaming, dshBackend.isCurrentChatActivelyRunning)
+    val isCurrentChatActivelyRunning = combine(
+        byAgent(agyBackend.isCurrentChatActivelyRunning, claudeBackend.isCurrentChatActivelyRunning, openCodeBackend.isCurrentChatActivelyRunning, codexBackend.isCurrentChatActivelyRunning, localBackend.isStreaming, dshBackend.isCurrentChatActivelyRunning),
+        UnifiedChatRouter.isFailoverRunning
+    ) { active, routerBusy -> active || routerBusy }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val isCurrentChatBackgroundActive = byAgent(agyBackend.isCurrentChatBackgroundActive, alwaysFalse, alwaysFalse, alwaysFalse, alwaysFalse, alwaysFalse)
     val connectionState = agyBackend.connectionState
     fun refreshActiveInstances() = agyBackend.refreshActiveInstances()
@@ -721,6 +788,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         ai.antigem.data.homescreen.HomeShortcuts.onChatDeleted(getApplication(), id)
         // its kept newest part (shown while a chat opened before loads) goes too, in memory and on disk
         ChatTails.forget(id)
+        UnifiedChatStore.deleteConversation(id)
     }
     fun forkConversation(id: String) {
         flushMemoryWait()
@@ -850,7 +918,64 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val target = if (delivery != null) queueTarget() else null
             if (delivery != null && (target == null || destination != target.key || target.busy || !target.available)) {
                 delivery.rejected()
-            } else backendOf(currentConversation.value?.agent).sendMessage(prepared, delivery)
+            } else {
+                val activeConv = currentConversation.value
+                val convId = activeConv?.id.orEmpty()
+                val routeMode = unifiedRouteMode.value
+                val historySnapshot = messages.value.forConversation(convId)
+
+                if (activeConv != null && activeConv.agent == AgentKind.AGY && convId.isNotBlank()) {
+                    UnifiedChatRouter.registerOutgoingTurn(
+                        conversationId = convId,
+                        userPrompt = prepared,
+                        workspacePath = activeConv.workspaceUri,
+                        historyBeforeTurn = historySnapshot,
+                        routeMode = routeMode
+                    )
+                    when (routeMode) {
+                        UnifiedRouteMode.MANUAL_OPENROUTER -> {
+                            UnifiedChatRouter.executeOpenRouterTurnInSession(
+                                context = getApplication(),
+                                conversation = activeConv,
+                                userPrompt = prepared,
+                                historyBeforeTurn = historySnapshot,
+                                liveMcpStates = mcpServers.value,
+                                isBackupFallback = false
+                            )
+                        }
+                        UnifiedRouteMode.MANUAL_OPENCODE -> {
+                            UnifiedChatRouter.executeOpenCodeTurnInSession(
+                                context = getApplication(),
+                                conversation = activeConv,
+                                userPrompt = prepared,
+                                historyBeforeTurn = historySnapshot,
+                                openCodeBackend = openCodeBackend,
+                                liveMcpStates = mcpServers.value,
+                                isBackupFallback = false
+                            )
+                        }
+                        UnifiedRouteMode.AUTO_GOOGLE_FIRST, UnifiedRouteMode.MANUAL_ANTIGRAVITY -> {
+                            val lastProvider = UnifiedChatStore.getRecord(convId)?.activeProviderId
+                            val adaptedPrompt = if (
+                                lastProvider != null &&
+                                lastProvider != UnifiedProviderId.ANTIGRAVITY.id &&
+                                historySnapshot.isNotEmpty()
+                            ) {
+                                UnifiedMessageAdapter.toProviderHandoffPrompt(
+                                    targetProvider = UnifiedProviderId.ANTIGRAVITY,
+                                    history = historySnapshot,
+                                    pendingUserPrompt = prepared,
+                                    workspacePath = activeConv.workspaceUri,
+                                    isFailoverContinuation = false
+                                )
+                            } else prepared
+                            agyBackend.sendMessage(adaptedPrompt, delivery)
+                        }
+                    }
+                } else {
+                    backendOf(currentConversation.value?.agent).sendMessage(prepared, delivery)
+                }
+            }
         }
         // Settings → Agents → Agent memory: a chat's first message also carries the memory text from the bridge (it
         // waits for it briefly); messages typed meanwhile go after it, in order
@@ -1312,8 +1437,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     class ScreenFeed(val messages: List<ChatMessage>, val loading: Boolean)
 
     val screenFeed: StateFlow<ScreenFeed> =
-        combine(store.currentConversation, agentMessages, agentLoading, ChatTails.version) { conv, msgs, loading, _ ->
-            val out = ChatTails.pick(conv?.id, conv?.agent, msgs.forConversation(conv?.id), loading)
+        combine(
+            combine(store.currentConversation, agentMessages, agentLoading, ChatTails.version) { c, m, l, _ ->
+                Triple(c, m, l)
+            },
+            UnifiedChatStore.timelineVersion
+        ) { (conv, msgs, loading), _ ->
+            val rawConvMsgs = msgs.forConversation(conv?.id)
+            if (conv != null && conv.agent == AgentKind.AGY) {
+                UnifiedChatStore.mirrorBackendMessages(conv.id, conv.agent, rawConvMsgs)
+                UnifiedChatRouter.inspectAgyMessagesForAutoFailover(
+                    context = getApplication(),
+                    conversation = conv,
+                    messages = rawConvMsgs,
+                    openCodeBackend = openCodeBackend,
+                    liveMcpStates = mcpServers.value
+                )
+            }
+            val mergedMsgs = UnifiedChatStore.mergeTimeline(
+                conversationId = conv?.id,
+                agent = conv?.agent,
+                backendMessages = rawConvMsgs
+            ).filterNot { UnifiedChatRouter.isErrorMessageSuppressed(it.id) }
+            val out = ChatTails.pick(conv?.id, conv?.agent, mergedMsgs, loading)
             val shownLoading = loading || ChatTails.awaitingAgent(conv?.id)
             ScreenFeed(out, shownLoading)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, ScreenFeed(agentMessages.value, agentLoading.value))
@@ -2200,6 +2346,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val isSearchingConversations: StateFlow<Boolean> = _isSearchingConversations.asStateFlow()
 
     init {
+        UnifiedChatStore.init(application)
+        viewModelScope.launch {
+            UnifiedChatRouter.toastEvents.collect { msg ->
+                ai.antigem.ui.components.AppToastHelper.showToast(msg, ai.antigem.ui.components.ChatToastType.INFO)
+            }
+        }
         try {
             val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             cm?.registerDefaultNetworkCallback(networkCallback)

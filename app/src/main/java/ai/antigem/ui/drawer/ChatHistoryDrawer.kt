@@ -197,12 +197,14 @@ fun ChatHistoryDrawer(
     remember { ai.antigem.data.preferences.PinnedChats.init(context) }
     val pinnedIds by ai.antigem.data.preferences.PinnedChats.ids.collectAsState()
 
+    val commonChatMode by ai.antigem.data.agent.unified.UnifiedChatStore.commonChatModeEnabled.collectAsState()
     var agentFilter by remember { mutableStateOf<ai.antigem.domain.model.AgentKind?>(null) }
     val visibleAgents = remember(enabledAgents, conversations) {
         val base = if (enabledAgents.isNotEmpty()) enabledAgents else conversations.map { it.agent }.distinct().toSet()
         ai.antigem.domain.model.AgentKind.entries.filter { it in base }
     }
-    val showFilterBar = (visibleAgents.size + (if (jarvisEnabled) 1 else 0) + (if (teamsEnabled) 1 else 0)) > 1
+    if (commonChatMode && agentFilter != null) agentFilter = null
+    val showFilterBar = if (commonChatMode) (jarvisEnabled || teamsEnabled) else (visibleAgents.size + (if (jarvisEnabled) 1 else 0) + (if (teamsEnabled) 1 else 0)) > 1
     if (agentFilter != null && agentFilter !in visibleAgents) agentFilter = null
     var jarvisFilter by remember { mutableStateOf(false) }
     if (!jarvisEnabled && jarvisFilter) jarvisFilter = false
@@ -924,8 +926,8 @@ fun ChatHistoryDrawer(
 
             if (showFilterBar) {
                 ChatHistoryFilters(
-                    agents = visibleAgents,
-                    selectedAgent = agentFilter,
+                    agents = if (commonChatMode) emptyList() else visibleAgents,
+                    selectedAgent = if (commonChatMode) null else agentFilter,
                     jarvisEnabled = jarvisEnabled,
                     jarvisSelected = jarvisFilter,
                     onSelectAgent = { agent ->

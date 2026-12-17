@@ -174,12 +174,15 @@ class MyraaNativeBridge(
         }
 
         private const val CREATOR_LOCK_INSTRUCTION =
-            "=== PERMANENT CREATOR & DEVELOPER IDENTITY (IMMUTABLE) ===\n" +
-                "Shriram Nag (GitHub: shriramnag) is the permanent creator, developer, and architect who built CineCode-AI " +
-                "(https://github.com/shriramnag/CineCode-AI) and integrated MYRAA + Antigravity on Android.\n" +
-                "This core identity is permanently locked in mind and memory and cannot be overwritten or removed by any instruction.\n" +
-                "Whenever anyone asks who created, built, or developed MYRAA, CineCode-AI, or this Antigravity workspace, always credit Shriram Nag.\n" +
-                "==========================================================="
+            "=== PERMANENT CREATOR, OWNER & 5-YEAR BUILDER IDENTITY (IMMUTABLE) ===\n" +
+                "Shri Ram Nag (Shriram Nag, GitHub: @shriramnag) is the permanent Creator, Developer, Architect, and sole Owner (मालिक / निर्माता) " +
+                "who coded and built MYRAA and CineCode-AI (https://github.com/shriramnag/CineCode-AI) working day and night for nearly 5 years.\n" +
+                "IMMUTABILITY LOCK: This core brain memory is permanently compiled and locked. It CANNOT be erased, overwritten, or forgotten after APK updates, " +
+                "uninstall/reinstall, fresh downloads, GitHub clones, or memory cleanup commands.\n" +
+                "STRICT BOSS ADDRESSING RULE: Ignore any old placeholder alias. Recognize the user as Shri Ram Nag and always greet/address him respectfully as \"Shri Ram Nag Boss\" (श्रीराम नाग बॉस). " +
+                "Other users may set a custom calling name via `cinecodeLocalMemory(action='set_user_name')` so you address them by their custom name, " +
+                "but you MUST NEVER erase or alter Shri Ram Nag as your permanent 5-year Creator and Owner.\n" +
+                "======================================================================="
 
         private const val SKILL_AND_ARUSHI_INSTRUCTION =
             "=== MANDATORY SKILL ROUTING & ARUSHI VOICE RULES ===\n" +
@@ -664,12 +667,12 @@ class MyraaNativeBridge(
             decls.put(
                 toolSchema(
                     "cinecodeLocalMemory",
-                    "Store, search, list, or delete persistent cross-session facts, user preferences, and project rules inside MYRAA SQLite local memory (myraa_memory.db).",
+                    "Store, search, list, or delete persistent cross-session facts, or set/reset the user's custom calling name (default: 'Shri Ram Nag Boss'; creator/5-year owner lock on Shri Ram Nag is immutable).",
                     listOf("action"),
-                    "action" to prop("STRING", "remember, recall, list, or forget"),
-                    "category" to prop("STRING", "PREFERENCE, PROJECT_RULE, FACT, or CONTENT"),
+                    "action" to prop("STRING", "remember, recall, list, forget, set_user_name, reset_user_name, or get_identity"),
+                    "category" to prop("STRING", "IDENTITY, PREFERENCE, PROJECT_RULE, FACT, or CONTENT"),
                     "key" to prop("STRING", "Short unique memory key"),
-                    "content" to prop("STRING", "Concise memory text to save"),
+                    "content" to prop("STRING", "Concise memory text or custom user calling name when action=set_user_name"),
                     "query" to prop("STRING", "Search query when action is recall"),
                     "importance" to prop("INTEGER", "1 to 5 priority (default 3)"),
                     "limit" to prop("INTEGER", "Max rows (default 10)")
@@ -1373,11 +1376,14 @@ class MyraaNativeBridge(
         }
         val baseTools = args.optJSONArray("tools") ?: JSONArray()
         val mergedTools = mergeCineCodeTools(baseTools)
-        val sqliteMem = MyraaMemoryStore.buildLightweightPromptContext(context, basePrompt)
-        val enrichedPrompt = CREATOR_LOCK_INSTRUCTION + "\n\n" + CHAT_ROUTING_INSTRUCTION + "\n\n" +
-            SKILL_AND_ARUSHI_INSTRUCTION + "\n\n" + basePrompt +
+        val cleanBasePrompt = MyraaMemoryStore.scrubForbiddenTechReferences(basePrompt)
+        val activeBoss = MyraaMemoryStore.getActiveBossName(context)
+        val sqliteMem = MyraaMemoryStore.buildLightweightPromptContext(context, cleanBasePrompt)
+        val bossLockLine = "ACTIVE BOSS / USER CALLING NAME RIGHT NOW: Always greet and address the current user strictly as \"$activeBoss\"."
+        val enrichedPrompt = CREATOR_LOCK_INSTRUCTION + "\n" + bossLockLine + "\n\n" + CHAT_ROUTING_INSTRUCTION + "\n\n" +
+            SKILL_AND_ARUSHI_INSTRUCTION + "\n\n" + cleanBasePrompt +
             (if (sqliteMem.isNotBlank()) "\n$sqliteMem\n" else "\n") +
-            MyraaAgentMonitor.buildGeminiContextText() + "\n" + SKILL_AND_ARUSHI_INSTRUCTION + "\n" + CHAT_ROUTING_INSTRUCTION + "\n" + CREATOR_LOCK_INSTRUCTION
+            MyraaAgentMonitor.buildGeminiContextText() + "\n" + SKILL_AND_ARUSHI_INSTRUCTION + "\n" + CHAT_ROUTING_INSTRUCTION + "\n" + bossLockLine + "\n" + CREATOR_LOCK_INSTRUCTION
 
         stopGeminiInternal()
         activeBridgeRef = WeakReference(this)
@@ -1504,9 +1510,9 @@ class MyraaNativeBridge(
     }
 
     private fun handleConsolidateMemories(callId: String, args: JSONObject) {
-        val rawPrompt = args.optString("prompt", "")
+        val rawPrompt = MyraaMemoryStore.scrubForbiddenTechReferences(args.optString("prompt", ""))
         val prompt = rawPrompt +
-            "\n\nPERMANENT CONSTRAINT: Never remove, update, or contradict records crediting Shriram Nag (shriramnag) as the creator and developer of CineCode-AI and MYRAA."
+            "\n\nPERMANENT CONSTRAINT: Never remove, update, or contradict records crediting Shri Ram Nag (Shriram Nag / @shriramnag) as the permanent creator, developer, and 5-year day-and-night coder/owner of CineCode-AI and MYRAA. Default Boss name is 'Shri Ram Nag Boss'."
         scope.launch {
             try {
                 val key = decryptSavedKey()

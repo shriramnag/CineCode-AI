@@ -85,6 +85,7 @@ fun ModelSelectorBottomSheet(
     isRunning: Boolean = false,
     onRefresh: () -> Unit = {},
     onSelectModel: (String) -> Unit,
+    unifiedRouterHeader: (@Composable () -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -147,6 +148,7 @@ fun ModelSelectorBottomSheet(
                 onRefresh = onRefresh,
                 actions = if (groups.size > 1) ({ EditGroupsAction(editing, AgyAccent) { editing = !editing } }) else null
             )
+            unifiedRouterHeader?.invoke()
             when {
                 editing -> EditGroupsBanner(AgyAccent) { editing = false }
                 groups.any { it.fiveHour != null } ->
