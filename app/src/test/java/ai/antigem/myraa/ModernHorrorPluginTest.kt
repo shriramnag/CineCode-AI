@@ -110,8 +110,8 @@ class ModernHorrorPluginTest {
             ModernHorrorPlugin.classifyViseme(0.85f, 0.4f, 0.6f, lipSyncEnabled = false)
         )
 
-        val sr = 16000
-        // 0.2s silent + 0.2s loud vocal wave -> 12 frames at 30 fps
+        val sr = 15000
+        // 0.2s silent + 0.2s loud vocal wave -> exact 12 frames (hop = 500) at 30 fps
         val pcm = ShortArray(sr * 4 / 10)
         val split = pcm.size / 2
         for (i in split until pcm.size) {
