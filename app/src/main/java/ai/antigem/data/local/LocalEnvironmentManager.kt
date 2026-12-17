@@ -164,13 +164,16 @@ object LocalEnvironmentManager {
 
             setupInstallNotificationChannel(context)
 
-            val builder = NotificationCompat.Builder(context, NOTIFICATION_CHANNEL_ID)
-                .setContentTitle(title)
-                .setContentText(content)
-                .setSmallIcon(R.drawable.ic_notif_antigem)
-                .setOngoing(ongoing)
-                .setOnlyAlertOnce(true)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
+            val builder = ai.antigem.data.service.CineCodeNotificationBrand.apply(
+                NotificationCompat.Builder(context, NOTIFICATION_CHANNEL_ID)
+                    .setContentTitle(title)
+                    .setContentText(content)
+                    .setSmallIcon(R.drawable.ic_notif_antigem)
+                    .setOngoing(ongoing)
+                    .setOnlyAlertOnce(true)
+                    .setPriority(NotificationCompat.PRIORITY_LOW),
+                context,
+            )
 
             if (progress in 0..100) {
                 builder.setProgress(100, progress, false)

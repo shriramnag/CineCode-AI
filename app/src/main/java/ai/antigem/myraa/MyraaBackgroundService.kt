@@ -318,7 +318,7 @@ class MyraaBackgroundService : Service() {
             NotificationCompat.Action.Builder(0, "Talk", talkPi).build()
         }
         builder.addAction(talkAction)
-        return builder.build()
+        return ai.antigem.data.service.CineCodeNotificationBrand.apply(builder, this).build()
     }
 
     override fun onDestroy() {

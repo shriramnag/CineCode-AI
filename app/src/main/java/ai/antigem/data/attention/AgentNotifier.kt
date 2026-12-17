@@ -465,22 +465,25 @@ object AgentNotifier {
             item.detail.takeIf { it.isNotBlank() && it != item.text }?.let { append('\n').append(it) }
             if (c.waiting.size > 1) append('\n').append(L.attention.notifier.moreWaiting(c.waiting.size - 1))
         }
-        val b = NotificationCompat.Builder(app, CH_NEEDS)
-            .setSmallIcon(R.drawable.ic_notif_attention)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setSubText(HomeIcons.agentLabel(c.agent))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(big))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setWhen(item.since.takeIf { it > 0 } ?: System.currentTimeMillis())
-            .setShowWhen(true)
-            .setContentIntent(openIntent(c))
-            .setAutoCancel(true)
-            .setOnlyAlertOnce(!alert)
-            .setSilent(!alert)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(publicVersion(CH_NEEDS, L.attention.notifier.aChatNeedsYou))
+        val b = ai.antigem.data.service.CineCodeNotificationBrand.apply(
+            NotificationCompat.Builder(app, CH_NEEDS)
+                .setSmallIcon(R.drawable.ic_notif_attention)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setSubText(HomeIcons.agentLabel(c.agent))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(big))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setWhen(item.since.takeIf { it > 0 } ?: System.currentTimeMillis())
+                .setShowWhen(true)
+                .setContentIntent(openIntent(c))
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(!alert)
+                .setSilent(!alert)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicVersion(CH_NEEDS, L.attention.notifier.aChatNeedsYou)),
+            app,
+        )
         var actions = 0
         if (AttentionHub.canAnswerOutside(c, item)) {
             if (AttentionHub.isYesNo(item)) {
@@ -507,20 +510,23 @@ object AgentNotifier {
             HomeIcons.agentLabel(c.agent),
             duration(c)?.takeIf { !failed && c.final.isNotBlank() }?.let { L.attention.notifier.finishedInValue(it) }
         ).joinToString(" · ")
-        val b = NotificationCompat.Builder(app, CH_DONE)
-            .setSmallIcon(if (failed) R.drawable.ic_notif_attention else R.drawable.ic_home_check)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setSubText(sub)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setWhen(c.ended)
-            .setShowWhen(true)
-            .setContentIntent(openIntent(c))
-            .setAutoCancel(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(publicVersion(CH_DONE, L.attention.notifier.aChatFinished))
-            .addAction(replyAction(c, title))
-            .addAction(0, L.attention.notifier.open, openIntent(c))
+        val b = ai.antigem.data.service.CineCodeNotificationBrand.apply(
+            NotificationCompat.Builder(app, CH_DONE)
+                .setSmallIcon(if (failed) R.drawable.ic_notif_attention else R.drawable.ic_home_check)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setSubText(sub)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setWhen(c.ended)
+                .setShowWhen(true)
+                .setContentIntent(openIntent(c))
+                .setAutoCancel(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicVersion(CH_DONE, L.attention.notifier.aChatFinished))
+                .addAction(replyAction(c, title))
+                .addAction(0, L.attention.notifier.open, openIntent(c)),
+            app,
+        )
         notify(TAG_DONE + c.id, b.build())
     }
 
@@ -531,23 +537,28 @@ object AgentNotifier {
             cancel(TAG_DONE + chatId)
             return
         }
-        val title = vm?.allConversations?.value?.firstOrNull { it.id == chatId }?.title ?: "AntiGem"
-        val n = NotificationCompat.Builder(app, CH_DONE)
-            .setSmallIcon(R.drawable.ic_notif_attention)
-            .setContentTitle(title)
-            .setContentText(L.attention.notifier.didNotWorkValue(error))
-            .setContentIntent(openIntent(chatId, agent))
-            .setAutoCancel(true)
-            .setSilent(true)
-            .build()
+        val title = vm?.allConversations?.value?.firstOrNull { it.id == chatId }?.title ?: "CineCode-AI"
+        val n = ai.antigem.data.service.CineCodeNotificationBrand.apply(
+            NotificationCompat.Builder(app, CH_DONE)
+                .setSmallIcon(R.drawable.ic_notif_attention)
+                .setContentTitle(title)
+                .setContentText(L.attention.notifier.didNotWorkValue(error))
+                .setContentIntent(openIntent(chatId, agent))
+                .setAutoCancel(true)
+                .setSilent(true),
+            app,
+        ).build()
         notify(TAG_DONE + chatId, n)
     }
 
-    private fun publicVersion(channel: String, text: String) = NotificationCompat.Builder(app, channel)
-        .setSmallIcon(R.drawable.ic_notif_attention)
-        .setContentTitle("AntiGem")
-        .setContentText(text)
-        .build()
+    private fun publicVersion(channel: String, text: String) = ai.antigem.data.service.CineCodeNotificationBrand.apply(
+        NotificationCompat.Builder(app, channel)
+            .setSmallIcon(R.drawable.ic_notif_attention)
+            .setContentTitle("CineCode-AI")
+            .setContentText(text),
+        app,
+        includeLargeIcon = false,
+    ).build()
 
     private fun openIntent(c: ChatState) = openIntent(c.id, c.agent)
 

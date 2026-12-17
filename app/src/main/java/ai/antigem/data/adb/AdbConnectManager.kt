@@ -872,7 +872,7 @@ object AdbConnectManager {
                     .build()
             )
         }
-        return builder.build()
+        return ai.antigem.data.service.CineCodeNotificationBrand.apply(builder, context).build()
     }
 
     private fun servicePendingIntent(context: Context, action: String, attemptId: String, requestCode: Int, mutable: Boolean): PendingIntent {
@@ -891,14 +891,16 @@ object AdbConnectManager {
         ensureChannel(appContext)
         notificationManager().notify(
             RESULT_NOTIFICATION_ID,
-            NotificationCompat.Builder(appContext, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_notif_antigem)
-                .setContentTitle(title)
-                .setContentText(text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                .setAutoCancel(true)
-                .setTimeoutAfter(30_000)
-                .build()
+            ai.antigem.data.service.CineCodeNotificationBrand.apply(
+                NotificationCompat.Builder(appContext, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_notif_antigem)
+                    .setContentTitle(title)
+                    .setContentText(text)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                    .setAutoCancel(true)
+                    .setTimeoutAfter(30_000),
+                appContext,
+            ).build()
         )
     }
 }

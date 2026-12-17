@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.7 (beta)
+
+1. fix(branding): replace AntiGem notification and splash logos with CineCode-AI
+2. feat(video-editor): integrate verified topic-naming & visual timeline editor from feature/visual-video-editor
+3. test(video-studio): fix expected token count in parsesCuesForBehindWordsCountersAndItalicsInEnglishAndHindi
+4. fix(branding): replace remaining AntiGem UI text including Security Review with CineCode-AI
+5. chore(ci): increase Kotlin compiler daemon heap to 6GB to prevent OOM
+6. feat(core): merge AntiGem 2.0.9-beta.7 core (long-chat OOM pagination, Message Queue, Teams, VScreen, DeepSeek Harness, 16KB Termux, Community Plugins details) with privacy hardening & CineCode-AI download branding
+
 ## 2.0.9-beta.6 (beta) · 2026-12-16
 
 1. feat(video-editor): integrate verified topic-naming & visual timeline editor from feature/visual-video-editor

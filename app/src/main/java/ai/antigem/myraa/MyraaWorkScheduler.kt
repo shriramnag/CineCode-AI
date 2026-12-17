@@ -198,15 +198,17 @@ object MyraaWorkScheduler {
             context, notifId, openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notif = NotificationCompat.Builder(context, NOTIF_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_jarvis_mic)
-            .setContentTitle(title)
-            .setContentText(body.take(120))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(650)))
-            .setAutoCancel(true)
-            .setContentIntent(pi)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .build()
+        val notif = ai.antigem.data.service.CineCodeNotificationBrand.apply(
+            NotificationCompat.Builder(context, NOTIF_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notif_antigem)
+                .setContentTitle(title)
+                .setContentText(body.take(120))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body.take(650)))
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT),
+            context,
+        ).build()
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(notifId, notif)
     }

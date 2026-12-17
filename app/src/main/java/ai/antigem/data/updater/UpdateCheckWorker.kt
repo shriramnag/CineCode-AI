@@ -104,14 +104,16 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
             PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notif_antigem)
-            .setContentTitle(L.updater.updateCheckWorker.updateAvailableVVersionname(info.versionName))
-            .setContentText(info.changelog.firstOrNull() ?: L.updater.updateCheckWorker.tapToUpdateAntigem)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(info.changelog.joinToString("\n") { "• $it" }))
-            .setContentIntent(pendingIntent)
-            .setAutoCancel(true)
-            .build()
+        val notification = ai.antigem.data.service.CineCodeNotificationBrand.apply(
+            NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notif_antigem)
+                .setContentTitle(L.updater.updateCheckWorker.updateAvailableVVersionname(info.versionName))
+                .setContentText(info.changelog.firstOrNull() ?: L.updater.updateCheckWorker.tapToUpdateAntigem)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(info.changelog.joinToString("\n") { "• $it" }))
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true),
+            context,
+        ).build()
 
         return try {
             manager.notify(NOTIFICATION_ID, notification)

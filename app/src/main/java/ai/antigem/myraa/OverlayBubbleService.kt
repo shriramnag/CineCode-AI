@@ -353,14 +353,16 @@ class OverlayBubbleService : Service() {
             Intent(this, OverlayBubbleService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_jarvis_mic)
-            .setContentTitle("MYRAA फ़्लोटिंग विज़न चालू है")
-            .setContentText("स्क्रीन पढ़ने या मदद के लिए बबल पर टैप करें")
-            .addAction(0, "बंद करें", stopPi)
-            .setOngoing(true)
-            .setSilent(true)
-            .build()
+        val notif: Notification = ai.antigem.data.service.CineCodeNotificationBrand.apply(
+            NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notif_antigem)
+                .setContentTitle("MYRAA फ़्लोटिंग विज़न चालू है")
+                .setContentText("स्क्रीन पढ़ने या मदद के लिए बबल पर टैप करें")
+                .addAction(0, "बंद करें", stopPi)
+                .setOngoing(true)
+                .setSilent(true),
+            this,
+        ).build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
