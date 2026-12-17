@@ -172,6 +172,17 @@ object MyraaSystemBridge {
         } ?: return JSONObject().put("ok", false).put("error", "फोन में WhatsApp इंस्टॉल नहीं है।")
 
         val text = message.trim()
+        if (recipientQuery.isBlank() && text.isBlank()) {
+            val launch = context.packageManager.getLaunchIntentForPackage(waPkg)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            } ?: return JSONObject().put("ok", false).put("error", "WhatsApp खोला नहीं जा सका।")
+            return try {
+                context.startActivity(launch)
+                JSONObject().put("ok", true).put("message", "WhatsApp खोल दिया गया है।")
+            } catch (e: Exception) {
+                JSONObject().put("ok", false).put("error", e.message ?: "WhatsApp नहीं खुल सका।")
+            }
+        }
         val rawDigits = recipientQuery.replace(Regex("[^0-9+]"), "")
         val phoneNumber = if (rawDigits.count { it.isDigit() } >= 7) {
             rawDigits.replace("+", "")

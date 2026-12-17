@@ -994,7 +994,17 @@ object MyraaVideoTools {
     ): NarrationBlueprint {
         val safeSec = durationSec.coerceIn(15, 1800)
         val totalWords = (safeSec * 2.3).toInt().coerceAtLeast(30)
-        val sections = if (format == VideoAspectFormat.LONG_16_9) {
+        val isHorror = topic.lowercase(Locale.ROOT).let { t ->
+            t.contains("horror") || t.contains("bhoot") || t.contains("darawni") ||
+                t.contains("हॉरर") || t.contains("भूत") || t.contains("डरावनी") || t.contains("चुड़ैल")
+        }
+        val sections = if (isHorror && format != VideoAspectFormat.LONG_16_9) {
+            listOf(
+                Triple("0–3 सेकंड खौफ़नाक Hook", 0.16, "रात का नियम या रहस्यमय वस्तु दिखाकर सीधा डर जगाएँ।"),
+                Triple("बढ़ता तनाव व अंधेरा मोड़", 0.44, "2D कमरा, फुसफुसाहट व आवाज़ सिंक के साथ घटना आगे बढ़ाएँ।"),
+                Triple("ईविल-स्वैप शॉक व समापन", 0.40, "अचानक लाल फ्लैश / ट्विस्ट लाइन के साथ अगला भाग आमंत्रित करें।")
+            )
+        } else if (format == VideoAspectFormat.LONG_16_9) {
             listOf(
                 Triple("Hook & मुख्य विषय", 0.08, "दर्शक का ध्यान खींचने वाली सीधी शुरुआत।"),
                 Triple("परिचय व समस्या", 0.14, "विषय क्यों ज़रूरी है और मुख्य सवाल क्या है।"),

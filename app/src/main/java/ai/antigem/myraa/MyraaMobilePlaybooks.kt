@@ -92,10 +92,27 @@ object MyraaMobilePlaybooks {
         )
     )
 
+    val SKILL_PLAYBOOKS: List<MobilePlaybook> = listOf(
+        MobilePlaybook(
+            id = "desi-horror-story",
+            title = "देसी हॉरर कहानी व 2D वीडियो स्टूडियो (Desi Horror Studio)",
+            triggers = listOf("horror", "bhoot", "darawni", "chudail", "हॉरर", "भूत", "डरावनी", "कहानी", "kahani"),
+            summary = "जब भी हॉरर कहानी या हॉरर वीडियो बनाना हो तो हमेशा `desi-horror-kahani-video` स्किल और मास्टर प्रॉम्प्ट से साफ़ फ़्रेम व श्रीराम क्लोन्ड आवाज़ में बनाना।",
+            workflowSteps = "1) पहले cinecodeMotionAutoEdit(action='get_skill', skillName='desi-horror-kahani-video/SKILL.md') पढ़ें 2) जरूरत हो तो horror-script-master-prompt.md से 1-एक करके सवाल (Q1-Q7) पूछें 3) डिफ़ॉल्ट रूप से बिना सबटाइटल साफ़ फ़्रेम (--no-captions) व श्रीराम क्लोन आवाज़ विकल्प रखें 4) render_horror_story या export_horror_kit चलाएं।"
+        ),
+        MobilePlaybook(
+            id = "arushi-voice-live",
+            title = "आरुषि लाइव वॉइस-टू-वॉइस असिस्टेंट नियमों (Arushi Gemini Live)",
+            triggers = listOf("arushi", "आरुषि", "voice assistant", "speaker test", "audio pipeline", "gemini live"),
+            summary = "रियल-टाइम Gemini Live PCM ऑडियो क्यू, तुरंत इंटरप्शन, 440Hz स्पीकर जांच और स्वतः बहुभाषी हिंदी/हिंग्लिश/अंग्रेज़ी संवाद नियम।",
+            workflowSteps = "1) arushi-voice-assistant/SKILL.md पढ़ें 2) AudioContext / AudioTrack क्यू और इंटरप्शन गार्ड की जांच करें 3) ज़रूरत पर 440Hz स्पीकर डायग्नोस्टिक चलाएँ 4) केवल अनुमति प्राप्त WhatsApp/कॉल/ऐप/URL कार्य चलाएँ।"
+        )
+    )
+
     fun matchPlaybooksForQuery(query: String, limit: Int = 2): List<MobilePlaybook> {
         val lower = query.trim().lowercase(Locale.ROOT)
         if (lower.isBlank()) return emptyList()
-        return ALL_PLAYBOOKS
+        return (SKILL_PLAYBOOKS + ALL_PLAYBOOKS)
             .map { pb ->
                 val hits = pb.triggers.count { trig -> lower.contains(trig.lowercase(Locale.ROOT)) }
                 pb to hits
@@ -112,10 +129,11 @@ object MyraaMobilePlaybooks {
         playbookId: String = "",
         query: String = ""
     ): JSONObject {
+        val combined = ALL_PLAYBOOKS + SKILL_PLAYBOOKS
         return when (action.trim().lowercase(Locale.ROOT)) {
             "daily_briefing", "briefing" -> runDailyBriefingCompositeJson(context)
             "get", "open" -> {
-                val found = ALL_PLAYBOOKS.firstOrNull { it.id.equals(playbookId.trim(), ignoreCase = true) }
+                val found = combined.firstOrNull { it.id.equals(playbookId.trim(), ignoreCase = true) }
                     ?: matchPlaybooksForQuery(query.ifBlank { playbookId }, limit = 1).firstOrNull()
                 if (found != null) {
                     JSONObject().put("ok", true).put("playbook", found.toJson())
@@ -129,8 +147,8 @@ object MyraaMobilePlaybooks {
                 JSONObject().put("ok", true).put("matches", arr)
             }
             else -> {
-                val arr = JSONArray().apply { ALL_PLAYBOOKS.forEach { put(it.toJson()) } }
-                JSONObject().put("ok", true).put("count", ALL_PLAYBOOKS.size).put("playbooks", arr)
+                val arr = JSONArray().apply { combined.forEach { put(it.toJson()) } }
+                JSONObject().put("ok", true).put("count", combined.size).put("playbooks", arr)
             }
         }
     }

@@ -1,6 +1,9 @@
 package ai.antigem.myraa
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.util.Log
 import ai.antigem.data.jarvis.JarvisVoice
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +49,59 @@ object MyraaStreamingVoice {
         activeSpeakJob?.cancel()
         activeSpeakJob = null
         JarvisVoice.stop()
+    }
+
+    /**
+     * Arushi audio-output diagnostic: plays a smooth 440Hz reference tone (~450ms @ 24kHz PCM16)
+     * directly through Android [AudioTrack] so output routing & speaker volume can be isolated cleanly.
+     */
+    suspend fun playTestSpeakerTone440Hz(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val sampleRate = 24_000
+            val count = (sampleRate * 0.45).toInt()
+            val pcm = ShortArray(count)
+            val fadeSamples = (sampleRate * 0.03).toInt().coerceAtLeast(1)
+            for (i in 0 until count) {
+                val env = when {
+                    i < fadeSamples -> i.toDouble() / fadeSamples
+                    i > count - fadeSamples -> (count - i).toDouble() / fadeSamples
+                    else -> 1.0
+                }
+                val sample = kotlin.math.sin(2.0 * kotlin.math.PI * 440.0 * i / sampleRate) * 0.35 * env
+                pcm[i] = (sample * Short.MAX_VALUE).toInt().toShort()
+            }
+            val minBuf = AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(pcm.size * 2)
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(minBuf)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            try {
+                track.write(pcm, 0, pcm.size)
+                track.play()
+                kotlinx.coroutines.delay(500L)
+                track.stop()
+            } finally {
+                track.release()
+            }
+            true
+        }.getOrDefault(false)
     }
 
     /**
