@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.15 (beta) · 2026-12-18
+
+1. merge: fix agyHubUrl Flow read in ChatScreen
+2. merge: integrate verified Option 1 Hybrid AI graphic-novel horror pipeline
+3. merge: update verified ModernHorrorPluginTest on feature/myraa-integration
+4. feat(unified-chat,myraa): integrate verified 5-year creator/boss lock & unified AI chat router
+5. feat(skills): integrate verified Desi Horror 2D Studio & Arushi voice upgrades from feature/horror-and-arushi-skills
+6. fix(branding): integrate verified CineCode-AI notification & splash logo from fix/cinecode-notification-logo
+
 ## 2.0.9-beta.14 (beta) · 2026-12-18
 
 1. merge: integrate verified Option 1 Hybrid AI graphic-novel horror pipeline
