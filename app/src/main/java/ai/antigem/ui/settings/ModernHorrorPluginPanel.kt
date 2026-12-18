@@ -223,6 +223,7 @@ fun ModernHorrorControlPanelDialog(
 
     // Option 1 Hybrid AI states
     var generatingComic by remember { mutableStateOf(false) }
+    var generatingMotionVideo by remember { mutableStateOf(false) }
     var hybridStatusText by remember { mutableStateOf<String?>(null) }
     var showTokenBox by remember { mutableStateOf(false) }
     var hfTokenInput by remember { mutableStateOf(HybridHorrorAiEngine.loadHfToken(context) ?: "") }
@@ -298,7 +299,8 @@ fun ModernHorrorControlPanelDialog(
                     it.copy(
                         hybridMode = true,
                         comicScenePath = imported.first,
-                        comicCharCutoutPath = imported.second
+                        comicCharCutoutPath = imported.second,
+                        animatedClipPath = ""
                     )
                 }
                 hybridStatusText = if (imported.second.isNotBlank()) {
@@ -534,6 +536,7 @@ fun ModernHorrorControlPanelDialog(
                                                     hybridMode = true,
                                                     comicScenePath = res.sceneImagePath,
                                                     comicCharCutoutPath = res.cutoutCharPath.orEmpty(),
+                                                    animatedClipPath = "",
                                                     faceMouthX = preset.defaultMouthX,
                                                     faceMouthY = preset.defaultMouthY,
                                                     faceEyesY = preset.defaultEyesY
@@ -622,6 +625,74 @@ fun ModernHorrorControlPanelDialog(
                             ) {
                                 Text("सुरक्षित सेव करें")
                             }
+                        }
+                        HorizontalDivider()
+                        PluginToggleRow(
+                            "फुल-बॉडी व हाथ AI एनीमेशन (LTX-Video फ्री)",
+                            config.aiMotionVideoEnabled
+                        ) { v -> updateCfg { it.copy(aiMotionVideoEnabled = v) } }
+                        PluginToggleRow(
+                            "AI आवाज़ लिप-सिंक व आंख झपकना (Wav2Lip फ्री)",
+                            config.aiLipSyncVideoEnabled
+                        ) { v -> updateCfg { it.copy(aiLipSyncVideoEnabled = v) } }
+                        PluginToggleRow(
+                            "केवल ऑफ़लाइन Canvas/Python मोड (जीरो नेटवर्क)",
+                            config.offlineFallbackOnly
+                        ) { v -> updateCfg { it.copy(offlineFallbackOnly = v) } }
+                        OutlinedTextField(
+                            value = config.aiVideoMotionPrompt,
+                            onValueChange = { txt -> updateCfg { it.copy(aiVideoMotionPrompt = txt) } },
+                            label = { Text("मोशन निर्देश (हाथ, शरीर, कोहरा - वैकल्पिक)") },
+                            placeholder = { Text("उदा.: कांपते हाथ, घबराहट में देखना, उड़ते कपड़े और कोहरा…") },
+                            maxLines = 2,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (generatingMotionVideo) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        Button(
+                            enabled = !generatingComic && !generatingMotionVideo && !rendering && config.comicScenePath.isNotBlank() && !config.offlineFallbackOnly,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                generatingMotionVideo = true
+                                hybridStatusText = "Hugging Face LTX-Video + Wav2Lip से फुल-बॉडी एनीमेशन बन रहा है…"
+                                scope.launch {
+                                    val res = HybridHorrorAiEngine.generateFullBodyHorrorClip(
+                                        context = context,
+                                        imagePath = config.comicScenePath,
+                                        motionPrompt = ModernHorrorPlugin.buildDefaultMotionPrompt(
+                                            config.characterKind,
+                                            config.aiVideoMotionPrompt
+                                        ),
+                                        audioPath = if (config.aiLipSyncVideoEnabled) selectedAudioPath else null,
+                                        aspectRatio = config.aspectRatio
+                                    )
+                                    generatingMotionVideo = false
+                                    if (res.ok && !res.videoPath.isNullOrBlank()) {
+                                        updateCfg {
+                                            it.copy(
+                                                aiMotionVideoEnabled = true,
+                                                animatedClipPath = res.videoPath
+                                            )
+                                        }
+                                        hybridStatusText = "फुल-बॉडी AI वीडियो तैयार (${res.providerUsed})"
+                                        AppToastHelper.showToast("AI एनिमेटेड क्लिप तैयार!", ChatToastType.SUCCESS)
+                                    } else {
+                                        hybridStatusText = res.error ?: "ऑफ़लाइन Canvas/Python एनीमेशन सक्रिय रहेगा।"
+                                        AppToastHelper.showToast("ऑफ़लाइन बैकअप एनीमेशन तैयार रहेगा", ChatToastType.INFO)
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(
+                                when {
+                                    generatingMotionVideo -> "AI वीडियो एनीमेशन बन रहा है..."
+                                    config.animatedClipPath.isNotBlank() -> "AI फुल-बॉडी एनीमेशन फिर से बनाएं ✓"
+                                    else -> "AI फुल-बॉडी एनीमेशन + लिप-सिंक बनाएं"
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         hybridStatusText?.let { msg ->
                             Text(
