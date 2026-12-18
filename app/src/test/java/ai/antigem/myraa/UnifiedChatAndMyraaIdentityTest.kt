@@ -249,4 +249,19 @@ class UnifiedChatAndMyraaIdentityTest {
         assertEquals(1, decoded.size)
         assertEquals("🔄 OpenRouter (Backup)", decoded.first().messages.first().providerBadge)
     }
+
+    @Test
+    fun chatScreenKeepsScaffoldStateCapturesUnderDalvik255Limit() {
+        val candidates = listOf(
+            java.io.File("app/src/main/java/ai/antigem/ui/chat/ChatScreen.kt"),
+            java.io.File("src/main/java/ai/antigem/ui/chat/ChatScreen.kt"),
+            java.io.File("../app/src/main/java/ai/antigem/ui/chat/ChatScreen.kt")
+        )
+        val src = candidates.first { it.exists() }.readText()
+        // Prevent unified/bottom-dock states from inflating Scaffold lambda captures past Dalvik 255 arg limit
+        assertTrue(src.contains("private fun rememberChatInputLiveExtras("))
+        assertTrue(src.contains("private fun ChatApprovalPanelHost("))
+        assertTrue(src.contains("private fun isCompactingOnScreen("))
+        assertFalse(src.contains("    val unifiedRouteMode by viewModel.unifiedRouteMode.collectAsState()\n    val commonChatMode by viewModel.commonChatMode.collectAsState()\n    val autoFallbackEnabled by viewModel.autoFallbackEnabled.collectAsState()"))
+    }
 }
