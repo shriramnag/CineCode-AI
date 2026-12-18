@@ -3387,7 +3387,9 @@ fun ChatScreen(
                             isCodexChat -> viewModel.codexBackend.refreshSkills()
                             isOpenCodeChat -> viewModel.openCodeBackend.refreshSlashCommands()
                             ai.antigem.ui.dsh.dshChatOnScreenNow() -> viewModel.dshBackend.refreshSkills()
-                            systemConnectionState.isHubOnline -> ai.antigem.data.remote.SlashCommandsCache.refresh(viewModel.agyHubUrl.value)
+                            systemConnectionState.isHubOnline -> ai.antigem.data.remote.SlashCommandsCache.refresh(
+                                viewModel.agyHubUrl.firstOrNull() ?: AuthPreferences.currentHubUrl
+                            )
                         }
                     }
 
