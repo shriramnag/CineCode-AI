@@ -36,6 +36,8 @@ class ModernHorrorPluginTest {
         assertTrue(html.contains("slightly_open"))
         assertTrue(html.contains("wide_open"))
         assertTrue(html.contains("round_o"))
+        assertTrue(html.contains("setHybridAssets"))
+        assertTrue(html.contains("renderHybridScene"))
     }
 
     @Test
@@ -47,9 +49,15 @@ class ModernHorrorPluginTest {
         assertTrue(modernPy.contains("def build_fog_strip"))
         assertTrue(modernPy.contains("def render_modern_shot"))
 
+        val hybridPy = resolveRepoFile("app/src/main/assets/cinecode_motion_skills/desi-horror-kahani-video/scripts/hk_hybrid_comic.py").readText()
+        assertTrue(hybridPy.contains("def is_hybrid_enabled"))
+        assertTrue(hybridPy.contains("def render_hybrid_shot"))
+
         val renderPy = resolveRepoFile("app/src/main/assets/cinecode_motion_skills/desi-horror-kahani-video/scripts/hk_render.py").readText()
         assertTrue(renderPy.contains("import hk_modern_rig as MR"))
+        assertTrue(renderPy.contains("import hk_hybrid_comic as HC"))
         assertTrue(renderPy.contains("MR.is_modern_enabled(st, sh)"))
+        assertTrue(renderPy.contains("HC.is_hybrid_enabled(st, sh)"))
         // Legacy fallback path preserved verbatim
         assertTrue(renderPy.contains("build_still(st, sh, swap=bool(sh.get(\"swap\")))"))
     }
@@ -146,5 +154,39 @@ class ModernHorrorPluginTest {
         assertTrue(closeCam.zoomScale > wideCam.zoomScale)
         assertTrue(kotlin.math.abs(closeCam.shakeOffsetX) > 0f || kotlin.math.abs(closeCam.shakeOffsetY) > 0f)
         assertEquals(0f, wideCam.shakeOffsetX, 0.001f)
+    }
+
+    @Test
+    fun hybridAiConfigRoundTripAndPromptBuildersWork() {
+        val custom = ModernHorrorPlugin.ModernHorrorConfig(
+            enabled = true,
+            hybridMode = true,
+            hybridPresetId = HybridHorrorAiEngine.HorrorComicPreset.POLICE_FLASHLIGHT.id,
+            hybridCustomPrompt = "पुरानी हवेली के कमरे से लाल आंखें चमक रही हैं",
+            comicScenePath = "/data/user/0/ai.cinecod/files/comic_scene.jpg",
+            comicCharCutoutPath = "/data/user/0/ai.cinecod/files/comic_char.png",
+            faceMouthX = 0.44f,
+            faceMouthY = 0.56f,
+            faceEyesY = 0.41f
+        )
+        val restored = ModernHorrorPlugin.ModernHorrorConfig.fromJsonString(custom.toJsonString())
+        assertTrue(restored.hybridMode)
+        assertEquals("police_haveli_corridor", restored.hybridPresetId)
+        assertEquals("पुरानी हवेली के कमरे से लाल आंखें चमक रही हैं", restored.hybridCustomPrompt)
+        assertEquals("/data/user/0/ai.cinecod/files/comic_scene.jpg", restored.comicScenePath)
+        assertEquals(0.44f, restored.faceMouthX, 0.01f)
+        assertEquals(0.56f, restored.faceMouthY, 0.01f)
+        assertEquals(0.41f, restored.faceEyesY, 0.01f)
+
+        val shortsPrompt = HybridHorrorAiEngine.buildComicHorrorPrompt(
+            presetId = HybridHorrorAiEngine.HorrorComicPreset.SCARED_MOTHER.id,
+            customInput = "",
+            aspectRatio = "9:16"
+        )
+        assertTrue(shortsPrompt.contains("Indian horror comic book graphic novel art style"))
+        assertTrue(shortsPrompt.contains("vertical 9:16"))
+        assertTrue(shortsPrompt.contains("no subtitles"))
+        assertEquals(576 to 1024, HybridHorrorAiEngine.dimensionsForAspect("9:16"))
+        assertEquals(1024 to 576, HybridHorrorAiEngine.dimensionsForAspect("16:9"))
     }
 }

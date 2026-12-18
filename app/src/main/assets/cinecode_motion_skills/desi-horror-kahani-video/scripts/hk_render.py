@@ -23,6 +23,10 @@ try:
     import hk_modern_rig as MR
 except ImportError:
     MR = None
+try:
+    import hk_hybrid_comic as HC
+except ImportError:
+    HC = None
 
 FPS = 30
 WARM_BGS = {"room_warm", "kitchen", "havan", "void"}
@@ -328,6 +332,8 @@ def captions_enabled(st, args=None):
 def render_shot(job):
     st, p, path, seed = job["st"], job["p"], job["path"], job["seed"]
     sh = st["shots"][p["i"]]
+    if HC is not None and HC.is_hybrid_enabled(st, sh):
+        return HC.render_hybrid_shot(job, Overlays, Caption, cam_state, event_time, FPS=FPS)
     if MR is not None and MR.is_modern_enabled(st, sh):
         return MR.render_modern_shot(job, Overlays, Caption, cam_state, event_time, char_geom, FPS=FPS)
     n0, n1 = job["f0"], job["f1"]
@@ -485,7 +491,9 @@ def preview(st, plan, out, draw_captions=False):
     tiles = []
     for p in plan:
         sh = st["shots"][p["i"]]
-        if MR is not None and MR.is_modern_enabled(st, sh):
+        if HC is not None and HC.is_hybrid_enabled(st, sh):
+            im = HC.render_hybrid_preview_frame(st, sh)
+        elif MR is not None and MR.is_modern_enabled(st, sh):
             im = MR.render_modern_preview_frame(st, sh, char_geom)
         else:
             im = build_still(st, sh, swap=bool(sh.get("swap"))).crop((int(OX), int(OY), int(OX) + FW, int(OY) + FH))
