@@ -542,11 +542,6 @@ fun ChatScreen(
     val artifacts by viewModel.artifacts.collectAsState()
     val selectedModelId by viewModel.selectedModelId.collectAsState()
     val availableModels by viewModel.availableModels.collectAsState()
-    val unifiedRouteMode by viewModel.unifiedRouteMode.collectAsState()
-    val commonChatMode by viewModel.commonChatMode.collectAsState()
-    val autoFallbackEnabled by viewModel.autoFallbackEnabled.collectAsState()
-    val hasOpenRouterKey by viewModel.hasOpenRouterKey.collectAsState()
-    val preferredOpenRouterModel by viewModel.preferredOpenRouterModel.collectAsState()
     val enabledModels by viewModel.enabledModels.collectAsState()
     val enabledModelIds by viewModel.enabledModelIds.collectAsState()
     val isRefreshingModels by viewModel.isRefreshingModels.collectAsState()
@@ -564,9 +559,6 @@ fun ChatScreen(
     val incomingMarkdownPreview by viewModel.incomingMarkdownPreview.collectAsState()
     val isDevModeEnabled by viewModel.isDevModeEnabled.collectAsState()
     val chatFontScale by viewModel.chatFontScale.collectAsState(initial = 1.0f)
-    val claudeCompacting by claudeBackend.isCompacting.collectAsState()
-    // Antigravity: a /compact the user sent is running; the chat's context window reading (/context, its chip)
-    val agyCompacting by viewModel.agyBackend.isCompacting.collectAsState()
     val agyContextUsage by viewModel.agyBackend.contextUsage.collectAsState()
     var showAgyContext by remember { mutableStateOf(false) }
     val bridgeStatusMessage by viewModel.bridgeStatusMessage.collectAsState()
@@ -579,8 +571,6 @@ fun ChatScreen(
     val isActivelyRunning by viewModel.isCurrentChatActivelyRunning.collectAsState()
     // TalkBack on: the chat speaks "Reply finished", approvals and questions (ChatTalkBackAnnouncer); off: nothing runs
     val talkBackOn = ai.antigem.ui.components.rememberTalkBackOn()
-    val isBackgroundActive by viewModel.isCurrentChatBackgroundActive.collectAsState()
-    val queuedMessages by viewModel.queuedMessages.collectAsState()
     val quotaSummary by viewModel.quotaSummary.collectAsState()
     val preferredModelName by viewModel.preferredModelName.collectAsState()
     val isLocalToolsEnabled by viewModel.isLocalToolsEnabled.collectAsState(initial = false)
@@ -642,7 +632,6 @@ fun ChatScreen(
     val isNetworkInspectorEnabled by viewModel.isNetworkInspectorEnabled.collectAsState()
     val isFloatingNetworkInspectorEnabled by viewModel.isFloatingNetworkInspectorEnabled.collectAsState()
     var showNetworkInspectorDialog by remember { mutableStateOf(false) }
-    val isTranscribingAudio by viewModel.isTranscribingAudio.collectAsState()
     val pendingLoginUrl by viewModel.pendingLoginUrl.collectAsState()
     val agyLoginIssue by viewModel.agyLoginIssue.collectAsState()
     val hubStatus by viewModel.hubStatus.collectAsState()
@@ -872,7 +861,6 @@ fun ChatScreen(
     // Per-agent health for the status dot, accounts, new-chat picker and empty chat (only enabled agents)
     val enabledAgents by viewModel.enabledAgents.collectAsState()
     val isApplyingAgents by viewModel.isApplyingAgents.collectAsState()
-    val claudeStartup by claudeBackend.startupStatus.collectAsState()
     val claudeModelList by claudeBackend.availableModels.collectAsState()
     val claudeModelsError by claudeBackend.modelsError.collectAsState()
     val claudeModelsRefreshing by claudeBackend.isRefreshingModels.collectAsState()
@@ -1054,8 +1042,6 @@ fun ChatScreen(
     }
 
     val attachments by viewModel.attachments.collectAsState()
-    val isUploadingAttachment by viewModel.isUploadingAttachment.collectAsState()
-    val attachmentProgress by viewModel.attachmentProgress.collectAsState()
 
     val photoPickerLauncher = rememberFilePickerLauncher(
         contract = PickImagesContract()
@@ -1800,6 +1786,8 @@ fun ChatScreen(
     val showJarvisShortcut = jarvisEnabled && !isJarvisTextChat
     var showJarvisModeConfirmation by rememberSaveable { mutableStateOf(false) }
     val newChatAgentPicker: @Composable () -> Unit = {
+        val unifiedRouteMode by viewModel.unifiedRouteMode.collectAsState()
+        val commonChatMode by viewModel.commonChatMode.collectAsState()
         val teamMembers by ai.antigem.data.teams.TeamCore.members.collectAsState()
         val teamVersion by ai.antigem.data.teams.TeamCore.version.collectAsState()
         val teamPending by ai.antigem.data.teams.TeamCore.pending.collectAsState()
@@ -3342,7 +3330,7 @@ fun ChatScreen(
                                         item(key = "working_spinner", contentType = "working_spinner") {
                                             ai.antigem.ui.components.AgentWorkingSpinner(
                                                 color = if (isClaudeChat) ai.antigem.ui.components.ClaudeAccent else if (isOpenCodeChat) ai.antigem.ui.components.OpenCodeAccent else if (isCodexChat) ai.antigem.ui.components.CodexAccent else if (ai.antigem.ui.local.isLocalChatOnScreen()) ai.antigem.ui.components.LocalAccent else if (ai.antigem.ui.dsh.isDshChatOnScreen()) ai.antigem.ui.components.DshAccent else ai.antigem.ui.components.AgyAccent,
-                                                compacting = (isClaudeChat && claudeCompacting) || (isAgyChat && agyCompacting),
+                                                compacting = isCompactingOnScreen(viewModel, isClaudeChat, isAgyChat),
                                                 // "Clauding" only in Claude chats
                                                 claude = isClaudeChat,
                                                 // leaves in the frame the reply's footer arrives, which fades in in its place
@@ -3399,7 +3387,7 @@ fun ChatScreen(
                             isCodexChat -> viewModel.codexBackend.refreshSkills()
                             isOpenCodeChat -> viewModel.openCodeBackend.refreshSlashCommands()
                             ai.antigem.ui.dsh.dshChatOnScreenNow() -> viewModel.dshBackend.refreshSkills()
-                            systemConnectionState.isHubOnline -> ai.antigem.data.remote.SlashCommandsCache.refresh(agyHubUrl)
+                            systemConnectionState.isHubOnline -> ai.antigem.data.remote.SlashCommandsCache.refresh(viewModel.agyHubUrl.value)
                         }
                     }
 
@@ -3695,59 +3683,13 @@ fun ChatScreen(
                 }
 
                 // Agent prompts docked above the input (both agents): permission requests, then questions
-                val dshPendingNow = viewModel.dshBackend.pendingApprovals.collectAsState().value
-                val dshOnScreen = ai.antigem.ui.dsh.isDshChatOnScreen()
-                val approvalItems = remember(pendingApprovals, claudePending, openCodePending, codexPending, isClaudeChat, isOpenCodeChat, isCodexChat, dshPendingNow, dshOnScreen) {
-                    if (dshOnScreen) {
-                        ai.antigem.ui.dsh.dshApprovalItems(dshPendingNow, viewModel.dshBackend, messages)
-                    } else if (isCodexChat) {
-                        ai.antigem.ui.codex.codexApprovalItems(codexPending, viewModel.codexBackend, messages)
-                    } else if (isOpenCodeChat) {
-                        ai.antigem.ui.opencode.openCodeApprovalItems(openCodePending, viewModel.openCodeBackend)
-                    } else if (isClaudeChat) {
-                        ai.antigem.ui.claude.claudeApprovalItems(claudePending, viewModel.claudeBackend)
-                    } else {
-                        ai.antigem.ui.agents.agyApprovalItems(
-                            pendingApprovals,
-                            onApprove = { toolCall, msgId, scope -> viewModel.approveAndExecuteTerminalTool(toolCall, msgId, scope) },
-                            onReject = { toolCall, msgId, reason -> viewModel.rejectTerminalTool(toolCall, msgId, reason) }
-                        )
-                    }
-                }
-                // keep the last requests on screen while the panel animates away
-                val lastApprovalItems = remember { arrayOf(emptyList<ai.antigem.ui.agents.ApprovalItem>()) }
-                SideEffect { if (approvalItems.isNotEmpty()) lastApprovalItems[0] = approvalItems }
-                AnimatedVisibility(
-                    visible = approvalItems.isNotEmpty(),
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    ai.antigem.ui.agents.AgentApprovalPanel(
-                        items = approvalItems.ifEmpty { lastApprovalItems[0] },
-                        onAllowAll = if (dshOnScreen) {
-                            { dshPendingNow.forEach { viewModel.dshBackend.approve(it.key) } }
-                        } else if (isCodexChat) {
-                            { codexPending.forEach { viewModel.codexBackend.approve(it.key) } }
-                        } else if (isOpenCodeChat) {
-                            { openCodePending.forEach { viewModel.openCodeBackend.replyPermission(it.id, "once") } }
-                        } else if (isClaudeChat) {
-                            { claudePending.filter { it.toolName != "ExitPlanMode" }.forEach { viewModel.claudeBackend.approveToolAlways(it.toolUseId, -1) } }
-                        } else {
-                            { viewModel.approveAllPendingTools(pendingApprovals) }
-                        },
-                        onDenyAll = if (dshOnScreen) {
-                            { dshPendingNow.forEach { viewModel.dshBackend.deny(it.key) } }
-                        } else if (isCodexChat) {
-                            { codexPending.forEach { viewModel.codexBackend.deny(it.key) } }
-                        } else if (isOpenCodeChat) {
-                            { openCodePending.forEach { viewModel.openCodeBackend.replyPermission(it.id, "reject") } }
-                        } else if (isClaudeChat) {
-                            { claudePending.forEach { viewModel.claudeBackend.rejectToolById(it.toolUseId, null) } }
-                        } else {
-                            { viewModel.rejectAllPendingTools(pendingApprovals) }
-                        }
-                    )
-                }
+                val hasApprovalItems = ChatApprovalPanelHost(
+                    viewModel = viewModel,
+                    messages = messages,
+                    isClaudeChat = isClaudeChat,
+                    isOpenCodeChat = isOpenCodeChat,
+                    isCodexChat = isCodexChat
+                )
 
                 val pendingQuestion = remember(messages, isClaudeChat, isOpenCodeChat, isCodexChat) {
                     ai.antigem.ui.agents.findPendingQuestion(
@@ -3759,14 +3701,14 @@ fun ChatScreen(
                     ChatTalkBackAnnouncer(
                         chatKey = currentConv?.id,
                         running = isActivelyRunning,
-                        compacting = (isClaudeChat && claudeCompacting) || (isAgyChat && agyCompacting),
-                        needsApproval = approvalItems.isNotEmpty(),
+                        compacting = isCompactingOnScreen(viewModel, isClaudeChat, isAgyChat),
+                        needsApproval = hasApprovalItems,
                         hasQuestion = pendingQuestion != null,
                         error = conversationError
                     )
                 }
                 AnimatedVisibility(
-                    visible = pendingQuestion != null && approvalItems.isEmpty(),
+                    visible = pendingQuestion != null && !hasApprovalItems,
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut()
                 ) {
@@ -3784,13 +3726,7 @@ fun ChatScreen(
                 if (!inputExpanded) {
                     // Claude Code chat: status notice (the empty chat shows the full prompt instead) and chat controls
                     if (isClaudeChat) {
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = claudeStartup != null,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
-                        ) {
-                            ai.antigem.ui.claude.ClaudeStartupNotice(claudeStartup ?: "")
-                        }
+                        ClaudeStartupNoticeHost(viewModel = viewModel)
                         if (messages.isNotEmpty() && !serverRestarting) {
                             ai.antigem.ui.claude.ClaudeStatusBanner(
                                 state = claudeChatState,
@@ -3840,13 +3776,13 @@ fun ChatScreen(
                     }
 
                     // Jarvis chat: its command strip (mission, teams' tasks, voice replies, autopilot)
-                    if (jarvisEnabled && currentConv != null && (isJarvisTextChat || jarvisConversations.any { it.id == currentConv?.id })) {
-                        val jarvisToolsMissing = remember(messages) {
-                            messages.lastOrNull { it.role == ai.antigem.domain.model.MessageRole.ASSISTANT }?.content
-                                ?.contains(ai.antigem.data.jarvis.JarvisSkill.MCP_MISSING) == true
-                        }
-                        ai.antigem.ui.jarvis.JarvisCommandStrip(chatId = currentConv!!.id, onOpenChat = openJarvisLinkedChat, toolsMissing = jarvisToolsMissing)
-                    }
+                    JarvisCommandStripHost(
+                        currentConv = currentConv,
+                        isJarvisTextChat = isJarvisTextChat,
+                        jarvisConversations = jarvisConversations,
+                        messages = messages,
+                        onOpenChat = openJarvisLinkedChat
+                    )
 
                     // a minimized Antigravity voice call
                     ai.antigem.ui.voice.AgyVoiceCallPill(
@@ -3874,19 +3810,23 @@ fun ChatScreen(
                 }
 
                 // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
-                val unifiedManualOpenRouterOnline = isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENROUTER && hasOpenRouterKey
-                val unifiedManualOpenCodeOnline = isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENCODE && !openCodeState.isBlocking
+                val inputExtras = rememberChatInputLiveExtras(
+                    viewModel = viewModel,
+                    isAgyChat = isAgyChat,
+                    openCodeBlocking = openCodeState.isBlocking,
+                    currentModel = currentModel
+                )
                 if (!isReadOnlyChat) ChatInputBar(
                     isOnline = if (ai.antigem.ui.local.isLocalChatOnScreen()) ai.antigem.ui.local.localStateOnScreen() == ai.antigem.data.agent.local.LocalState.READY
                         else if (ai.antigem.ui.dsh.isDshChatOnScreen()) !ai.antigem.ui.dsh.dshStateOnScreen().isBlocking
                         else if (isCodexChat) codexState != ai.antigem.data.agent.codex.CodexState.OFFLINE && codexState != ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED && codexState != ai.antigem.data.agent.codex.CodexState.DISABLED && codexState != ai.antigem.data.agent.codex.CodexState.OUTDATED
                         else if (isOpenCodeChat) !openCodeState.isBlocking
                         else if (isClaudeChat) !claudeState.isBlocking
-                        else if (unifiedManualOpenRouterOnline || unifiedManualOpenCodeOnline) true
+                        else if (inputExtras.unifiedManualOpenRouterOnline || inputExtras.unifiedManualOpenCodeOnline) true
                         else systemConnectionState.canSend,
                     isAuth = when {
                         needsApiModel || ai.antigem.ui.local.isLocalChatOnScreen() || ai.antigem.ui.dsh.isDshChatOnScreen() || isOpenCodeChat -> true
-                        unifiedManualOpenRouterOnline || unifiedManualOpenCodeOnline -> true
+                        inputExtras.unifiedManualOpenRouterOnline || inputExtras.unifiedManualOpenCodeOnline -> true
                         isCodexChat -> codexState != CodexState.SIGNED_OUT
                         isClaudeChat -> !claudeChatState.needsSignIn
                         else -> systemConnectionState.isAuth
@@ -3912,17 +3852,7 @@ fun ChatScreen(
                         else -> L.chat.screen.theLocalServerIsOfflineStart
                     } else if (agyNotInstalled) L.chat.screen.antigravityAgyIsNotInstalledInstall
                     else L.chat.screen.serverIsOfflineStartTheServer,
-                    // an Antigravity model the hub groups by thinking level: the pill names the model, its Thinking chip the level
-                    selectedModel = when {
-                        isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENROUTER ->
-                            currentModel.copy(displayName = "🔄 ${preferredOpenRouterModel.substringAfterLast('/').ifBlank { "OpenRouter Free" }}")
-                        isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENCODE ->
-                            currentModel.copy(displayName = "🛠️ OpenCode")
-                        isAgyChat && currentModel.groupKey.isNotBlank() && currentModel.baseName.isNotBlank() &&
-                            enabledModels.count { it.groupKey == currentModel.groupKey } > 1 ->
-                            currentModel.copy(displayName = currentModel.baseName)
-                        else -> currentModel
-                    },
+                    selectedModel = inputExtras.displayModel,
                     quota = currentQuota,
                     thinkingPreference = thinkingPref,
                     textFieldState = inputState,
@@ -3934,7 +3864,7 @@ fun ChatScreen(
                         showThinkingSelector = true
                     },
                     isStreaming = isActivelyRunning,
-                    isBackgroundActive = isBackgroundActive,
+                    isBackgroundActive = inputExtras.isBackgroundActive,
                     onSendMessage = { text ->
                         // dsh's "/model", "/settings"…: the app's screens
                         if (attachments.isEmpty() && ai.antigem.ui.dsh.runDshAppCommand(text, openChatModelSelector)) {
@@ -3989,12 +3919,12 @@ fun ChatScreen(
                     },
                     onStopStreaming = { showStopConfirmDialog = true },
                     attachments = attachments,
-                    isUploadingAttachment = isUploadingAttachment,
-                    attachmentProgress = attachmentProgress,
+                    isUploadingAttachment = inputExtras.isUploadingAttachment,
+                    attachmentProgress = inputExtras.attachmentProgress,
                     onRemoveAttachment = { viewModel.removeAttachment(it) },
                     onAddAttachment = { viewModel.addAttachment(it) },
                     onAttachClick = { showAttachmentSelector = true },
-                    isTranscribingAudio = isTranscribingAudio,
+                    isTranscribingAudio = inputExtras.isTranscribingAudio,
                     speechManager = if (isClaudeChat) viewModel.claudeVoice else if (isCodexChat || isOpenCodeChat || ai.antigem.ui.local.isLocalChatOnScreen() || ai.antigem.ui.dsh.isDshChatOnScreen()) viewModel.codexVoice else viewModel.speechManager,
                     // Claude, Codex, dsh and the on-device chat cannot take audio: a voice note becomes text
                     voiceNotesAsText = isClaudeChat || isCodexChat || ai.antigem.ui.local.isLocalChatOnScreen() || ai.antigem.ui.dsh.isDshChatOnScreen(),
@@ -4005,7 +3935,7 @@ fun ChatScreen(
                     cascadeId = activeConversationKey,
                     focusRequester = chatInputFocusRequester,
                     messageQueue = viewModel.messageQueue,
-                    queuedMessages = queuedMessages,
+                    queuedMessages = inputExtras.queuedMessages,
                     onSendQueuedNow = { viewModel.sendQueuedNow(it) },
                     onDeleteQueued = { viewModel.deleteQueued(it) },
                     onStartVoiceCall = if (isAgyChat) onStartVoiceCall else null,
@@ -4111,6 +4041,11 @@ fun ChatScreen(
             onOpenSettings = { openCodeSettingsPage = ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS; showSettingsDialog = true }
         ) { showModelSelector = false }
     } else if (showModelSelector) {
+        val unifiedRouteMode by viewModel.unifiedRouteMode.collectAsState()
+        val commonChatMode by viewModel.commonChatMode.collectAsState()
+        val autoFallbackEnabled by viewModel.autoFallbackEnabled.collectAsState()
+        val hasOpenRouterKey by viewModel.hasOpenRouterKey.collectAsState()
+        val preferredOpenRouterModel by viewModel.preferredOpenRouterModel.collectAsState()
         ModelSelectorBottomSheet(
             selectedModelId = selectedModelId,
             availableModels = enabledModels,
@@ -5275,6 +5210,178 @@ private fun feedReplyBounds(feedItems: List<ChatFeedItem>, index: Int, key: Stri
         }
         else -> null
     }
+}
+
+@Immutable
+private data class ChatInputLiveExtras(
+    val isUploadingAttachment: Boolean,
+    val attachmentProgress: Map<String, Float>,
+    val isTranscribingAudio: Boolean,
+    val isBackgroundActive: Boolean,
+    val queuedMessages: List<ai.antigem.domain.model.QueuedMessage>,
+    val unifiedManualOpenRouterOnline: Boolean,
+    val unifiedManualOpenCodeOnline: Boolean,
+    val displayModel: AiModel
+)
+
+@Composable
+private fun rememberChatInputLiveExtras(
+    viewModel: ChatViewModel,
+    isAgyChat: Boolean,
+    openCodeBlocking: Boolean,
+    currentModel: AiModel
+): ChatInputLiveExtras {
+    val unifiedRouteMode by viewModel.unifiedRouteMode.collectAsState()
+    val hasOpenRouterKey by viewModel.hasOpenRouterKey.collectAsState()
+    val preferredOpenRouterModel by viewModel.preferredOpenRouterModel.collectAsState()
+    val isUploadingAttachment by viewModel.isUploadingAttachment.collectAsState()
+    val attachmentProgress by viewModel.attachmentProgress.collectAsState()
+    val isTranscribingAudio by viewModel.isTranscribingAudio.collectAsState()
+    val isBackgroundActive by viewModel.isCurrentChatBackgroundActive.collectAsState()
+    val queuedMessages by viewModel.queuedMessages.collectAsState()
+    val enabledModels by viewModel.enabledModels.collectAsState()
+
+    val unifiedManualOpenRouterOnline =
+        isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENROUTER && hasOpenRouterKey
+    val unifiedManualOpenCodeOnline =
+        isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENCODE && !openCodeBlocking
+
+    val displayModel = when {
+        isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENROUTER ->
+            currentModel.copy(displayName = "🔄 ${preferredOpenRouterModel.substringAfterLast('/').ifBlank { "OpenRouter Free" }}")
+        isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENCODE ->
+            currentModel.copy(displayName = "🛠️ OpenCode")
+        isAgyChat && currentModel.groupKey.isNotBlank() && currentModel.baseName.isNotBlank() &&
+            enabledModels.count { it.groupKey == currentModel.groupKey } > 1 ->
+            currentModel.copy(displayName = currentModel.baseName)
+        else -> currentModel
+    }
+
+    return ChatInputLiveExtras(
+        isUploadingAttachment = isUploadingAttachment,
+        attachmentProgress = attachmentProgress,
+        isTranscribingAudio = isTranscribingAudio,
+        isBackgroundActive = isBackgroundActive,
+        queuedMessages = queuedMessages,
+        unifiedManualOpenRouterOnline = unifiedManualOpenRouterOnline,
+        unifiedManualOpenCodeOnline = unifiedManualOpenCodeOnline,
+        displayModel = displayModel
+    )
+}
+
+@Composable
+private fun isCompactingOnScreen(
+    viewModel: ChatViewModel,
+    isClaudeChat: Boolean,
+    isAgyChat: Boolean
+): Boolean {
+    val claudeCompacting by viewModel.claudeBackend.isCompacting.collectAsState()
+    val agyCompacting by viewModel.agyBackend.isCompacting.collectAsState()
+    return (isClaudeChat && claudeCompacting) || (isAgyChat && agyCompacting)
+}
+
+@Composable
+private fun ClaudeStartupNoticeHost(viewModel: ChatViewModel) {
+    val claudeStartup by viewModel.claudeBackend.startupStatus.collectAsState()
+    AnimatedVisibility(
+        visible = claudeStartup != null,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut()
+    ) {
+        ai.antigem.ui.claude.ClaudeStartupNotice(claudeStartup ?: "")
+    }
+}
+
+@Composable
+private fun JarvisCommandStripHost(
+    currentConv: ai.antigem.domain.model.Conversation?,
+    isJarvisTextChat: Boolean,
+    jarvisConversations: List<ai.antigem.domain.model.Conversation>,
+    messages: List<ChatMessage>,
+    onOpenChat: (String) -> Unit
+) {
+    val jarvisEnabled by ai.antigem.data.jarvis.JarvisPreferences.enabled.state.collectAsState()
+    if (jarvisEnabled && currentConv != null && (isJarvisTextChat || jarvisConversations.any { it.id == currentConv.id })) {
+        val jarvisToolsMissing = remember(messages) {
+            messages.lastOrNull { it.role == MessageRole.ASSISTANT }?.content
+                ?.contains(ai.antigem.data.jarvis.JarvisSkill.MCP_MISSING) == true
+        }
+        ai.antigem.ui.jarvis.JarvisCommandStrip(
+            chatId = currentConv.id,
+            onOpenChat = onOpenChat,
+            toolsMissing = jarvisToolsMissing
+        )
+    }
+}
+
+@Composable
+private fun ChatApprovalPanelHost(
+    viewModel: ChatViewModel,
+    messages: List<ChatMessage>,
+    isClaudeChat: Boolean,
+    isOpenCodeChat: Boolean,
+    isCodexChat: Boolean
+): Boolean {
+    val pendingApprovals by viewModel.pendingApprovals.collectAsState()
+    val claudePending by viewModel.claudeBackend.pendingPermissions.collectAsState()
+    val openCodePending by viewModel.openCodeBackend.pendingPermissions.collectAsState()
+    val codexPending by viewModel.codexBackend.pendingApprovals.collectAsState()
+    val dshPendingNow = viewModel.dshBackend.pendingApprovals.collectAsState().value
+    val dshOnScreen = ai.antigem.ui.dsh.isDshChatOnScreen()
+    val approvalItems = remember(
+        pendingApprovals, claudePending, openCodePending, codexPending,
+        isClaudeChat, isOpenCodeChat, isCodexChat, dshPendingNow, dshOnScreen
+    ) {
+        if (dshOnScreen) {
+            ai.antigem.ui.dsh.dshApprovalItems(dshPendingNow, viewModel.dshBackend, messages)
+        } else if (isCodexChat) {
+            ai.antigem.ui.codex.codexApprovalItems(codexPending, viewModel.codexBackend, messages)
+        } else if (isOpenCodeChat) {
+            ai.antigem.ui.opencode.openCodeApprovalItems(openCodePending, viewModel.openCodeBackend)
+        } else if (isClaudeChat) {
+            ai.antigem.ui.claude.claudeApprovalItems(claudePending, viewModel.claudeBackend)
+        } else {
+            ai.antigem.ui.agents.agyApprovalItems(
+                pendingApprovals,
+                onApprove = { toolCall, msgId, scope -> viewModel.approveAndExecuteTerminalTool(toolCall, msgId, scope) },
+                onReject = { toolCall, msgId, reason -> viewModel.rejectTerminalTool(toolCall, msgId, reason) }
+            )
+        }
+    }
+    val lastApprovalItems = remember { arrayOf(emptyList<ai.antigem.ui.agents.ApprovalItem>()) }
+    SideEffect { if (approvalItems.isNotEmpty()) lastApprovalItems[0] = approvalItems }
+    AnimatedVisibility(
+        visible = approvalItems.isNotEmpty(),
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut()
+    ) {
+        ai.antigem.ui.agents.AgentApprovalPanel(
+            items = approvalItems.ifEmpty { lastApprovalItems[0] },
+            onAllowAll = if (dshOnScreen) {
+                { dshPendingNow.forEach { viewModel.dshBackend.approve(it.key) } }
+            } else if (isCodexChat) {
+                { codexPending.forEach { viewModel.codexBackend.approve(it.key) } }
+            } else if (isOpenCodeChat) {
+                { openCodePending.forEach { viewModel.openCodeBackend.replyPermission(it.id, "once") } }
+            } else if (isClaudeChat) {
+                { claudePending.filter { it.toolName != "ExitPlanMode" }.forEach { viewModel.claudeBackend.approveToolAlways(it.toolUseId, -1) } }
+            } else {
+                { viewModel.approveAllPendingTools(pendingApprovals) }
+            },
+            onDenyAll = if (dshOnScreen) {
+                { dshPendingNow.forEach { viewModel.dshBackend.deny(it.key) } }
+            } else if (isCodexChat) {
+                { codexPending.forEach { viewModel.codexBackend.deny(it.key) } }
+            } else if (isOpenCodeChat) {
+                { openCodePending.forEach { viewModel.openCodeBackend.replyPermission(it.id, "reject") } }
+            } else if (isClaudeChat) {
+                { claudePending.forEach { viewModel.claudeBackend.rejectToolById(it.toolUseId, null) } }
+            } else {
+                { viewModel.rejectAllPendingTools(pendingApprovals) }
+            }
+        )
+    }
+    return approvalItems.isNotEmpty()
 }
 
 
