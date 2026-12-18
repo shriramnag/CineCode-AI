@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.14 (beta) · 2026-12-18
+
+1. merge: integrate verified Option 1 Hybrid AI graphic-novel horror pipeline
+2. merge: update verified ModernHorrorPluginTest on feature/myraa-integration
+3. feat(unified-chat,myraa): integrate verified 5-year creator/boss lock & unified AI chat router
+4. feat(skills): integrate verified Desi Horror 2D Studio & Arushi voice upgrades from feature/horror-and-arushi-skills
+5. fix(branding): integrate verified CineCode-AI notification & splash logo from fix/cinecode-notification-logo
+6. feat(video-editor): integrate verified topic-naming & visual timeline editor from feature/visual-video-editor
+
 ## 2.0.9-beta.13 (beta) · 2026-12-17
 
 1. merge: update verified ModernHorrorPluginTest on feature/myraa-integration
@@ -253,7 +262,7 @@ documentation as one text file, for AI tools: [llms-full.txt](https://antigem.gi
 
 1. CineCode-AI clean build: unmodified AntiGem 2.0.5 code with CineCode-AI app name, logo, and ai.cinecod package ID
 
-## 2.0.5 · 2026-12-17
+## 2.0.5 · 2026-12-18
 
 1. CineCode-AI v2.0.5 built on AntiGem 2.0.5 core (package ai.cinecod, native Termux relocation, CineCode-AI branding and logo)
 
