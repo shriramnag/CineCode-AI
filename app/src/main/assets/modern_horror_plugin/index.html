@@ -158,7 +158,19 @@
     cameraPan: true,
     cameraShake: true,
     showSkeletonMesh: true,
-    aspectRatio: "16:9"
+    aspectRatio: "16:9",
+    hybridMode: false,
+    faceMouthX: 0.50,
+    faceMouthY: 0.60,
+    faceEyesY: 0.44,
+    faceEyeSpan: 0.14
+  };
+
+  const HYBRID = {
+    sceneImg: null,
+    charImg: null,
+    readyScene: false,
+    readyChar: false
   };
 
   const CHAR_PALETTES = {
@@ -950,6 +962,139 @@
   }
 
   // --------------------------------------------------- Main 60 FPS Loop
+  function drawImageCover(img, x, y, w, h) {
+    const iw = img.naturalWidth || img.width || 1;
+    const ih = img.naturalHeight || img.height || 1;
+    const sc = Math.max(w / iw, h / ih);
+    const nw = iw * sc, nh = ih * sc;
+    ctx.drawImage(img, x + (w - nw) * 0.5, y + (h - nh) * 0.5, nw, nh);
+  }
+
+  function renderHybridScene(W, H, t) {
+    if (HYBRID.readyScene && HYBRID.sceneImg) {
+      drawImageCover(HYBRID.sceneImg, 0, 0, W, H);
+      if (HYBRID.readyChar && HYBRID.charImg) {
+        ctx.fillStyle = "rgba(6, 10, 18, 0.34)";
+        ctx.fillRect(0, 0, W, H);
+      }
+    } else {
+      drawBackground(W, H, t);
+    }
+
+    const baseScale = Math.min(W, H) / 540;
+    const breathPhase = CFG.breathing ? Math.sin(t * 2.3) : 0;
+    const walkPhase = CFG.walking ? Math.sin(t * 5.2) : 0;
+    const dx = CFG.trembling ? (Math.sin(t * 42) * 1.9 + Math.cos(t * 28) * 1.1) * baseScale : 0;
+    const dy = (breathPhase * -3.5 + (CFG.walking ? Math.abs(walkPhase) * -7.5 : 0)) * baseScale;
+    const chestScale = CFG.breathing ? (1.0 + breathPhase * 0.008) : 1.0;
+
+    if (HYBRID.readyChar && HYBRID.charImg) {
+      const iw = HYBRID.charImg.naturalWidth || 1;
+      const ih = HYBRID.charImg.naturalHeight || 1;
+      const sc = Math.min((W * 0.88) / iw, (H * 0.94) / ih);
+      const dw = iw * sc;
+      const dh = ih * sc * chestScale;
+      const px = (W - dw) * 0.5 + dx;
+      const py = Math.max(0, H - dh) + dy;
+      if (CFG.castShadows) {
+        const sh = ctx.createRadialGradient(W * 0.5, H * 0.95, 10, W * 0.5, H * 0.95, dw * 0.35);
+        sh.addColorStop(0, "rgba(0,0,0,0.65)");
+        sh.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = sh;
+        ctx.beginPath();
+        ctx.ellipse(W * 0.5, H * 0.95, dw * 0.35, 18 * baseScale, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.drawImage(HYBRID.charImg, px, py, dw, dh);
+    }
+
+    const mx = W * CFG.faceMouthX + dx;
+    const my = H * CFG.faceMouthY + dy;
+    const ey = H * CFG.faceEyesY + dy;
+    const eHalf = W * (CFG.faceEyeSpan * 0.5);
+    const rxFace = W * 0.042;
+    const ryFace = rxFace * 1.15;
+
+    // Lip-sync overlay onto comic mouth landmark (only visibly opens/rounds on speech)
+    if (CFG.lipSyncEnabled && STATE.viseme !== "closed") {
+      ctx.save();
+      ctx.translate(mx, my);
+      const mw = rxFace * 0.48;
+      if (STATE.viseme === "round_o") {
+        ctx.fillStyle = "#2b0a10";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, mw * 0.46, ryFace * 0.16, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#160a0c";
+        ctx.lineWidth = Math.max(1.5, rxFace * 0.05);
+        ctx.stroke();
+      } else {
+        const openH = STATE.viseme === "wide_open" ? ryFace * 0.22 : ryFace * 0.11;
+        const openW = STATE.viseme === "wide_open" ? mw * 0.92 : mw * 0.78;
+        ctx.fillStyle = "#2c090e";
+        ctx.beginPath();
+        ctx.ellipse(0, openH * 0.25, openW, openH, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#ece6de";
+        ctx.beginPath();
+        ctx.roundRect(-openW * 0.68, -openH * 0.58, openW * 1.36, openH * 0.42, 2);
+        ctx.fill();
+        ctx.fillStyle = "#ab4554";
+        ctx.beginPath();
+        ctx.ellipse(0, openH * 0.68, openW * 0.5, openH * 0.34, 0, Math.PI, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Blink lids or glowing demon eyes at eye landmarks
+    const blinkAmt = CFG.blinking ? STATE.blinkProgress : 0;
+    const isGlow = CFG.glowEyesMode !== "off";
+    [-1, 1].forEach((side) => {
+      const ex = mx + side * eHalf;
+      const erx = rxFace * 0.28;
+      if (blinkAmt > 0.35 && blinkAmt < 1.45) {
+        ctx.fillStyle = "rgba(42, 34, 32, 0.88)";
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, erx * 1.15, erx * 0.62, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#0e0a0b";
+        ctx.lineWidth = Math.max(1.8, rxFace * 0.045);
+        ctx.beginPath();
+        ctx.arc(ex, ey, erx, 0.15, Math.PI - 0.15);
+        ctx.stroke();
+      } else if (isGlow) {
+        const g = ctx.createRadialGradient(ex, ey, 1, ex, ey, erx * 1.85);
+        g.addColorStop(0, CFG.glowEyesMode === "blue" ? "rgba(56,189,248,0.88)" : "rgba(255,46,67,0.88)");
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(ex, ey, erx * 1.85, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+
+    if (STATE.scareFlash > 0.01) {
+      ctx.fillStyle = `rgba(220, 235, 255, ${(STATE.scareFlash * 0.35).toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    return {
+      root: { x: mx, y: H * 0.94 },
+      hips: { x: mx, y: H * 0.74 },
+      chest: { x: mx, y: my + ryFace * 1.8 },
+      head: { x: mx, y: ey },
+      jaw: { x: mx, y: my },
+      lShoulder: { x: mx - rxFace * 2.2, y: my + ryFace * 1.8 },
+      rShoulder: { x: mx + rxFace * 2.2, y: my + ryFace * 1.8 },
+      lElbow: { x: mx - rxFace * 2.8, y: my + ryFace * 3.8 },
+      rElbow: { x: mx + rxFace * 2.8, y: my + ryFace * 3.8 },
+      rx: rxFace * 1.6,
+      ry: ryFace * 1.9,
+      headTilt: 0
+    };
+  }
+
   function tick(ts) {
     if (!STATE.lastTs) STATE.lastTs = ts;
     const dt = Math.min(0.05, (ts - STATE.lastTs) / 1000);
@@ -963,8 +1108,12 @@
       STATE.fps = Math.round(STATE.fpsFrames / STATE.fpsTime);
       STATE.fpsFrames = 0;
       STATE.fpsTime = 0;
-      const pal = CHAR_PALETTES[CFG.characterKind] || CHAR_PALETTES.mummy;
-      statusText.textContent = `${pal.label} • ${STATE.fps} FPS`;
+      if (CFG.hybridMode && (HYBRID.readyScene || HYBRID.readyChar)) {
+        statusText.textContent = `FLUX कॉमिक मोड • ${STATE.fps} FPS`;
+      } else {
+        const pal = CHAR_PALETTES[CFG.characterKind] || CHAR_PALETTES.mummy;
+        statusText.textContent = `${pal.label} • ${STATE.fps} FPS`;
+      }
     }
 
     // Audio & Lip-sync solver
@@ -1024,8 +1173,13 @@
     ctx.translate(tx, ty);
     ctx.scale(STATE.camZoom, STATE.camZoom);
 
-    drawBackground(W, H, STATE.t);
-    const bones = renderCharacter(W, H, STATE.t);
+    let bones;
+    if (CFG.hybridMode && (HYBRID.readyScene || HYBRID.readyChar)) {
+      bones = renderHybridScene(W, H, STATE.t);
+    } else {
+      drawBackground(W, H, STATE.t);
+      bones = renderCharacter(W, H, STATE.t);
+    }
     renderVfxLayers(W, H, STATE.t);
     ctx.restore();
 
@@ -1054,6 +1208,27 @@
     stopAudio: stopAudioPlayback,
     loadAudioDataUrl(dataUrl) {
       if (dataUrl) playUrlOrFileAudio(dataUrl);
+    },
+    setHybridAssets(payloadJson) {
+      const p = typeof payloadJson === "string" ? JSON.parse(payloadJson) : (payloadJson || {});
+      if (typeof p.sceneDataUrl === "string") {
+        if (p.sceneDataUrl.length > 0) {
+          const im = new Image();
+          im.onload = () => { HYBRID.sceneImg = im; HYBRID.readyScene = true; };
+          im.src = p.sceneDataUrl;
+        } else {
+          HYBRID.sceneImg = null; HYBRID.readyScene = false;
+        }
+      }
+      if (typeof p.charDataUrl === "string") {
+        if (p.charDataUrl.length > 0) {
+          const im = new Image();
+          im.onload = () => { HYBRID.charImg = im; HYBRID.readyChar = true; };
+          im.src = p.charDataUrl;
+        } else {
+          HYBRID.charImg = null; HYBRID.readyChar = false;
+        }
+      }
     }
   };
 

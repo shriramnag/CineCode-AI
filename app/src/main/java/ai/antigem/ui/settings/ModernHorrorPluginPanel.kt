@@ -1,7 +1,9 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.myraa.HybridHorrorAiEngine
 import ai.antigem.myraa.ModernHorrorPlugin
 import ai.antigem.myraa.MyraaMotionAutoEditor
+import org.json.JSONObject
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import android.annotation.SuppressLint
@@ -219,6 +221,13 @@ fun ModernHorrorControlPanelDialog(
     var rendering by remember { mutableStateOf(false) }
     var renderResultText by remember { mutableStateOf<String?>(null) }
 
+    // Option 1 Hybrid AI states
+    var generatingComic by remember { mutableStateOf(false) }
+    var hybridStatusText by remember { mutableStateOf<String?>(null) }
+    var showTokenBox by remember { mutableStateOf(false) }
+    var hfTokenInput by remember { mutableStateOf(HybridHorrorAiEngine.loadHfToken(context) ?: "") }
+    var showFaceCalibration by remember { mutableStateOf(false) }
+
     val assetLoader = remember(context) {
         WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
@@ -240,6 +249,69 @@ fun ModernHorrorControlPanelDialog(
             "window.ModernHorrorStudio && window.ModernHorrorStudio.setConfig('$escaped');",
             null
         )
+    }
+
+    // Push Hybrid Comic Scene & Cutout PNG data URLs to 60 FPS HTML5 Canvas when paths change
+    LaunchedEffect(config.comicScenePath, config.comicCharCutoutPath, studioWebView) {
+        val wv = studioWebView ?: return@LaunchedEffect
+        val payloadJson = withContext(Dispatchers.IO) {
+            fun fileToDataUrl(p: String, mime: String): String {
+                if (p.isBlank()) return ""
+                val f = File(p)
+                if (!f.exists() || !f.isFile || f.length() > 6 * 1024 * 1024L) return ""
+                val b64 = runCatching { Base64.encodeToString(f.readBytes(), Base64.NO_WRAP) }.getOrNull() ?: return ""
+                return "data:$mime;base64,$b64"
+            }
+            JSONObject().apply {
+                put("sceneDataUrl", fileToDataUrl(config.comicScenePath, "image/jpeg"))
+                put("charDataUrl", fileToDataUrl(config.comicCharCutoutPath, "image/png"))
+            }.toString()
+        }
+        val escPayload = payloadJson.replace("\\", "\\\\").replace("'", "\\'")
+        wv.evaluateJavascript(
+            "window.ModernHorrorStudio && window.ModernHorrorStudio.setHybridAssets('$escPayload');",
+            null
+        )
+    }
+
+    val comicImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        generatingComic = true
+        hybridStatusText = "गैलरी चित्र लोड व AI कटआउट तैयार हो रहा है…"
+        scope.launch {
+            val imported = withContext(Dispatchers.IO) {
+                runCatching {
+                    val outDir = File(context.filesDir, "modern_horror_hybrid").apply { mkdirs() }
+                    val stamp = System.currentTimeMillis()
+                    val sceneFile = File(outDir, "gallery_scene_$stamp.jpg")
+                    val cutoutFile = File(outDir, "gallery_char_$stamp.png")
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: return@runCatching null
+                    sceneFile.writeBytes(bytes)
+                    val cutout = HybridHorrorAiEngine.extractCharacterCutoutPng(context, sceneFile, cutoutFile)
+                    sceneFile.absolutePath to (cutout?.absolutePath ?: "")
+                }.getOrNull()
+            }
+            generatingComic = false
+            if (imported != null) {
+                updateCfg {
+                    it.copy(
+                        hybridMode = true,
+                        comicScenePath = imported.first,
+                        comicCharCutoutPath = imported.second
+                    )
+                }
+                hybridStatusText = if (imported.second.isNotBlank()) {
+                    "चित्र लोड + ML Kit पात्र कटआउट तैयार!"
+                } else {
+                    "गैलरी कॉमिक चित्र तैयार (प्रिव्यू में देखें)!"
+                }
+                AppToastHelper.showToast("कॉमिक चित्र प्रिव्यू में लोड हो गया", ChatToastType.SUCCESS)
+            } else {
+                hybridStatusText = "चित्र पढ़ा नहीं जा सका।"
+                AppToastHelper.showToast("चित्र पढ़ा नहीं जा सका", ChatToastType.ERROR)
+            }
+        }
     }
 
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -397,6 +469,169 @@ fun ModernHorrorControlPanelDialog(
                         .padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    // 0. Option 1: Hybrid Open-Source Cloud AI (FLUX.1-schnell + ML Kit Cutout)
+                    SectionCard(title = "0. हाई-डिटेल AI कॉमिक कैरेक्टर (FLUX.1 Open-Source)") {
+                        PluginToggleRow("AI कॉमिक हाइब्रिड मोड चालू करें", config.hybridMode) { v ->
+                            updateCfg { it.copy(hybridMode = v) }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            HybridHorrorAiEngine.HorrorComicPreset.entries.forEach { preset ->
+                                FilterChip(
+                                    selected = config.hybridPresetId == preset.id,
+                                    onClick = {
+                                        updateCfg {
+                                            it.copy(
+                                                hybridPresetId = preset.id,
+                                                faceMouthX = preset.defaultMouthX,
+                                                faceMouthY = preset.defaultMouthY,
+                                                faceEyesY = preset.defaultEyesY
+                                            )
+                                        }
+                                    },
+                                    label = { Text(preset.labelHi) }
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = config.hybridCustomPrompt,
+                            onValueChange = { txt -> updateCfg { it.copy(hybridCustomPrompt = txt) } },
+                            label = { Text("कस्टम कॉमिक सीन विवरण (वैकल्पिक)") },
+                            placeholder = { Text("उदा.: डरी हुई माँ पुरानी हवेली के दरवाज़े के पास…") },
+                            maxLines = 2,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (generatingComic) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                enabled = !generatingComic,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    generatingComic = true
+                                    hybridStatusText = "FLUX.1 Open-Source से कॉमिक सीन बन रहा है…"
+                                    scope.launch {
+                                        val res = HybridHorrorAiEngine.generateHybridComicScene(
+                                            context = context,
+                                            presetId = config.hybridPresetId,
+                                            customPrompt = config.hybridCustomPrompt,
+                                            aspectRatio = config.aspectRatio,
+                                            extractCutout = true
+                                        )
+                                        generatingComic = false
+                                        if (res.ok && !res.sceneImagePath.isNullOrBlank()) {
+                                            val preset = HybridHorrorAiEngine.HorrorComicPreset.fromId(config.hybridPresetId)
+                                            updateCfg {
+                                                it.copy(
+                                                    hybridMode = true,
+                                                    comicScenePath = res.sceneImagePath,
+                                                    comicCharCutoutPath = res.cutoutCharPath.orEmpty(),
+                                                    faceMouthX = preset.defaultMouthX,
+                                                    faceMouthY = preset.defaultMouthY,
+                                                    faceEyesY = preset.defaultEyesY
+                                                )
+                                            }
+                                            hybridStatusText = "तैयार (${res.providerUsed})" +
+                                                if (!res.cutoutCharPath.isNullOrBlank()) " • AI कटआउट सक्रिय" else ""
+                                            AppToastHelper.showToast("कॉमिक हॉरर सीन तैयार!", ChatToastType.SUCCESS)
+                                        } else {
+                                            hybridStatusText = res.error ?: "जेनरेट नहीं हो सका।"
+                                            AppToastHelper.showToast(hybridStatusText ?: "त्रुटि", ChatToastType.ERROR)
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    if (generatingComic) "बन रहा है..." else "AI कॉमिक बनाएं",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                enabled = !generatingComic,
+                                onClick = { comicImagePicker.launch(arrayOf("image/*")) }
+                            ) {
+                                Text("गैलरी से चुनें")
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = { showFaceCalibration = !showFaceCalibration }
+                            ) {
+                                Text(if (showFaceCalibration) "मुंह स्थान छिपाएं" else "मुंह/आंख स्थान सेट")
+                            }
+                            OutlinedButton(
+                                onClick = { showTokenBox = !showTokenBox }
+                            ) {
+                                Text("HF टोकन")
+                            }
+                        }
+                        if (showFaceCalibration) {
+                            Text(
+                                text = "मुंह ऊँचाई (Y): ${(config.faceMouthY * 100).roundToInt()}% | दाएँ-बाएँ (X): ${(config.faceMouthX * 100).roundToInt()}%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Slider(
+                                value = config.faceMouthY,
+                                onValueChange = { v -> updateCfg { it.copy(faceMouthY = v) } },
+                                valueRange = 0.25f..0.82f
+                            )
+                            Slider(
+                                value = config.faceMouthX,
+                                onValueChange = { v -> updateCfg { it.copy(faceMouthX = v) } },
+                                valueRange = 0.20f..0.80f
+                            )
+                            Text(
+                                text = "आंखों की ऊँचाई (Y): ${(config.faceEyesY * 100).roundToInt()}%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Slider(
+                                value = config.faceEyesY,
+                                onValueChange = { v -> updateCfg { it.copy(faceEyesY = v) } },
+                                valueRange = 0.15f..0.68f
+                            )
+                        }
+                        if (showTokenBox) {
+                            OutlinedTextField(
+                                value = hfTokenInput,
+                                onValueChange = { hfTokenInput = it },
+                                label = { Text("वैकल्पिक Hugging Face टोकन (hf_...)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = {
+                                    HybridHorrorAiEngine.saveHfToken(context, hfTokenInput)
+                                    AppToastHelper.showToast("टोकन सुरक्षित रूप से सेव हो गया", ChatToastType.SUCCESS)
+                                    showTokenBox = false
+                                }
+                            ) {
+                                Text("सुरक्षित सेव करें")
+                            }
+                        }
+                        hybridStatusText?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
                     // 1. Modern 2D Character Upgrade & Rigging
                     SectionCard(title = "1. आधुनिक 2D कैरेक्टर व बोन रिगिंग") {
                         Row(

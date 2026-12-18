@@ -81,12 +81,22 @@ object ModernHorrorPlugin {
         val cameraPan: Boolean = true,
         val cameraShake: Boolean = true,
         val showSkeletonMesh: Boolean = true,
-        val aspectRatio: String = "16:9"
+        val aspectRatio: String = "16:9",
+        // Option 1 Hybrid AI Graphic-Novel Pipeline
+        val hybridMode: Boolean = false,
+        val hybridPresetId: String = "scared_mother_haveli",
+        val hybridCustomPrompt: String = "",
+        val comicScenePath: String = "",
+        val comicCharCutoutPath: String = "",
+        val faceMouthX: Float = 0.50f,
+        val faceMouthY: Float = 0.60f,
+        val faceEyesY: Float = 0.44f,
+        val faceEyeSpan: Float = 0.14f
     ) {
         /** Serialize cleanly without relying on Android `org.json` stubs in JVM unit tests. */
         fun toJsonString(): String {
             fun f(v: Float): String = String.format(Locale.US, "%.3f", v)
-            fun s(v: String): String = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+            fun s(v: String): String = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
             return buildString {
                 append('{')
                 append("\"enabled\":").append(enabled).append(',')
@@ -109,7 +119,16 @@ object ModernHorrorPlugin {
                 append("\"cameraPan\":").append(cameraPan).append(',')
                 append("\"cameraShake\":").append(cameraShake).append(',')
                 append("\"showSkeletonMesh\":").append(showSkeletonMesh).append(',')
-                append("\"aspectRatio\":").append(s(aspectRatio))
+                append("\"aspectRatio\":").append(s(aspectRatio)).append(',')
+                append("\"hybridMode\":").append(hybridMode).append(',')
+                append("\"hybridPresetId\":").append(s(hybridPresetId)).append(',')
+                append("\"hybridCustomPrompt\":").append(s(hybridCustomPrompt)).append(',')
+                append("\"comicScenePath\":").append(s(comicScenePath)).append(',')
+                append("\"comicCharCutoutPath\":").append(s(comicCharCutoutPath)).append(',')
+                append("\"faceMouthX\":").append(f(faceMouthX)).append(',')
+                append("\"faceMouthY\":").append(f(faceMouthY)).append(',')
+                append("\"faceEyesY\":").append(f(faceEyesY)).append(',')
+                append("\"faceEyeSpan\":").append(f(faceEyeSpan))
                 append('}')
             }
         }
@@ -125,9 +144,13 @@ object ModernHorrorPlugin {
                 return (m.groupValues[1].toFloatOrNull() ?: fallback).coerceIn(lo, hi)
             }
 
-            private fun extractString(json: String, key: String, fallback: String): String {
-                val m = Regex("\"$key\"\\s*:\\s*\"([^\"]*)\"").find(json) ?: return fallback
-                return m.groupValues[1].ifBlank { fallback }
+            private fun extractString(json: String, key: String, fallback: String, allowEmpty: Boolean = false): String {
+                val m = Regex("\"$key\"\\s*:\\s*\"((?:\\\\.|[^\"])*)\"").find(json) ?: return fallback
+                val unescaped = m.groupValues[1]
+                    .replace("\\n", "\n")
+                    .replace("\\\"", "\"")
+                    .replace("\\\\", "\\")
+                return if (allowEmpty) unescaped else unescaped.ifBlank { fallback }
             }
 
             fun fromJsonString(json: String?): ModernHorrorConfig {
@@ -144,7 +167,7 @@ object ModernHorrorPlugin {
                     handGestures = extractBool(json, "handGestures", def.handGestures),
                     lipSyncEnabled = extractBool(json, "lipSyncEnabled", def.lipSyncEnabled),
                     lipSyncSensitivity = extractFloat(json, "lipSyncSensitivity", def.lipSyncSensitivity, 0.5f, 3.0f),
-                    flashlightEnabled = extractFloatCheck(json, def),
+                    flashlightEnabled = extractBool(json, "flashlightEnabled", def.flashlightEnabled),
                     flashlightIntensity = extractFloat(json, "flashlightIntensity", def.flashlightIntensity, 0.0f, 1.5f),
                     rimLighting = extractBool(json, "rimLighting", def.rimLighting),
                     castShadows = extractBool(json, "castShadows", def.castShadows),
@@ -156,12 +179,18 @@ object ModernHorrorPlugin {
                     showSkeletonMesh = extractBool(json, "showSkeletonMesh", def.showSkeletonMesh),
                     aspectRatio = extractString(json, "aspectRatio", def.aspectRatio).let {
                         if (it == "9:16") "9:16" else "16:9"
-                    }
+                    },
+                    hybridMode = extractBool(json, "hybridMode", def.hybridMode),
+                    hybridPresetId = extractString(json, "hybridPresetId", def.hybridPresetId),
+                    hybridCustomPrompt = extractString(json, "hybridCustomPrompt", def.hybridCustomPrompt, allowEmpty = true),
+                    comicScenePath = extractString(json, "comicScenePath", def.comicScenePath, allowEmpty = true),
+                    comicCharCutoutPath = extractString(json, "comicCharCutoutPath", def.comicCharCutoutPath, allowEmpty = true),
+                    faceMouthX = extractFloat(json, "faceMouthX", def.faceMouthX, 0.15f, 0.85f),
+                    faceMouthY = extractFloat(json, "faceMouthY", def.faceMouthY, 0.20f, 0.88f),
+                    faceEyesY = extractFloat(json, "faceEyesY", def.faceEyesY, 0.12f, 0.72f),
+                    faceEyeSpan = extractFloat(json, "faceEyeSpan", def.faceEyeSpan, 0.05f, 0.35f)
                 )
             }
-
-            private fun extractFloatCheck(json: String, def: ModernHorrorConfig): Boolean =
-                extractBool(json, "flashlightEnabled", def.flashlightEnabled)
         }
     }
 
