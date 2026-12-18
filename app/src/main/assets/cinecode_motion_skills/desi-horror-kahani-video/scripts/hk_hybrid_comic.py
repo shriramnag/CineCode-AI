@@ -90,12 +90,19 @@ def _build_comic_mouth_sprites(rx_px, skin_rgb):
             d.ellipse([cx - mw * 0.85, cy - mh * 0.25, cx + mw * 0.85, cy + mh * 0.28], fill=(skin_rgb[0], skin_rgb[1], skin_rgb[2], 130))
             d.line([(cx - mw * 0.8, cy), (cx, cy + 2), (cx + mw * 0.8, cy)], fill=ink, width=max(2, int(rx_px * 0.05)))
         elif viseme == "round_o":
+            # OH vowel
             d.ellipse([cx - mw * 0.9, cy - mh * 0.55, cx + mw * 0.9, cy + mh * 0.6], fill=(skin_rgb[0], skin_rgb[1], skin_rgb[2], 185))
             orx, ory = max(4, mw * 0.45), max(4, mh * 0.52)
             d.ellipse([cx - orx, cy - ory, cx + orx, cy + ory], fill=interior, outline=ink, width=max(2, int(rx_px * 0.05)))
+        elif viseme == "slightly_open":
+            # EE horizontal phoneme showing upper & lower teeth
+            ow, oh = mw * 0.96, max(4, mh * 0.44)
+            d.ellipse([cx - mw * 0.98, cy - mh * 0.36, cx + mw * 0.98, cy + oh * 1.1], fill=(skin_rgb[0], skin_rgb[1], skin_rgb[2], 195))
+            d.rounded_rectangle([cx - ow, cy - oh, cx + ow, cy + oh], radius=3, fill=teeth, outline=lip_shadow, width=max(2, int(rx_px * 0.045)))
+            d.line([(cx - ow * 0.82, cy), (cx + ow * 0.82, cy)], fill=lip_shadow, width=max(1, int(rx_px * 0.03)))
         else:
-            ow = mw * (0.95 if viseme == "wide_open" else 0.80)
-            oh = mh * (0.95 if viseme == "wide_open" else 0.48)
+            # AH wide open phoneme
+            ow, oh = mw * 0.95, mh * 0.95
             d.ellipse([cx - mw * 0.98, cy - mh * 0.42, cx + mw * 0.98, cy + oh * 1.18], fill=(skin_rgb[0], skin_rgb[1], skin_rgb[2], 205))
             d.ellipse([cx - ow, cy - oh * 0.45, cx + ow, cy + oh], fill=interior)
             d.rounded_rectangle([cx - ow * 0.68, cy - oh * 0.36, cx + ow * 0.68, cy + oh * 0.05], radius=2, fill=teeth)
@@ -105,13 +112,78 @@ def _build_comic_mouth_sprites(rx_px, skin_rgb):
     return sprites
 
 
+def _apply_cyan_rim_edge(fg_rgba, strength=0.45):
+    """Add crisp cold cyan-blue moonlight rim glow along foreground character silhouette."""
+    alpha = np.asarray(fg_rgba.getchannel("A"), dtype=np.float32) / 255.0
+    if float(alpha.max()) < 0.05:
+        return fg_rgba
+    blurred = np.asarray(fg_rgba.getchannel("A").filter(ImageFilter.GaussianBlur(2.2)), dtype=np.float32) / 255.0
+    edge = np.clip((alpha - blurred * 0.82) * 3.2, 0.0, 1.0) * (alpha > 0.25)
+    arr = np.asarray(fg_rgba, dtype=np.float32).copy()
+    arr[..., 0] = np.clip(arr[..., 0] + edge * 56.0 * strength, 0, 255)
+    arr[..., 1] = np.clip(arr[..., 1] + edge * 189.0 * strength, 0, 255)
+    arr[..., 2] = np.clip(arr[..., 2] + edge * 248.0 * strength, 0, 255)
+    return Image.fromarray(arr.astype(np.uint8), "RGBA")
+
+
+def slice_cutout_into_puppet_parts(fg_rgba, mouth_xy, eyes_y_px):
+    """Automatically split a transparent character cutout into articulated Head/Torso/Arms/Legs layers."""
+    bb = fg_rgba.getbbox()
+    if not bb:
+        return None
+    x0, y0, x1, y1 = bb
+    fw = max(24, x1 - x0)
+    fh = max(32, y1 - y0)
+    cx = float(mouth_xy[0]) if x0 < mouth_xy[0] < x1 else (x0 + x1) * 0.5
+    neck_y = int(max(y0 + fh * 0.16, min(y0 + fh * 0.42, mouth_xy[1] + max(18, (mouth_xy[1] - eyes_y_px) * 0.65))))
+    hip_y = int(y0 + fh * 0.64)
+    sh_l = int(max(x0 + 8, cx - fw * 0.22))
+    sh_r = int(min(x1 - 8, cx + fw * 0.22))
+
+    def _masked_layer(mask_box_fn):
+        m = Image.new("L", fg_rgba.size, 0)
+        md = ImageDraw.Draw(m)
+        mask_box_fn(md)
+        m = m.filter(ImageFilter.GaussianBlur(2.5))
+        part = fg_rgba.copy()
+        pa = np.minimum(np.asarray(part.getchannel("A"), dtype=np.uint16), np.asarray(m, dtype=np.uint16))
+        part.putalpha(Image.fromarray(pa.astype(np.uint8)))
+        return MR._crop_layer(part)
+
+    head_ov = 14
+    head_layer = _masked_layer(lambda d: d.rectangle([0, 0, CW, neck_y + head_ov], fill=255))
+    torso_layer = _masked_layer(lambda d: d.rectangle([sh_l - 12, max(0, neck_y - head_ov), sh_r + 12, hip_y + 18], fill=255))
+    arm_l_layer = _masked_layer(lambda d: d.rectangle([0, max(0, neck_y - 10), sh_l + 6, hip_y + 36], fill=255))
+    arm_r_layer = _masked_layer(lambda d: d.rectangle([sh_r - 6, max(0, neck_y - 10), CW, hip_y + 36], fill=255))
+    legs_layer = _masked_layer(lambda d: d.rectangle([0, max(0, hip_y - 12), CW, CH], fill=255))
+
+    return {
+        "head": head_layer,
+        "head_pivot": (cx, float(neck_y)),
+        "torso": torso_layer,
+        "arm_l": arm_l_layer,
+        "sh_l": (float(sh_l), float(neck_y + 18)),
+        "arm_r": arm_r_layer,
+        "sh_r": (float(sh_r), float(neck_y + 18)),
+        "legs": legs_layer,
+    }
+
+
 def _build_blink_and_glow_patches(eye_rx_px, eye_span_px, skin_rgb, glow_mode):
     pw = max(60, int(eye_span_px * 2 + eye_rx_px * 4))
     ph = max(40, int(eye_rx_px * 3))
     cx, cy = pw / 2.0, ph / 2.0
     half_span = eye_span_px
 
-    # Blink patch (matched forehead skin lids + dark comic lash line)
+    # Half-blink patch (50% drooping eyelid -> realistic 3-frame blink cycle OPEN -> HALF -> CLOSED)
+    half_im = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+    hd = ImageDraw.Draw(half_im)
+    for side in (-1, 1):
+        ex = cx + side * half_span
+        hd.chord([ex - eye_rx_px * 1.25, cy - eye_rx_px * 0.78, ex + eye_rx_px * 1.25, cy + eye_rx_px * 0.72], 180, 360, fill=skin_rgb + (232,))
+        hd.line([(ex - eye_rx_px * 1.15, cy - 1), (ex + eye_rx_px * 1.15, cy - 1)], fill=(18, 12, 14, 255), width=max(2, int(eye_rx_px * 0.14)))
+
+    # Closed-blink patch (matched forehead skin lids + dark comic lash line)
     blink_im = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
     bd = ImageDraw.Draw(blink_im)
     for side in (-1, 1):
@@ -136,7 +208,7 @@ def _build_blink_and_glow_patches(eye_rx_px, eye_span_px, skin_rgb, glow_mode):
             ex = cx + side * half_span
             r_core = max(2, eye_rx_px * 0.22)
             cd.ellipse([ex - r_core, cy - r_core, ex + r_core, cy + r_core], fill=(255, 255, 255, 225))
-    return blink_im, glow_im
+    return half_im, blink_im, glow_im
 
 
 def render_hybrid_preview_frame(st, sh):
@@ -209,11 +281,17 @@ def render_hybrid_shot(job, OverlaysCls, CaptionCls, cam_state_fn, event_time_fn
     eyes_xy = (int(OX + mx_norm * FW), int(OY + ey_norm * FH))
     eye_span_px = max(28, int(espan_norm * FW * 0.5))
 
+    puppet_parts = None
+    if has_split:
+        fg_lit = _apply_cyan_rim_edge(fg_rgba) if cfg.get("rimLighting", True) else fg_rgba
+        puppet_parts = slice_cutout_into_puppet_parts(fg_lit, mouth_xy, eyes_xy[1])
+        fg_crop = MR._crop_layer(fg_lit)
+
     skin_mouth = _sample_skin_tone(sample_src, (mouth_xy[0] + 18) / CW, (mouth_xy[1] - 24) / CH)
     skin_eye = _sample_skin_tone(sample_src, eyes_xy[0] / CW, max(0.05, (eyes_xy[1] - 28) / CH))
 
     mouth_sprites = _build_comic_mouth_sprites(rx_px=FW * 0.036, skin_rgb=skin_mouth)
-    blink_patch, glow_patch = _build_blink_and_glow_patches(
+    half_blink_patch, blink_patch, glow_patch = _build_blink_and_glow_patches(
         eye_rx_px=FW * 0.016,
         eye_span_px=eye_span_px,
         skin_rgb=skin_eye,
@@ -236,13 +314,16 @@ def render_hybrid_shot(job, OverlaysCls, CaptionCls, cam_state_fn, event_time_fn
     fade_out = sh.get("fade_out", False)
     dust = [(rnd.uniform(0, FW), rnd.uniform(0, FH), rnd.uniform(-6, 6), rnd.uniform(-18, -6)) for _ in range(22)]
 
-    blinks = set()
+    blinks = {}
     if cfg.get("blinking", True):
         bt = rnd.uniform(0.9, 2.1)
         while bt < dur:
-            for j in range(4):
-                blinks.add(int(bt * FPS) + j)
-            bt += rnd.uniform(2.5, 4.6)
+            bf = int(bt * FPS)
+            blinks[bf] = "half"
+            blinks[bf + 1] = "closed"
+            blinks[bf + 2] = "closed"
+            blinks[bf + 3] = "half"
+            bt += rnd.uniform(2.3, 4.2)
 
     flick = [1.0] * (nframes + 3)
     if any(f["type"] == "flicker" for f in fx):
@@ -258,7 +339,7 @@ def render_hybrid_shot(job, OverlaysCls, CaptionCls, cam_state_fn, event_time_fn
     cmd = [
         "ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
         "-s", "%dx%d" % (FW, FH), "-r", str(FPS), "-i", "-",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-r", str(FPS), path
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "19", "-pix_fmt", "yuv420p", "-r", str(FPS), path
     ]
     enc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     black = Image.new("RGB", (FW, FH), (0, 0, 0))
@@ -276,21 +357,40 @@ def render_hybrid_shot(job, OverlaysCls, CaptionCls, cam_state_fn, event_time_fn
         dx = int(round(trem_dx))
         dy = int(round(breath_dy + walk_bob))
 
-        if fg_crop is not None:
+        if puppet_parts is not None:
+            talk_ang = amp * 16.0 if cfg.get("handGestures", True) else 0.0
+            walk_ang = math.sin(t * 5.2) * 10.0 if cfg.get("walking", False) else 0.0
+            arm_l_ang = 5.0 + walk_ang - talk_ang * (0.6 + 0.4 * math.sin(t * 6.5))
+            arm_r_ang = -5.0 - walk_ang + talk_ang * (0.6 + 0.4 * math.cos(t * 5.9))
+            MR._paste_cropped(canvas_rgb, puppet_parts["legs"], int(round(dx * 0.3)), int(round(walk_bob * 0.5)))
+            for arm_key, sh_key, ang in (("arm_l", "sh_l", arm_l_ang), ("arm_r", "sh_r", arm_r_ang)):
+                lp = puppet_parts.get(arm_key)
+                if lp is not None:
+                    sp, (bx, by) = lp
+                    sx_p, sy_p = puppet_parts[sh_key]
+                    MR._paste_rotated_pivot(canvas_rgb, sp, (int(round(sx_p - bx)), int(round(sy_p - by))), (sx_p + dx * 0.4, sy_p + dy), ang)
+            MR._paste_cropped(canvas_rgb, puppet_parts["torso"], int(round(dx * 0.5)), dy)
+            MR._paste_cropped(canvas_rgb, puppet_parts["head"], dx, int(round(dy * 1.2)))
+        elif fg_crop is not None:
             MR._paste_cropped(canvas_rgb, fg_crop, dx, dy)
 
-        # Overlay synchronized mouth viseme & eyes when lip-sync / blink / glow enabled
+        # Overlay synchronized 4-shape mouth viseme & 3-state blink/glow eyes
         if cfg.get("lipSyncEnabled", True) and viseme != "closed":
             m_sp = mouth_sprites.get(viseme, mouth_sprites["slightly_open"])
             canvas_rgb.paste(m_sp, (int(mouth_xy[0] - m_sp.width / 2 + dx), int(mouth_xy[1] - m_sp.height / 2 + dy)), m_sp)
 
-        if fi in blinks and cfg.get("blinking", True):
+        blink_st = blinks.get(fi) if cfg.get("blinking", True) else None
+        if blink_st == "closed":
             canvas_rgb.paste(blink_patch, (int(eyes_xy[0] - blink_patch.width / 2 + dx), int(eyes_xy[1] - blink_patch.height / 2 + dy)), blink_patch)
+        elif blink_st == "half":
+            canvas_rgb.paste(half_blink_patch, (int(eyes_xy[0] - half_blink_patch.width / 2 + dx), int(eyes_xy[1] - half_blink_patch.height / 2 + dy)), half_blink_patch)
         elif glow_patch is not None:
             canvas_rgb.paste(glow_patch, (int(eyes_xy[0] - glow_patch.width / 2 + dx), int(eyes_xy[1] - glow_patch.height / 2 + dy)), glow_patch)
 
         if flashlight_crop is not None:
-            MR._paste_cropped(canvas_rgb, flashlight_crop)
+            beam_dx = int(round(math.sin(t * 1.8) * 28.0))
+            beam_dy = int(round(math.cos(t * 2.3) * 14.0))
+            MR._paste_cropped(canvas_rgb, flashlight_crop, beam_dx, beam_dy)
         if fog_strip is not None:
             fog_shift = int((t * 48) % CW)
             canvas_rgb.paste(fog_strip, (fog_shift - CW, CH - fog_strip.height), fog_strip)

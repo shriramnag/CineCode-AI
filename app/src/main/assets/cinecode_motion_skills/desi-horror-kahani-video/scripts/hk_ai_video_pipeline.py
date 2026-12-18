@@ -451,6 +451,30 @@ def _run_offline_fallback(job, Overlays, Caption, cam_state_fn, event_time_fn, h
     return None
 
 
+def _video_has_real_motion(mp4_path, min_mean_diff=4.2):
+    """Detect whether a generated/lip-synced MP4 actually contains frame-to-frame motion."""
+    if not mp4_path or not os.path.exists(mp4_path):
+        return False
+    try:
+        pr = subprocess.run(
+            [
+                "ffmpeg", "-v", "error", "-i", mp4_path,
+                "-vf", "fps=4,scale=160:90", "-f", "rawvideo", "-pix_fmt", "gray", "-",
+            ],
+            capture_output=True, timeout=15,
+        )
+        raw = pr.stdout
+        frame_sz = 160 * 90
+        n = len(raw) // frame_sz
+        if n < 3:
+            return False
+        arr = np.frombuffer(raw[: n * frame_sz], dtype=np.uint8).reshape((n, frame_sz)).astype(np.float32)
+        diffs = np.abs(arr[1:] - arr[:-1]).mean(axis=1)
+        return float(np.max(diffs)) >= float(min_mean_diff)
+    except Exception:
+        return False
+
+
 def render_ai_video_shot(
     job,
     Overlays,
@@ -540,15 +564,17 @@ def render_ai_video_shot(
                 else:
                     final_ai_mp4 = animated_mp4
 
-    if final_ai_mp4 and os.path.exists(final_ai_mp4):
+    if final_ai_mp4 and os.path.exists(final_ai_mp4) and _video_has_real_motion(final_ai_mp4):
         try:
             return _finalize_clip_to_shot(
                 final_ai_mp4, job, cfg, Overlays, Caption, cam_state_fn, event_time_fn, FPS=FPS
             )
         except Exception as exc:
             print(f"[AI-Finalize fallback shot #{p['i']}]: {exc}", flush=True)
+    elif final_ai_mp4 and os.path.exists(final_ai_mp4):
+        print(f"[AI-Motion-Gate shot #{p['i']}]: static AI clip detected, switching to 2D Skeletal Puppet Rig", flush=True)
 
-    # Ultimate zero-crash offline Canvas/Pillow 2D fallback (mouth overlay + breathing + fog + shake)
+    # Ultimate zero-crash offline 2D Puppet Rig fallback (articulated joints + mouth + blink + flashlight + fog + shake)
     return _run_offline_fallback(
         job, Overlays, Caption, cam_state_fn, event_time_fn, hybrid_mod, modern_mod, char_geom_fn, FPS
     )

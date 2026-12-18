@@ -38,12 +38,20 @@ class ModernHorrorPluginTest {
         assertTrue(html.contains("round_o"))
         assertTrue(html.contains("setHybridAssets"))
         assertTrue(html.contains("renderHybridScene"))
+        assertTrue(html.contains("solve2BoneIK"))
+        assertTrue(html.contains("renderPuppetLayersSheet"))
+        assertTrue(html.contains("sliceHybridCutoutParts"))
+        assertTrue(html.contains("EYE BLINK (OPEN / HALF / CLOSED)"))
+        assertTrue(html.contains("LIP-SYNC (CLOSED / AH / OH / EE)"))
     }
 
     @Test
     fun pythonRigAndRenderOptInHookExistCleanly() {
         val modernPy = resolveRepoFile("app/src/main/assets/cinecode_motion_skills/desi-horror-kahani-video/scripts/hk_modern_rig.py").readText()
         assertTrue(modernPy.contains("class RiggedCharAssets"))
+        assertTrue(modernPy.contains("def solve_2bone_ik"))
+        assertTrue(modernPy.contains("def _draw_leg_sprite"))
+        assertTrue(modernPy.contains("half_blink_img"))
         assertTrue(modernPy.contains("def extract_lipsync_timeline"))
         assertTrue(modernPy.contains("def build_flashlight_sprite"))
         assertTrue(modernPy.contains("def build_fog_strip"))
@@ -51,6 +59,8 @@ class ModernHorrorPluginTest {
 
         val hybridPy = resolveRepoFile("app/src/main/assets/cinecode_motion_skills/desi-horror-kahani-video/scripts/hk_hybrid_comic.py").readText()
         assertTrue(hybridPy.contains("def is_hybrid_enabled"))
+        assertTrue(hybridPy.contains("def slice_cutout_into_puppet_parts"))
+        assertTrue(hybridPy.contains("half_blink_patch"))
         assertTrue(hybridPy.contains("def render_hybrid_shot"))
 
         val renderPy = resolveRepoFile("app/src/main/assets/cinecode_motion_skills/desi-horror-kahani-video/scripts/hk_render.py").readText()
@@ -65,6 +75,7 @@ class ModernHorrorPluginTest {
 
         val aiVidPy = resolveRepoFile("app/src/main/assets/cinecode_motion_skills/desi-horror-kahani-video/scripts/hk_ai_video_pipeline.py").readText()
         assertTrue(aiVidPy.contains("def is_ai_video_enabled"))
+        assertTrue(aiVidPy.contains("def _video_has_real_motion"))
         assertTrue(aiVidPy.contains("def render_ai_video_shot"))
         assertTrue(aiVidPy.contains("def _run_offline_fallback"))
         assertTrue(aiVidPy.contains("ltx-video-distilled"))

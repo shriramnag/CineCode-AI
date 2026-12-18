@@ -625,7 +625,7 @@ def main():
         build_audio(st, plan, vo, total, wav)
     mux_cmd = ["ffmpeg", "-v", "error", "-y", "-i", vid, "-i", wav, "-map", "0:v", "-map", "1:a"]
     if out_aspect == "9:16":
-        mux_cmd += ["-vf", "scale=-2:1920:flags=lanczos,crop=1080:1920:(iw-1080)/2:0", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p"]
+        mux_cmd += ["-vf", "scale=-2:1920:flags=lanczos,crop=1080:1920:(iw-1080)/2:0", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "19", "-pix_fmt", "yuv420p"]
     else:
         mux_cmd += ["-c:v", "copy"]
     mux_cmd += ["-c:a", "aac", "-b:a", "192k", "-metadata", "artist=Shriram Nag", "-metadata", "album=CineCode-AI"]
