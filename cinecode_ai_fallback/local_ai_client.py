@@ -57,9 +57,12 @@ class LocalAiClient:
                 status = str(data.get("status", "ok")).lower()
                 return status in ("ok", "ready", "no slot available"), status
         except urllib.error.HTTPError as exc:
-            if exc.code == 503:
-                return False, "loading_model"
-            return False, f"http_{exc.code}"
+            try:
+                if exc.code == 503:
+                    return False, "loading_model"
+                return False, f"http_{exc.code}"
+            finally:
+                exc.close()
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             return False, f"unreachable: {exc}"
         except json.JSONDecodeError:
