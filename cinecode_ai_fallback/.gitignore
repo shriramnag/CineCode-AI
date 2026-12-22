@@ -2,8 +2,11 @@
 .env
 config/providers.local.json
 
-# Offline models & compiled ARM64 binaries (save storage & keep Git lightweight)
+# Offline models, persistent SQLite DB & compiled ARM64 binaries
 models/*.gguf
+data/*.db
+data/*.db-wal
+data/*.db-shm
 bin/
 llama.cpp/
 logs/
