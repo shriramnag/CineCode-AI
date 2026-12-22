@@ -18,6 +18,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -70,16 +71,87 @@ def inspect_signing_block_ids(apk_path: Path) -> set[int]:
     return ids
 
 
-def verify_axml_strings_and_sdk(manifest_bytes: bytes) -> dict[str, object]:
-    """Read UTF-16LE attribute string pool & integer compileSdk check from binary AXML."""
+def verify_axml_strings_and_sdk(manifest_bytes: bytes, strict_manifest: bool = True) -> dict[str, object]:
+    """Parse binary AndroidManifest.xml StringPool & START_ELEMENT chunks."""
     if len(manifest_bytes) < 16 or manifest_bytes[:4] != b"\x03\x00\x08\x00":
         raise ValueError("Invalid binary AndroidManifest.xml header")
-    decoded = manifest_bytes.decode("utf-16-le", errors="ignore")
-    if "ai.cinecod" not in decoded:
-        raise ValueError("Expected package identifier 'ai.cinecod' missing from AndroidManifest.xml")
 
-    # Verify compileSdkVersion / minSdkVersion / targetSdkVersion values via `aapt2` if present
-    return {"package_present": True}
+    pos = 8
+    strings: list[str] = []
+    attrs_found: dict[str, object] = {}
+
+    if pos + 28 <= len(manifest_bytes):
+        sp_type, _, sp_size = struct.unpack_from("<HHI", manifest_bytes, pos)
+        if sp_type == 0x0001 and sp_size >= 28 and pos + sp_size <= len(manifest_bytes):
+            str_count, _, flags, strings_start, _ = struct.unpack_from("<5I", manifest_bytes, pos + 8)
+            utf8 = bool(flags & 0x100)
+            offsets_end = pos + 28 + str_count * 4
+            if offsets_end <= pos + sp_size:
+                offsets = struct.unpack_from(f"<{str_count}I", manifest_bytes, pos + 28)
+                pool_base = pos + strings_start
+                for rel in offsets:
+                    p = pool_base + rel
+                    if p >= pos + sp_size:
+                        strings.append("")
+                        continue
+                    if utf8:
+                        n = manifest_bytes[p]
+                        p += 2 if (n & 0x80) else 1
+                        blen = manifest_bytes[p]
+                        if blen & 0x80:
+                            blen = ((blen & 0x7F) << 8) | manifest_bytes[p + 1]
+                            p += 2
+                        else:
+                            p += 1
+                        strings.append(manifest_bytes[p : p + blen].decode("utf-8", errors="replace"))
+                    else:
+                        n = struct.unpack_from("<H", manifest_bytes, p)[0]
+                        if n & 0x8000:
+                            n = ((n & 0x7FFF) << 16) | struct.unpack_from("<H", manifest_bytes, p + 2)[0]
+                            p += 4
+                        else:
+                            p += 2
+                        strings.append(manifest_bytes[p : p + 2 * n].decode("utf-16-le", errors="replace"))
+            pos += sp_size
+
+    while pos + 8 <= len(manifest_bytes):
+        ct, _, cs = struct.unpack_from("<HHI", manifest_bytes, pos)
+        if cs < 8 or pos + cs > len(manifest_bytes):
+            break
+        if ct == 0x0102 and pos + 30 <= len(manifest_bytes):
+            name_idx = struct.unpack_from("<I", manifest_bytes, pos + 20)[0]
+            el_name = strings[name_idx] if name_idx < len(strings) else ""
+            if el_name in ("manifest", "uses-sdk"):
+                attr_start, _, attr_cnt = struct.unpack_from("<HHH", manifest_bytes, pos + 24)
+                ap = pos + 16 + attr_start
+                for i in range(attr_cnt):
+                    entry_off = ap + i * 20
+                    if entry_off + 20 > pos + cs:
+                        break
+                    _, n_i, _, _, _, val_type, val_data = struct.unpack_from("<IIIHBBI", manifest_bytes, entry_off)
+                    aname = strings[n_i] if n_i < len(strings) else ""
+                    aval: object = strings[val_data] if (val_type == 3 and val_data < len(strings)) else val_data
+                    if aname:
+                        attrs_found[f"{el_name}.{aname}"] = aval
+        pos += cs
+
+    pkg = attrs_found.get("manifest.package")
+    if pkg is None:
+        decoded = manifest_bytes.decode("utf-16-le", errors="ignore") + manifest_bytes.decode("utf-8", errors="ignore")
+        if "ai.cinecod" not in decoded:
+            raise ValueError("Expected package identifier 'ai.cinecod' missing from AndroidManifest.xml")
+    elif pkg != "ai.cinecod":
+        raise ValueError(f"Expected package 'ai.cinecod', got {pkg!r}")
+
+    if strict_manifest:
+        min_sdk = attrs_found.get("uses-sdk.minSdkVersion")
+        target_sdk = attrs_found.get("uses-sdk.targetSdkVersion")
+        if min_sdk is not None and min_sdk != 24:
+            raise ValueError(f"Expected minSdkVersion 24, got {min_sdk!r}")
+        if target_sdk is not None and target_sdk != 28:
+            raise ValueError(f"Expected targetSdkVersion 28 for Termux compat, got {target_sdk!r}")
+
+    return {"package_present": True, "manifest_attrs": attrs_found}
 
 
 def check_elf_16kb_alignment(so_bytes: bytes, entry_name: str) -> None:
@@ -128,7 +200,7 @@ def verify_single_apk(apk_path: Path, strict_manifest: bool = True) -> dict[str,
             raise ValueError(f"{apk_path.name}: Missing V1 JAR signature files in META-INF/")
 
         manifest_bytes = zf.read("AndroidManifest.xml")
-        verify_axml_strings_and_sdk(manifest_bytes)
+        axml_info = verify_axml_strings_and_sdk(manifest_bytes, strict_manifest=strict_manifest)
 
         # Verify all uncompressed .so libraries have 16KB ZIP alignment & 64-bit ELF alignment
         so_checked = 0
@@ -186,12 +258,12 @@ def verify_single_apk(apk_path: Path, strict_manifest: bool = True) -> dict[str,
         if badging.returncode != 0:
             raise ValueError(f"{apk_path.name}: aapt2 dump badging failed: {badging.stderr}")
         txt = badging.stdout
-        if "package: name='ai.cinecod'" not in txt:
-            raise ValueError(f"{apk_path.name}: Expected package ai.cinecod in aapt2 badging!")
-        if "sdkVersion:'24'" not in txt:
-            raise ValueError(f"{apk_path.name}: Expected minSdk 24 in aapt2 badging!")
-        if "targetSdkVersion:'28'" not in txt:
-            raise ValueError(f"{apk_path.name}: Expected targetSdkVersion:'28' for Termux compat!")
+        if not re.search(r"\bpackage:\s*name=['\"]ai\.cinecod['\"]", txt):
+            raise ValueError(f"{apk_path.name}: Expected package ai.cinecod in aapt2 badging:\n{txt[:800]}")
+        if not re.search(r"\b(?:minS|s)dkVersion:\s*['\"]24['\"]", txt):
+            raise ValueError(f"{apk_path.name}: Expected minSdk 24 in aapt2 badging:\n{txt[:800]}")
+        if not re.search(r"\btargetSdkVersion:\s*['\"]28['\"]", txt):
+            raise ValueError(f"{apk_path.name}: Expected targetSdkVersion:'28' in aapt2 badging:\n{txt[:800]}")
         aapt2_verified = True
 
     return {
@@ -202,6 +274,7 @@ def verify_single_apk(apk_path: Path, strict_manifest: bool = True) -> dict[str,
         "so_16kb_checked": so_checked,
         "apksigner_verified": apksigner_verified,
         "aapt2_verified": aapt2_verified,
+        "manifest_attrs": axml_info.get("manifest_attrs", {}),
         "quality_gate_passed": True,
     }
 
