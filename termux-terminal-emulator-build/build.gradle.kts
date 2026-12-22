@@ -10,7 +10,7 @@ check(terminalMakefile.isFile) {
 
 android {
     namespace = "com.termux.terminal"
-    compileSdk = 37
+    compileSdk = 36
     ndkVersion = libs.versions.androidNdk.get()
 
     defaultConfig {
