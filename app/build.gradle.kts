@@ -157,8 +157,7 @@ val apkSuffix = when {
 
 android {
     namespace = "ai.antigem"
-    compileSdk = 37
-    compileSdkMinor = 1
+    compileSdk = 36
     ndkVersion = libs.versions.androidNdk.get()
     defaultConfig {
         applicationId = "ai.cinecod"
@@ -189,11 +188,21 @@ android {
     if (isBetaBuild) sourceSets.getByName("release").res.srcDir("src/beta/res")
 
     signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+            enableV4Signing = false
+        }
         create("release") {
             storeFile = file("release.jks")
             storePassword = "123456"
             keyAlias = "antigem"
             keyPassword = "123456"
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+            enableV4Signing = false
         }
     }
 

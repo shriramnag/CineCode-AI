@@ -8,6 +8,7 @@ import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.data.local.chroot.ChrootSetup
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.updater.Android16InstallCompatHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -209,7 +210,16 @@ object DeviceAccess {
     suspend fun installApk(path: String, mode: Mode = _mode.value): LocalCommandResult {
         if (mode == Mode.ADB) {
             val device = AdbConnectManager.ensureConnected() ?: return LocalCommandResult(-1, ADB_NOT_READY, 0)
-            return AdbConnectManager.runAdb(device, "install -r ${quote(path)}", 240)
+            val bypassArgs = Android16InstallCompatHelper.buildAdbInstallArgs(quote(path))
+            val result = AdbConnectManager.runAdb(device, bypassArgs, 240)
+            if (Android16InstallCompatHelper.shouldRetryWithoutBypassFlag(result.exitCode, result.output)) {
+                return AdbConnectManager.runAdb(
+                    device,
+                    Android16InstallCompatHelper.buildAdbInstallArgs(quote(path), includeBypassFlag = false),
+                    240
+                )
+            }
+            return result
         }
         notReadyMessage(mode)?.let { return LocalCommandResult(-1, it, 0) }
         if (AuthPreferences.currentRemoteMode) {
@@ -220,8 +230,20 @@ object DeviceAccess {
         val (file, temporary) = localFile(path) ?: return LocalCommandResult(-1, "No file at $path", 0)
         try {
             val out = CappedOutput(MAX_OUTPUT)
-            val code = file.inputStream().use { input ->
-                run(mode, "pm install -r -S ${file.length()}", null, input, out, 240_000L)
+            val primaryCmd = Android16InstallCompatHelper.buildPmInstallCommand(file.length())
+            var code = file.inputStream().use { input ->
+                run(mode, primaryCmd, null, input, out, 240_000L)
+            }
+            if (Android16InstallCompatHelper.shouldRetryWithoutBypassFlag(code, out.text())) {
+                val fallbackOut = CappedOutput(MAX_OUTPUT)
+                val fallbackCmd = Android16InstallCompatHelper.buildPmInstallCommand(
+                    file.length(),
+                    includeBypassFlag = false
+                )
+                code = file.inputStream().use { input ->
+                    run(mode, fallbackCmd, null, input, fallbackOut, 240_000L)
+                }
+                return LocalCommandResult(code, fallbackOut.text(), System.currentTimeMillis() - started)
             }
             return LocalCommandResult(code, out.text(), System.currentTimeMillis() - started)
         } finally {

@@ -6,7 +6,6 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
-import androidx.core.content.FileProvider
 import ai.antigem.BuildConfig
 import ai.antigem.data.local.StorageSpace
 import kotlinx.coroutines.Dispatchers
@@ -344,13 +343,10 @@ class AppUpdateManager(private val context: Context) {
      */
     fun installApk(apkFile: File): Boolean {
         return try {
-            val authority = "${context.packageName}.fileprovider"
-            val apkUri = FileProvider.getUriForFile(context, authority, apkFile)
-
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(apkUri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val compat = Android16InstallCompatHelper.inspectApkFile(context, apkFile)
+            if (!compat.fileExists || !compat.minSdkSupported) {
+                Log.e(TAG, "APK install aborted before launch: ${compat.reason}")
+                return false
             }
 
             // Android 8.0+ Unknown sources permission check
@@ -365,6 +361,7 @@ class AppUpdateManager(private val context: Context) {
                 }
             }
 
+            val intent = Android16InstallCompatHelper.buildInstallerIntent(context, apkFile)
             context.startActivity(intent)
             true
         } catch (e: Exception) {
