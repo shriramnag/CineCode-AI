@@ -1,0 +1,12 @@
+# Secrets & user configuration
+.env
+config/providers.local.json
+
+# Offline models & compiled ARM64 binaries (save storage & keep Git lightweight)
+models/*.gguf
+bin/
+llama.cpp/
+logs/
+*.pid
+__pycache__/
+*.pyc

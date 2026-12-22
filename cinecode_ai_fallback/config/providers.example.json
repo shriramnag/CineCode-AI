@@ -1,0 +1,91 @@
+{
+  "request_timeout_seconds": 18,
+  "local_timeout_seconds": 60,
+  "cooldown_seconds_on_rate_limit": 60,
+  "max_tokens": 512,
+  "temperature": 0.7,
+  "providers": [
+    {
+      "id": "google_ai_studio",
+      "name": "Google AI Studio",
+      "priority": 1,
+      "type": "gemini",
+      "enabled": true,
+      "model": "gemini-2.0-flash",
+      "endpoint": "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+      "api_key_env": "GEMINI_API_KEY",
+      "api_key": ""
+    },
+    {
+      "id": "groq",
+      "name": "Groq",
+      "priority": 2,
+      "type": "openai",
+      "enabled": true,
+      "model": "llama-3.1-8b-instant",
+      "endpoint": "https://api.groq.com/openai/v1/chat/completions",
+      "api_key_env": "GROQ_API_KEY",
+      "api_key": ""
+    },
+    {
+      "id": "cerebras",
+      "name": "Cerebras",
+      "priority": 3,
+      "type": "openai",
+      "enabled": true,
+      "model": "llama3.1-8b",
+      "endpoint": "https://api.cerebras.ai/v1/chat/completions",
+      "api_key_env": "CEREBRAS_API_KEY",
+      "api_key": ""
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter",
+      "priority": 4,
+      "type": "openai",
+      "enabled": true,
+      "model": "meta-llama/llama-3.3-70b-instruct:free",
+      "endpoint": "https://openrouter.ai/api/v1/chat/completions",
+      "api_key_env": "OPENROUTER_API_KEY",
+      "api_key": "",
+      "extra_headers": {
+        "HTTP-Referer": "https://github.com/shriramnag/CineCode-AI",
+        "X-Title": "CineCode-AI"
+      }
+    },
+    {
+      "id": "github_models",
+      "name": "GitHub Models",
+      "priority": 5,
+      "type": "openai",
+      "enabled": true,
+      "model": "gpt-4o-mini",
+      "endpoint": "https://models.inference.ai.azure.com/chat/completions",
+      "api_key_env": "GITHUB_TOKEN",
+      "api_key": ""
+    },
+    {
+      "id": "mistral",
+      "name": "Mistral",
+      "priority": 6,
+      "type": "openai",
+      "enabled": true,
+      "model": "mistral-small-latest",
+      "endpoint": "https://api.mistral.ai/v1/chat/completions",
+      "api_key_env": "MISTRAL_API_KEY",
+      "api_key": ""
+    },
+    {
+      "id": "local_llamacpp",
+      "name": "Local Offline Backup (Termux llama.cpp)",
+      "priority": 7,
+      "type": "local",
+      "enabled": true,
+      "requires_api_key": false,
+      "model": "qwen2.5-1.5b-instruct-q4_k_m",
+      "endpoint": "http://127.0.0.1:8080/v1/chat/completions",
+      "model_env": "LOCAL_LLM_MODEL",
+      "base_url_env": "LOCAL_LLM_URL"
+    }
+  ]
+}
