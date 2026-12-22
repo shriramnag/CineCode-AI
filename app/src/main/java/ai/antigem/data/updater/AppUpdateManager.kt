@@ -150,7 +150,12 @@ class AppUpdateManager(private val context: Context) {
             }
 
             for ((candidate, downloadUrl) in candidates.sortedByDescending { it.first.code }) {
-                if (isPublished(downloadUrl)) {
+                if (Android16InstallCompatHelper.isSafeVerifiedUpdateCandidate(
+                        versionCode = candidate.code,
+                        currentVersionCode = BuildConfig.VERSION_CODE,
+                        downloadUrl = downloadUrl
+                    ) && isPublished(downloadUrl)
+                ) {
                     return@withContext Result.success(
                         AppUpdateInfo(
                             versionCode = candidate.code,
@@ -343,7 +348,12 @@ class AppUpdateManager(private val context: Context) {
      */
     fun installApk(apkFile: File): Boolean {
         return try {
-            val compat = Android16InstallCompatHelper.inspectApkFile(context, apkFile)
+            val isSelfUpdateApk = apkFile.name.startsWith("cineCode_update_")
+            val compat = if (isSelfUpdateApk) {
+                Android16InstallCompatHelper.isSelfUpdateApkCompatible(context, apkFile)
+            } else {
+                Android16InstallCompatHelper.inspectApkFile(context, apkFile)
+            }
             if (!compat.fileExists || !compat.minSdkSupported) {
                 Log.e(TAG, "APK install aborted before launch: ${compat.reason}")
                 return false
