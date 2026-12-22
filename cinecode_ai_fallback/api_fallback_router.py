@@ -125,6 +125,20 @@ def _classify_http_error(status_code: int, body: str) -> tuple[str, bool]:
     return f"http_{status_code}_error", False
 
 
+def resolve_active_local_model(models_dir: Path | None = None) -> str:
+    """Return model name resolved from `models/active.gguf` symlink, or '' if absent."""
+    active_link = (models_dir or (BASE_DIR / "models")) / "active.gguf"
+    try:
+        if active_link.is_symlink() or active_link.exists():
+            resolved = active_link.resolve(strict=True)
+            if resolved.is_file():
+                name = resolved.name
+                return name[:-5] if name.lower().endswith(".gguf") else name
+    except OSError:
+        pass
+    return ""
+
+
 class FallbackRouter:
     """Routes chat completion requests across 6 free cloud APIs + local Termux llama.cpp."""
 
@@ -134,9 +148,16 @@ class FallbackRouter:
         env_path: Path = DEFAULT_ENV_PATH,
         log_path: Path | None = DEFAULT_LOG_PATH,
         env_override: Mapping[str, str] | None = None,
+        models_dir: Path | None = None,
     ) -> None:
         self.config_path = Path(config_path)
         self.env_path = Path(env_path)
+        if models_dir is not None:
+            self.models_dir = Path(models_dir)
+        elif self.config_path.resolve() == DEFAULT_CONFIG_PATH.resolve():
+            self.models_dir = BASE_DIR / "models"
+        else:
+            self.models_dir = self.config_path.parent / "models"
         self.logger = _setup_logger(log_path)
         self.version = read_version().format()
 
@@ -433,6 +454,15 @@ class FallbackRouter:
                 return content.strip()
         return str(choices[0].get("text") or "").strip()
 
+    def resolve_local_model(self, provider: dict[str, Any]) -> str:
+        """Prefer actual `models/active.gguf` symlink target over env/config defaults."""
+        active_model = resolve_active_local_model(self.models_dir)
+        if active_model:
+            return active_model
+        model_env = str(provider.get("model_env", "LOCAL_LLM_MODEL")).strip()
+        fallback = str(provider.get("model", "qwen2.5-1.5b-instruct-q4_k_m"))
+        return self.env_vars.get(model_env, fallback).strip() or fallback
+
     def _call_local(
         self,
         provider: dict[str, Any],
@@ -444,12 +474,11 @@ class FallbackRouter:
         pid = str(provider["id"])
         pname = str(provider["name"])
         base_url_env = str(provider.get("base_url_env", "LOCAL_LLM_URL")).strip()
-        model_env = str(provider.get("model_env", "LOCAL_LLM_MODEL")).strip()
 
         endpoint = str(provider.get("endpoint", "http://127.0.0.1:8080/v1/chat/completions"))
         default_base = endpoint.split("/v1/")[0] if "/v1/" in endpoint else "http://127.0.0.1:8080"
         base_url = self.env_vars.get(base_url_env, default_base).strip() or default_base
-        model = self.env_vars.get(model_env, str(provider.get("model", "qwen2.5-1.5b-instruct-q4_k_m"))).strip()
+        model = self.resolve_local_model(provider)
 
         client = LocalAiClient(base_url=base_url, model=model, timeout_seconds=timeout)
         res = client.chat_completion(
@@ -481,7 +510,7 @@ class FallbackRouter:
                         "configured": True,
                         "ready": ok,
                         "detail": health,
-                        "model": self.env_vars.get(str(p.get("model_env", "LOCAL_LLM_MODEL")), p.get("model")),
+                        "model": self.resolve_local_model(p),
                     }
                 )
             else:

@@ -264,6 +264,53 @@ class FallbackRouterTests(unittest.TestCase):
             self.assertFalse(ok2)
             self.assertEqual(detail2, "loading_model")
 
+    def test_status_report_reads_active_gguf_symlink_and_falls_back(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            models_dir = tpath / "models"
+            models_dir.mkdir()
+            cfg_path = tpath / "providers.json"
+            cfg_path.write_text(
+                json.dumps(
+                    {
+                        "providers": [
+                            {
+                                "id": "local_llamacpp",
+                                "name": "Local Offline Backup",
+                                "priority": 7,
+                                "type": "local",
+                                "requires_api_key": False,
+                                "model": "qwen2.5-1.5b-instruct-q4_k_m",
+                                "endpoint": "http://127.0.0.1:9/v1/chat/completions",
+                                "model_env": "LOCAL_LLM_MODEL",
+                                "base_url_env": "LOCAL_LLM_URL",
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            router = FallbackRouter(
+                config_path=cfg_path,
+                env_path=tpath / "missing.env",
+                log_path=None,
+                env_override={"LOCAL_LLM_URL": "http://127.0.0.1:9", "LOCAL_LLM_MODEL": "qwen2.5-1.5b-instruct-q4_k_m"},
+                models_dir=models_dir,
+            )
+            # Without active.gguf symlink -> falls back to env/config default
+            self.assertEqual(router.status_report()[0]["model"], "qwen2.5-1.5b-instruct-q4_k_m")
+
+            # With active.gguf symlink -> resolves real loaded model file name
+            real_model = models_dir / "qwen2.5-0.5b-instruct-q4_k_m.gguf"
+            real_model.write_bytes(b"gguf")
+            os.symlink(real_model.name, models_dir / "active.gguf")
+            self.assertEqual(router.status_report()[0]["model"], "qwen2.5-0.5b-instruct-q4_k_m")
+
+            # Broken symlink -> falls back cleanly instead of raising
+            os.unlink(models_dir / "active.gguf")
+            os.symlink("missing-model.gguf", models_dir / "active.gguf")
+            self.assertEqual(router.status_report()[0]["model"], "qwen2.5-1.5b-instruct-q4_k_m")
+
 
 if __name__ == "__main__":
     unittest.main()

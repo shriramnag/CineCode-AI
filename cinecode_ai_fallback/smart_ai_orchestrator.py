@@ -140,9 +140,7 @@ class SmartAiOrchestrator:
     def _local_model_label(self) -> str:
         for p in self.router.providers:
             if str(p.get("type", "")) == "local":
-                env_name = str(p.get("model_env", "LOCAL_LLM_MODEL"))
-                model = self.router.env_vars.get(env_name, str(p.get("model", "qwen2.5-1.5b-instruct-q4_k_m")))
-                return format_local_model_label(model)
+                return format_local_model_label(self.router.resolve_local_model(p))
         return "Local AI"
 
     def ask(

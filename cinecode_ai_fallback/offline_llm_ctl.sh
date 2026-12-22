@@ -12,8 +12,9 @@ LOG_FILE="$SCRIPT_DIR/logs/llama_server.log"
 
 HOST="${LOCAL_LLM_HOST:-127.0.0.1}"
 PORT="${LOCAL_LLM_PORT:-8080}"
-CTX_SIZE="${LOCAL_LLM_CTX:-2048}"
-THREADS="${LOCAL_LLM_THREADS:-4}"
+CTX_SIZE="${LOCAL_LLM_CTX:-1024}"
+THREADS="${LOCAL_LLM_THREADS:-2}"
+PARALLEL="${LOCAL_LLM_PARALLEL:-1}"
 
 resolve_model() {
   if [ -n "${1:-}" ] && [ -f "${1:-}" ]; then
@@ -68,13 +69,14 @@ start_server() {
     return 1
   fi
 
-  echo "[+] Starting llama-server on http://$HOST:$PORT using $(basename "$model_path")..."
+  echo "[+] Starting llama-server on http://$HOST:$PORT using $(basename "$model_path") (ctx=$CTX_SIZE, threads=$THREADS, slots=$PARALLEL)..."
   nohup "$BIN_FILE" \
     -m "$model_path" \
     --host "$HOST" \
     --port "$PORT" \
     -c "$CTX_SIZE" \
     -t "$THREADS" \
+    -np "$PARALLEL" \
     -ngl 0 \
     >"$LOG_FILE" 2>&1 &
 
