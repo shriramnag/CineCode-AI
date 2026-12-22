@@ -118,4 +118,35 @@ object Android16InstallCompatHelper {
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
     }
+
+    private const val MIN_SELF_UPDATE_BYTES = 5L * 1024L * 1024L
+
+    fun isSafeVerifiedUpdateCandidate(
+        versionCode: Int,
+        currentVersionCode: Int,
+        downloadUrl: String,
+        expectedRepoPrefix: String = "https://github.com/shriramnag/CineCode-AI/"
+    ): Boolean =
+        versionCode > currentVersionCode &&
+            downloadUrl.startsWith(expectedRepoPrefix) &&
+            downloadUrl.endsWith(".apk")
+
+    fun isSelfUpdateApkCompatible(context: Context, apkFile: File): ApkCompatibilityReport {
+        val base = inspectApkFile(context, apkFile)
+        if (!base.fileExists || !base.minSdkSupported) return base
+        if (base.sizeBytes < MIN_SELF_UPDATE_BYTES) {
+            return base.copy(
+                minSdkSupported = false,
+                reason = "Downloaded APK looks incomplete (${base.sizeBytes} bytes)"
+            )
+        }
+        val pkg = base.archivePackageName
+        if (!pkg.isNullOrBlank() && pkg != context.packageName) {
+            return base.copy(
+                minSdkSupported = false,
+                reason = "Package mismatch: expected ${context.packageName}, got $pkg"
+            )
+        }
+        return base
+    }
 }

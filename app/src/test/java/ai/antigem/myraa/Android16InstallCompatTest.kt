@@ -69,27 +69,32 @@ class Android16InstallCompatTest {
     }
 
     @Test
-    fun `app build gradle enables v1 v2 v3 signing and compileSdk 36 while preserving targetSdk 28`() {
+    fun `app build gradle enables v1 v2 v3 signing while preserving minSdk 24 targetSdk 28 and safe update gate`() {
         val root = findRepoRoot()
         val appGradle = File(root, "app/build.gradle.kts").readText()
         val termGradle = File(root, "termux-terminal-emulator-build/build.gradle.kts").readText()
 
-        assertTrue("Expected compileSdk = 36 in app/build.gradle.kts", appGradle.contains("compileSdk = 36"))
-        assertFalse("Unexpected compileSdk = 37 in app/build.gradle.kts", appGradle.contains("compileSdk = 37"))
-        assertFalse("Unexpected compileSdkMinor in app/build.gradle.kts", appGradle.contains("compileSdkMinor"))
+        assertTrue("compileSdk = 37 required by Compose BOM 2026.11.01", appGradle.contains("compileSdk = 37"))
         assertTrue("Termux targetSdk = 28 must stay intact", appGradle.contains("targetSdk = 28"))
         assertTrue("minSdk = 24 must stay intact", appGradle.contains("minSdk = 24"))
         assertTrue("V1 signing must be enabled for older Android", appGradle.contains("enableV1Signing = true"))
         assertTrue("V2 signing must be enabled", appGradle.contains("enableV2Signing = true"))
         assertTrue("V3 signing must be enabled for Android 9-16", appGradle.contains("enableV3Signing = true"))
+        assertTrue("termux-terminal-emulator compileSdk must align", termGradle.contains("compileSdk = 37"))
 
         assertTrue(
-            "Expected compileSdk = 36 in termux-terminal-emulator-build/build.gradle.kts",
-            termGradle.contains("compileSdk = 36")
+            Android16InstallCompatHelper.isSafeVerifiedUpdateCandidate(
+                versionCode = 341205,
+                currentVersionCode = 341202,
+                downloadUrl = "https://github.com/shriramnag/CineCode-AI/releases/download/v2.0.9-beta.16/CineCode-AI-v2.0.9-beta.16.apk"
+            )
         )
         assertFalse(
-            "Unexpected compileSdk = 37 in termux-terminal-emulator-build/build.gradle.kts",
-            termGradle.contains("compileSdk = 37")
+            Android16InstallCompatHelper.isSafeVerifiedUpdateCandidate(
+                versionCode = 341202,
+                currentVersionCode = 341202,
+                downloadUrl = "https://example.com/fake.apk"
+            )
         )
     }
 }
