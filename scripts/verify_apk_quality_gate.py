@@ -155,7 +155,7 @@ def verify_single_apk(apk_path: Path, strict_manifest: bool = True) -> dict[str,
     apksigner = find_sdk_tool("apksigner")
     if apksigner:
         res = subprocess.run(
-            [apksigner, "verify", "--verbose", str(apk_path)],
+            [apksigner, "verify", "--verbose", "--min-sdk-version", "21", str(apk_path)],
             capture_output=True,
             text=True,
             check=False,
@@ -169,7 +169,9 @@ def verify_single_apk(apk_path: Path, strict_manifest: bool = True) -> dict[str,
             "Verified using v3 scheme (APK Signature Scheme v3): true",
         ):
             if scheme_label not in out:
-                raise ValueError(f"{apk_path.name}: missing '{scheme_label}' in apksigner output")
+                raise ValueError(
+                    f"{apk_path.name}: missing '{scheme_label}' in apksigner output:\n{out}"
+                )
         apksigner_verified = True
 
     aapt2_verified = False
