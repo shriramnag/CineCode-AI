@@ -55,6 +55,15 @@ jobs:
       - name: Test Go Bridge Packages
         run: cd agy_ide_bridge && go test ./pkg/memory/... ./pkg/plugins/...
 
+      - name: Verify AI Fallback Router & Desktop Guard Modules
+        run: |
+          if [ -d cinecode_ai_fallback ]; then
+            python3 -W error::ResourceWarning -m unittest discover -s cinecode_ai_fallback/tests -v
+          fi
+          if [ -d cinecode_desktop_bridge ]; then
+            node cinecode_desktop_bridge/scripts/verify-cinecode-desktop.js
+          fi
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
@@ -165,18 +174,40 @@ jobs:
         run: |
           free -h && nproc
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests "ai.antigem.myraa.*" --no-daemon --max-workers=2
+          for attempt in 1 2 3; do
+            if ./gradlew :app:testDebugUnitTest --tests "ai.antigem.myraa.*" --no-daemon --max-workers=2; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Transient Gradle/Maven error (attempt $attempt/3); retrying in 15s..."
+            sleep 15
+          done
           ./gradlew --stop || true
 
       - name: Build CineCode-AI Release APK
         run: |
           chmod +x gradlew scripts/*.sh
-          ./scripts/build_all_apks.sh --release
-          ./scripts/build_all_apks.sh --release --chroot
+          for attempt in 1 2 3; do
+            if ./scripts/build_all_apks.sh --release && ./scripts/build_all_apks.sh --release --chroot; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Transient Gradle build error (attempt $attempt/3); retrying in 15s..."
+            sleep 15
+          done
           for apk in output/*.apk; do
             unzip -tq "$apk" >/dev/null
             sha256sum "$apk"
           done
+
+      - name: Enforce 100% Working APK Quality Gate
+        run: |
+          python3 scripts/verify_apk_quality_gate.py --strict
+          cat output/verified_build_manifest.json
 
       - name: Sync version.json [skip ci]
         if: github.event_name == 'push'
@@ -195,7 +226,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: CineCode-AI-${{ steps.version.outputs.tag }}-APKs
-          path: output/*.apk
+          path: |
+            output/*.apk
+            output/verified_build_manifest.json
           retention-days: 30
 
       - name: Remove Keystore

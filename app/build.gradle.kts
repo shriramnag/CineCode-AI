@@ -157,7 +157,8 @@ val apkSuffix = when {
 
 android {
     namespace = "ai.antigem"
-    compileSdk = 36
+    compileSdk = 37
+    compileSdkMinor = 1
     ndkVersion = libs.versions.androidNdk.get()
     defaultConfig {
         applicationId = "ai.cinecod"

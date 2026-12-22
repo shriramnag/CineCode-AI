@@ -618,6 +618,18 @@ class MyraaNativeBridge(
             )
             decls.put(
                 toolSchema(
+                    "cinecodeCheckActionSafety",
+                    "Run Ask-First safety guard (COST-1 / RUN-4) before clicking sensitive UI targets, sending messages, paying, deleting, or running commands.",
+                    listOf("action"),
+                    "action" to prop("STRING", "Action name such as click, tap, type, send, adb_shell, or record"),
+                    "targetLabel" to prop("STRING", "Visible UI button or control label"),
+                    "textOrCommand" to prop("STRING", "Text to type or shell command to execute"),
+                    "declaredEffect" to prop("STRING", "none, pay, delete, run, send, move, or agree"),
+                    "confirmed" to prop("BOOLEAN", "True only after explicit user confirmation")
+                )
+            )
+            decls.put(
+                toolSchema(
                     "cinecodeGenerateCharacterVoice",
                     "Generate realistic free Hindi voiceover audio (.wav) using Google AI Studio Gemini TTS (gemini-2.5-flash-preview-tts) for single or multi-character dialogue (लड़की/girl, लड़का/boy, बुजुर्ग/elderly, बच्चा/child, श्रीराम/narrator) and optionally attach to a video scene.",
                     listOf("text"),
@@ -1026,6 +1038,13 @@ class MyraaNativeBridge(
                     port = fnArgs.optInt("port", 22),
                     user = fnArgs.optString("user", "").takeIf { it.isNotBlank() },
                     password = fnArgs.optString("password", "").takeIf { it.isNotBlank() },
+                    confirmed = fnArgs.optBoolean("confirmed", false)
+                )
+                "cinecodeCheckActionSafety" -> MyraaSuperTools.checkActionSafetyJson(
+                    action = fnArgs.optString("action", "click"),
+                    targetLabel = fnArgs.optString("targetLabel", "").takeIf { it.isNotBlank() },
+                    textOrCommand = fnArgs.optString("textOrCommand", "").takeIf { it.isNotBlank() },
+                    declaredEffect = fnArgs.optString("declaredEffect", "").takeIf { it.isNotBlank() },
                     confirmed = fnArgs.optBoolean("confirmed", false)
                 )
                 "cinecodeGenerateCharacterVoice" -> MyraaVoiceStudio.generateCharacterVoiceJson(
