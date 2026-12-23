@@ -164,6 +164,36 @@ SKILLS: tuple[SkillSpec, ...] = (
         ),
         invariants="Natural realistic atmosphere, patient pacing, human narrative flow at -16 LUFS.",
     ),
+    SkillSpec(
+        id="horror_puppet_v10",
+        label_hi="फुल-बॉडी 2D हॉरर पपेट व यूनीक DNA (v10)",
+        description_hi="हाथ-पैर हिलते कटआउट पपेट, भारतीय कमरे, हर कहानी में नए चेहरे और 30fps लिप-सिंक।",
+        asset_skill_path="cinecode-horror-puppet-v10/SKILL.md",
+        default_bpm=86,
+        shot_grade="sat=0.80,contrast=1.16,rm=-0.03,bm=0.05",
+        moves=(
+            "Full-body 3/4 cutout puppet walking slowly through textured Indian room",
+            "Locked-off medium wide showing trembling hands holding prop",
+            "Brief 2s dramatic close-up reaction cut on audio peak",
+            "Steady creeping dolly reveal toward dark doorway",
+        ),
+        invariants="Unique per-story Procedural Character DNA, 100% pure 2D puppet animation, zero burned subtitles.",
+    ),
+    SkillSpec(
+        id="crime_doc",
+        label_hi="क्राइम डॉक्यूमेंट्री व विंटेज डोज़ियर",
+        description_hi="8-मिनट जाँच स्क्रिप्ट + चारकोल डेस्क, Polaroid, 35mm, रेड-थ्रेड बोर्ड और तथ्य-जाँच।",
+        asset_skill_path="crime-doc-dossier-studio/SKILL.md",
+        default_bpm=94,
+        shot_grade="sat=0.72,contrast=1.18,rs=-0.03,rh=0.04,bm=0.02",
+        moves=(
+            "Slow detective-desk push-in onto pinned Polaroid case file",
+            "Tactile lateral slide across red-thread evidence board",
+            "Subtle typewriter-synced hold on newsprint clipping",
+            "Locked-off noir wide framed with heavy black vignette",
+        ),
+        invariants="Charcoal #252525 desk, red accent only, sepia archival look, factual research sources verified, clean frames without captions.",
+    ),
 )
 
 SKILL_BY_ID: dict[str, SkillSpec] = {s.id: s for s in SKILLS}
@@ -218,7 +248,9 @@ def generate_production_plan(
     shot_count = max(3, min(6, int(dur / (bar_sec * 2.0)) or 3))
     per_shot = round(dur / shot_count, 2)
 
-    if "desi_horror" in picked_ids and ("cinematic_director" in picked_ids or "still_to_film" in picked_ids):
+    if "crime_doc" in picked_ids:
+        grade = "sat=0.72,contrast=1.18,rs=-0.03,rh=0.04,bm=0.02"
+    elif ("desi_horror" in picked_ids or "horror_puppet_v10" in picked_ids) and ("cinematic_director" in picked_ids or "still_to_film" in picked_ids):
         grade = "sat=0.76,contrast=1.20,rm=-0.04,bm=0.07"
     elif "mahapauranik" in picked_ids and ("cinematic_director" in picked_ids or "still_to_film" in picked_ids):
         grade = "sat=1.08,contrast=1.12,rh=0.06,gh=0.03,bs=-0.02"

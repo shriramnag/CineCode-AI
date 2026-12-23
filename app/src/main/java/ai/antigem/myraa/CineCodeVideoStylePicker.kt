@@ -246,6 +246,38 @@ object CineCodeVideoStylePicker {
             ),
             invariants = "Natural realistic atmosphere, patient pacing, human narrative flow at -16 LUFS.",
             tags = listOf("documentary", "story")
+        ),
+        StyleSkillOption(
+            id = "horror_puppet_v10",
+            labelHi = "फुल-बॉडी 2D हॉरर पपेट व यूनीक DNA (v10)",
+            descriptionHi = "हाथ-पैर हिलते कटआउट पपेट, भारतीय कमरे, हर कहानी में नए चेहरे और 30fps लिप-सिंक।",
+            assetSkillPath = "cinecode-horror-puppet-v10/SKILL.md",
+            defaultBpm = 86,
+            defaultShotGrade = "sat=0.80,contrast=1.16,rm=-0.03,bm=0.05",
+            recommendedMoves = listOf(
+                "Full-body 3/4 cutout puppet walking slowly through textured Indian room",
+                "Locked-off medium wide showing trembling hands holding prop",
+                "Brief 2s dramatic close-up reaction cut on audio peak",
+                "Steady creeping dolly reveal toward dark doorway"
+            ),
+            invariants = "Unique per-story Procedural Character DNA (never repeat faces), 100% pure 2D puppet animation, zero burned subtitles.",
+            tags = listOf("horror", "puppet", "2d")
+        ),
+        StyleSkillOption(
+            id = "crime_doc",
+            labelHi = "क्राइम डॉक्यूमेंट्री व विंटेज डोज़ियर",
+            descriptionHi = "8-मिनट जाँच स्क्रिप्ट + चारकोल डेस्क, Polaroid, 35mm, रेड-थ्रेड बोर्ड और तथ्य-जाँच।",
+            assetSkillPath = "crime-doc-dossier-studio/SKILL.md",
+            defaultBpm = 94,
+            defaultShotGrade = "sat=0.72,contrast=1.18,rs=-0.03,rh=0.04,bm=0.02",
+            recommendedMoves = listOf(
+                "Slow detective-desk push-in onto pinned Polaroid case file",
+                "Tactile lateral slide across red-thread evidence board",
+                "Subtle typewriter-synced hold on newsprint clipping",
+                "Locked-off noir wide framed with heavy black vignette"
+            ),
+            invariants = "Charcoal #252525 desk, red accent only, sepia archival look, factual research sources verified, clean frames without captions.",
+            tags = listOf("crime", "documentary", "dossier")
         )
     )
 
@@ -255,7 +287,8 @@ object CineCodeVideoStylePicker {
             .ifEmpty { listOf(AVAILABLE_SKILLS.first { it.id == "cinematic_director" }) }
 
         val primary = pickedOptions.first()
-        val hasHorror = pickedOptions.any { it.id == "desi_horror" }
+        val hasHorror = pickedOptions.any { it.id == "desi_horror" || it.id == "horror_puppet_v10" }
+        val hasCrime = pickedOptions.any { it.id == "crime_doc" }
         val hasPauranik = pickedOptions.any { it.id == "mahapauranik" }
         val hasCinematic = pickedOptions.any { it.id == "cinematic_director" }
         val hasStillToFilm = pickedOptions.any { it.id == "still_to_film" }
@@ -268,6 +301,8 @@ object CineCodeVideoStylePicker {
         val perShotDur = targetDur / shotCount
 
         val combinedGrade = when {
+            hasCrime ->
+                "sat=0.72,contrast=1.18,rs=-0.03,rh=0.04,bm=0.02"
             hasHorror && (hasCinematic || hasStillToFilm) ->
                 "sat=0.76,contrast=1.20,rm=-0.04,bm=0.07"
             hasPauranik && (hasCinematic || hasStillToFilm) ->

@@ -120,6 +120,20 @@ object MyraaMobilePlaybooks {
             triggers = listOf("still to film", "still-to-film", "parallax", "depth shot", "2.5d", "film finish", "color grade", "photo se video", "फोटो से वीडियो", "पैरालैक्स", "डेप्थ", "कलर ग्रेडिंग"),
             summary = "साधारण फ़ोटो को असली WebGL डेप्थ-पैरालैक्स (depthshot.js) और FFmpeg फिल्म-ग्रेड (finish.py, flash_check.py, contact_sheet.py) से फ़िल्मी लुक दें।",
             workflowSteps = "1) पहले cinecodeMotionAutoEdit(action='get_skill', skillName='cinematic-still-to-film/SKILL.md') पढ़ें 2) export_cinematic_kit चलाकर स्क्रिप्ट व टेम्पलेट निकालें 3) 4GB RAM फ़ोन पर हल्का FFmpeg finish.py + flash_check.py उपयोग करें (भारी PyTorch/Blender की आवश्यकता नहीं) 4) साफ़ फ़्रेम (बिना सबटाइटल) व संतुलित ऑडियो जांचें।"
+        ),
+        MobilePlaybook(
+            id = "cinecode-horror-puppet-v10",
+            title = "फुल-बॉडी 2D हॉरर पपेट व यूनीक DNA स्टूडियो (v10)",
+            triggers = listOf("horror puppet", "full body horror", "character dna", "terahvi seedhi", "paanchvi roti", "तेरहवीं सीढ़ी", "पाँचवीं रोटी", "पपेट हॉरर", "फुल बॉडी हॉरर", "हॉरर पपेट"),
+            summary = "कोड-आधारित 100% 2D फुल-बॉडी 3/4 कटआउट पपेट एनीमेशन (हाथ-पैर, देसी कमरे, हर कहानी में अलग Procedural Character DNA और 30fps लिप-सिंक)।",
+            workflowSteps = "1) पहले cinecodeMotionAutoEdit(action='get_skill', skillName='cinecode-horror-puppet-v10/SKILL.md') पढ़ें 2) node scripts/helper.js --cast-dna से हर कहानी के लिए नए चेहरे बनाएं 3) बिना सबटाइटल साफ़ फ़्रेम व श्रीराम क्लोन्ड आवाज़ विकल्प रखें 4) export_horror_puppet_kit से पूरी किट निकालें।"
+        ),
+        MobilePlaybook(
+            id = "crime-doc-dossier-studio",
+            title = "क्राइम डॉक्यूमेंट्री व विंटेज डोज़ियर स्टूडियो",
+            triggers = listOf("crime", "crime story", "crime documentary", "true crime", "dossier", "murder", "mystery", "investigation", "क्राइम", "अपराध", "जांच", "केस फाइल", "डोज़ियर", "रहस्य", "हत्या"),
+            summary = "8-मिनट की शोध-आधारित क्राइम डॉक्यूमेंट्री स्क्रिप्ट (रिसर्च + सोर्स + फैक्ट-चेक) और Vintage Dossier एडिटिंग किट (Polaroid, 35mm, रेड-थ्रेड बोर्ड, क्राफ़्ट/पार्चमेंट PNG ओवरले)।",
+            workflowSteps = "1) स्क्रिप्ट लिखने से पहले references/crime-story-script-master-prompt.md पढ़ें और यूज़र से समाचार लेख/लिंक मांगें 2) एडिटिंग शॉट लिस्ट के लिए crime-doc-dossier-studio/SKILL.md (charcoal #252525, red accent, 7-15s motion clock) पढ़ें 3) export_crime_doc_kit चलाकर सभी PNG/JPG तत्व निकालें।"
         )
     )
 

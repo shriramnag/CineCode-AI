@@ -92,12 +92,35 @@ object MyraaMotionAutoEditor {
             trimSilence = false,
             bgmVolume = 0.16,
             description = "सिनेमैटिक फ़िल्म शॉट (Shot Director + Still-to-Film): सटीक कैमरा मूवमेंट, कूल-शैडो/वॉर्म-हाइलाइट कलर ग्रेड, हल्का ग्रेन/विग्नेट व साफ़ फ़्रेम (बिना सबटाइटल)।"
+        ),
+        HORROR_PUPPET_V10(
+            id = "horror_puppet_v10",
+            defaultFormat = MyraaVideoTools.VideoAspectFormat.SHORTS_9_16,
+            speed = 1.00,
+            zoomFactor = 1.05,
+            trimSilence = false,
+            bgmVolume = 0.14,
+            description = "फुल-बॉडी 2D हॉरर पपेट व यूनीक Character DNA (v10): PyCairo हाथ-पैर कटआउट पपेट, भारतीय कमरे, 30fps लिप-सिंक व साफ़ फ़्रेम।"
+        ),
+        CRIME_DOC(
+            id = "crime_doc",
+            defaultFormat = MyraaVideoTools.VideoAspectFormat.LONG_16_9,
+            speed = 1.00,
+            zoomFactor = 1.04,
+            trimSilence = false,
+            bgmVolume = 0.12,
+            description = "क्राइम डॉक्यूमेंट्री व विंटेज डोज़ियर (16:9 / 9:16): 8-मिनट जाँच स्क्रिप्ट, चारकोल डेस्क, Polaroid/35mm/रेड-थ्रेड तत्व व तथ्य-जाँच।"
         );
 
         companion object {
             fun parse(raw: String?): MotionPreset {
                 val k = raw?.trim()?.lowercase(Locale.ROOT).orEmpty()
                 return when {
+                    k.contains("crime") || k.contains("dossier") || k.contains("true crime") ||
+                        k.contains("murder") || k.contains("investigation") ||
+                        k.contains("क्राइम") || k.contains("अपराध") || k.contains("डोज़ियर") || k.contains("केस फाइल") -> CRIME_DOC
+                    k.contains("puppet") || k.contains("character dna") || k.contains("terahvi") ||
+                        k.contains("पपेट") || k.contains("फुल बॉडी हॉरर") -> HORROR_PUPPET_V10
                     k.contains("horror") || k.contains("bhoot") || k.contains("darawni") ||
                         k.contains("chudail") || k.contains("munjya") || k.contains("brahmarakshas") ||
                         k.contains("हॉरर") || k.contains("भूत") || k.contains("डरावनी") || k.contains("चुड़ैल") || k.contains("चुडैल") -> DESI_HORROR
@@ -160,6 +183,16 @@ object MyraaMotionAutoEditor {
             "export_cinematic", "export_cinematic_kit", "cinematic_kit" -> exportCinematicKitJson(
                 context = context,
                 topic = topic.ifBlank { "cinematic-film" },
+                targetDir = outputDir
+            )
+            "export_horror_puppet", "export_horror_puppet_kit", "horror_puppet_kit" -> exportHorrorPuppetKitJson(
+                context = context,
+                topic = topic.ifBlank { "horror-puppet-v10" },
+                targetDir = outputDir
+            )
+            "export_crime_doc", "export_crime_doc_kit", "crime_doc_kit" -> exportCrimeDocKitJson(
+                context = context,
+                topic = topic.ifBlank { "crime-doc-case" },
                 targetDir = outputDir
             )
             "render_horror", "render_horror_story", "horror_video" -> renderDesiHorrorStoryJson(
@@ -451,6 +484,68 @@ object MyraaMotionAutoEditor {
     }
 
     /**
+     * Exports the full-body 2D horror puppet & unique Character DNA engine (`cinecode-horror-puppet-v10`).
+     */
+    fun exportHorrorPuppetKitJson(
+        context: Context,
+        topic: String = "horror-puppet-v10",
+        targetDir: String = ""
+    ): JSONObject {
+        val safeName = CineCodeTopicNaming.sanitizeFileStem(topic.ifBlank { "horror-puppet-v10" }, 48)
+        val baseDir = File(
+            targetDir.trim().ifBlank { "/sdcard/CineCode-AI/horror_puppet_projects/$safeName" }
+        )
+        return runCatching {
+            val copiedFiles = exportBundledSkillTree(context, "cinecode-horror-puppet-v10", baseDir)
+            JSONObject()
+                .put("ok", true)
+                .put("brand", "CineCode-AI 2D Horror Puppet Studio (v10)")
+                .put("projectDir", baseDir.absolutePath)
+                .put("skillPath", File(baseDir, "SKILL.md").absolutePath)
+                .put("engineScriptPath", File(baseDir, "scripts/horror_engine.py").absolutePath)
+                .put("helperJsPath", File(baseDir, "scripts/helper.js").absolutePath)
+                .put("filesCount", copiedFiles.size)
+                .put("files", JSONArray(copiedFiles))
+                .put("message", "फुल-बॉडी 2D हॉरर पपेट व Character DNA किट तैयार है (${copiedFiles.size} फ़ाइलें): ${baseDir.absolutePath}")
+        }.getOrElse { err ->
+            JSONObject()
+                .put("ok", false)
+                .put("error", "हॉरर पपेट किट निर्यात विफल: ${err.message}")
+        }
+    }
+
+    /**
+     * Exports the Vintage Dossier Crime Documentary studio kit (`elements/`, `overlays/`, `textures/`,
+     * `SKILL.md`, and 8-minute investigative script master prompt).
+     */
+    fun exportCrimeDocKitJson(
+        context: Context,
+        topic: String = "crime-doc-case",
+        targetDir: String = ""
+    ): JSONObject {
+        val safeName = CineCodeTopicNaming.sanitizeFileStem(topic.ifBlank { "crime-doc-case" }, 48)
+        val baseDir = File(
+            targetDir.trim().ifBlank { "/sdcard/CineCode-AI/crime_doc_projects/$safeName" }
+        )
+        return runCatching {
+            val copiedFiles = exportBundledSkillTree(context, "crime-doc-dossier-studio", baseDir)
+            JSONObject()
+                .put("ok", true)
+                .put("brand", "CineCode-AI Crime Doc Dossier Studio")
+                .put("projectDir", baseDir.absolutePath)
+                .put("skillPath", File(baseDir, "SKILL.md").absolutePath)
+                .put("scriptPromptPath", File(baseDir, "references/crime-story-script-master-prompt.md").absolutePath)
+                .put("filesCount", copiedFiles.size)
+                .put("files", JSONArray(copiedFiles))
+                .put("message", "क्राइम डॉक्यूमेंट्री विंटेज डोज़ियर किट तैयार है (${copiedFiles.size} फ़ाइलें): ${baseDir.absolutePath}")
+        }.getOrElse { err ->
+            JSONObject()
+                .put("ok", false)
+                .put("error", "क्राइम डॉक्यूमेंट्री किट निर्यात विफल: ${err.message}")
+        }
+    }
+
+    /**
      * Renders a 2D animated Desi Horror Kahani video inside a Topic-named workspace using `hk_render.py`
      * with live updates in [MyraaVisualTimelineTracker], clean visual frames (`burnCaptions=false` default),
      * MP4 `-metadata title=<Topic>`, and auto-save to `Downloads/CineCode-AI/`.
@@ -678,6 +773,14 @@ object MyraaMotionAutoEditor {
         val q = raw.trim().lowercase(Locale.ROOT)
         return when {
             q.isBlank() -> "cinecode-motion-best-practices/SKILL.md"
+            q.contains("crime") || q.contains("dossier") || q.contains("क्राइम") || q.contains("अपराध") || q.contains("डोज़ियर") ->
+                if (q.contains("script") || q.contains("prompt") || q.contains("स्क्रिप्ट")) {
+                    "crime-doc-dossier-studio/references/crime-story-script-master-prompt.md"
+                } else {
+                    "crime-doc-dossier-studio/SKILL.md"
+                }
+            q.contains("puppet") || q.contains("character dna") || q.contains("पपेट") ->
+                "cinecode-horror-puppet-v10/SKILL.md"
             q.contains("horror") || q.contains("bhoot") || q.contains("darawni") ||
                 q.contains("हॉरर") || q.contains("भूत") || q.contains("डरावनी") ->
                 if (q.contains("prompt") || q.contains("script")) {
