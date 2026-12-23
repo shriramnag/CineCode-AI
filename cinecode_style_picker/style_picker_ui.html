@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CineCode-AI वीडियो स्टाइल व स्किल पिकर</title>
+  <style>
+    :root {
+      --bg: #111318;
+      --card: #1b1f27;
+      --card-active: #232f46;
+      --line: #2e3545;
+      --text: #f3f5fa;
+      --muted: #a6b0c3;
+      --accent: #4c8dff;
+      --accent-soft: rgba(76, 141, 255, 0.16);
+      --ok: #3ad29f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    h1 { font-size: 1.25rem; margin: 0 0 6px; }
+    .sub { color: var(--muted); font-size: 0.9rem; margin: 0 0 16px; }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+    label.sec { display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 8px; }
+    textarea, select, input[type="number"] {
+      width: 100%;
+      background: #141820;
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px;
+      font-size: 0.95rem;
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip {
+      border: 1px solid var(--line);
+      background: #141820;
+      color: var(--text);
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    .chip.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: #dbe8ff;
+      font-weight: 600;
+    }
+    .grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
+    .skill-row {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px 12px;
+      background: #141820;
+      cursor: pointer;
+    }
+    .skill-row.active { border-color: var(--accent); background: var(--card-active); }
+    .skill-row input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); }
+    .skill-title { font-weight: 600; font-size: 0.94rem; }
+    .skill-desc { color: var(--muted); font-size: 0.82rem; }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    button.submit {
+      width: 100%;
+      border: none;
+      border-radius: 12px;
+      padding: 13px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button.secondary {
+      border: 1px solid var(--line);
+      background: #141820;
+      color: var(--text);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 0.85rem;
+      cursor: pointer;
+      margin-top: 8px;
+      margin-right: 8px;
+    }
+    pre {
+      background: #0d1016;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+      overflow-x: auto;
+      font-size: 0.8rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .badge { color: var(--ok); font-size: 0.82rem; margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>CineCode-AI वीडियो स्टाइल व स्किल पिकर</h1>
+    <p class="sub">ऑनलाइन या ऑफ़लाइन — जो-जो स्किल चाहिए उस पर टिक करें और सबमिट करते ही माहौल व स्क्रिप्ट के अनुसार पूरा प्लान पाएं। (डिफ़ॉल्ट: 9:16 बिना सबटाइटल साफ़ फ़्रेम)</p>
+
+    <div class="panel">
+      <label class="sec" for="topic">वीडियो विषय या स्क्रिप्ट लिखें</label>
+      <textarea id="topic" rows="3" placeholder="जैसे: रात 3 बजे पुरानी हवेली का बंद दरवाज़ा..."></textarea>
+    </div>
+
+    <div class="panel">
+      <label class="sec">मोड चुनें</label>
+      <div class="chips" id="modeChips">
+        <button type="button" class="chip active" data-mode="auto">ऑटो</button>
+        <button type="button" class="chip" data-mode="online">ऑनलाइन (Google Flow / AI)</button>
+        <button type="button" class="chip" data-mode="offline">ऑफ़लाइन (Termux FFmpeg / Qwen)</button>
+      </div>
+      <div class="row2" style="margin-top: 12px;">
+        <div>
+          <label class="sec" for="aspect">फ़ॉर्मेट</label>
+          <select id="aspect">
+            <option value="9:16" selected>9:16 Shorts (1080×1920)</option>
+            <option value="16:9">16:9 Long (1920×1080)</option>
+          </select>
+        </div>
+        <div>
+          <label class="sec" for="duration">अवधि (सेकंड)</label>
+          <input id="duration" type="number" min="10" max="600" value="45" />
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <label class="sec">एडिटिंग स्किल्स टिक करें (एक से अधिक चुन सकते हैं)</label>
+      <div class="grid" id="skillList"></div>
+    </div>
+
+    <button type="button" class="submit" id="submitBtn">सबमिट और पूरा प्लान जनरेट करें</button>
+
+    <div class="panel" id="outputPanel" style="display:none; margin-top: 14px;">
+      <div class="badge" id="moodBadge"></div>
+      <pre id="planOutput"></pre>
+      <button type="button" class="secondary" id="copyBtn">JSON कॉपी करें</button>
+      <span id="copyStatus" style="font-size:0.82rem;color:var(--muted);"></span>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+      var SKILLS = [
+        { id: "desi_horror", label: "देसी हॉरर कहानी व 2D एनिमेशन", desc: "सस्पेंस, कोहरा, ठंडा शैडो व डरावना माहौल", bpm: 88, grade: "sat=0.78,contrast=1.18,rm=-0.04,bm=0.06", moves: ["Locked-off static frame holding dread", "Slow dolly push-in to close-up eyes", "Creeping corridor track toward door"] },
+        { id: "mahapauranik", label: "महापौराणिक / भक्ति कथा (@MahaPauranik)", desc: "स्वर्णिम आभा, मंदिर प्रकाश और गंभीर वर्णन", bpm: 96, grade: "sat=1.08,contrast=1.10,rh=0.05,gh=0.02,bs=-0.02", moves: ["Slow pedestal rise revealing architecture", "Steady push-in across diya-lit hall", "Gentle low-angle tilt up"] },
+        { id: "cinematic_director", label: "सिनेमैटिक शॉट डायरेक्टर (22 कैमरा मूव्स)", desc: "6-लेयर प्रॉम्प्ट, Start→End व BPM बीट-ग्रिड", bpm: 120, grade: "sat=0.95,contrast=1.12,rm=-0.02,rh=0.03,bm=0.02", moves: ["Eye-level slow dolly push-in, steady speed", "Lateral truck left behind foreground", "Locked-off wide held one full bar"] },
+        { id: "still_to_film", label: "स्टिल-टू-फ़िल्म 2.5D पैरालैक्स व फ़िल्म फ़िनिश", desc: "depthshot.js + FFmpeg finish.py + flash_check.py", bpm: 110, grade: "sat=0.92,contrast=1.14,rs=-0.02,bs=0.03,rh=0.04", moves: ["Depth-parallax slow push (1.0x->1.18x)", "Subtle horizontal parallax drift", "Living plate with drifting particles"] },
+        { id: "talking_head", label: "टॉकिंग-हेड रील व शॉर्ट्स", desc: "साफ़ फेस फ्रेमिंग, पॉज़ कट व 1.03x पंच-इन", bpm: 116, grade: "sat=1.03,contrast=1.06,rh=0.02", moves: ["Locked-off eye-level frame", "Subtle 1.03x punch-in cut"] },
+        { id: "kinetic_shorts", label: "काइनेटिक टेक्स्ट / मोशन शॉर्ट्स", desc: "तेज़ YouTube Shorts और बीट-लॉक्ड कट", bpm: 128, grade: "sat=1.06,contrast=1.10", moves: ["Fast crisp push-in on beat 1", "Rhythmic hard cut on downbeat"] },
+        { id: "tech_demo", label: "टेक डेमो / कोडिंग ट्यूटोरियल", desc: "साफ़ स्क्रीन, क्रिस्प कोड और तेज़ कट", bpm: 112, grade: "sat=1.00,contrast=1.05", moves: ["Locked-off crisp UI frame", "Controlled focus onto code block"] },
+        { id: "documentary_long", label: "डॉक्यूमेंट्री / लंबी कहानी", desc: "धीमे अर्थपूर्ण शॉट और -16 LUFS ऑडियो", bpm: 92, grade: "sat=0.90,contrast=1.12,rm=-0.01,bm=0.02,rh=0.02", moves: ["Wide establishing locked-off shot", "Slow documentary dolly reveal"] },
+        { id: "horror_puppet_v10", label: "फुल-बॉडी 2D हॉरर पपेट व यूनीक DNA (v10)", desc: "हाथ-पैर पपेट, भारतीय कमरे, नए चेहरे व 30fps लिप-सिंक", bpm: 86, grade: "sat=0.80,contrast=1.16,rm=-0.03,bm=0.05", moves: ["Full-body 3/4 cutout puppet walking in Indian room", "Locked-off trembling prop hold"] },
+        { id: "crime_doc", label: "क्राइम डॉक्यूमेंट्री व विंटेज डोज़ियर", desc: "8-मिनट जाँच स्क्रिप्ट + Polaroid, 35mm, रेड-थ्रेड बोर्ड", bpm: 94, grade: "sat=0.72,contrast=1.18,rs=-0.03,rh=0.04,bm=0.02", moves: ["Detective-desk push-in onto Polaroid case file", "Lateral slide across red-thread evidence board"] }
+      ];
+
+      var selected = { cinematic_director: true };
+      var activeMode = "auto";
+      var skillListEl = document.getElementById("skillList");
+
+      function renderSkills() {
+        skillListEl.innerHTML = "";
+        SKILLS.forEach(function (s) {
+          var row = document.createElement("label");
+          row.className = "skill-row" + (selected[s.id] ? " active" : "");
+          var cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = !!selected[s.id];
+          cb.addEventListener("change", function () {
+            if (!cb.checked && Object.keys(selected).filter(function (k) { return selected[k]; }).length <= 1) {
+              cb.checked = true;
+              return;
+            }
+            selected[s.id] = cb.checked;
+            row.className = "skill-row" + (selected[s.id] ? " active" : "");
+          });
+          var box = document.createElement("div");
+          box.innerHTML = "<div class='skill-title'>" + s.label + "</div><div class='skill-desc'>" + s.desc + "</div>";
+          row.appendChild(cb);
+          row.appendChild(box);
+          skillListEl.appendChild(row);
+        });
+      }
+
+      document.getElementById("modeChips").addEventListener("click", function (e) {
+        var btn = e.target.closest(".chip");
+        if (!btn) return;
+        activeMode = btn.getAttribute("data-mode");
+        var all = document.querySelectorAll("#modeChips .chip");
+        for (var i = 0; i < all.length; i++) all[i].classList.remove("active");
+        btn.classList.add("active");
+      });
+
+      document.getElementById("submitBtn").addEventListener("click", function () {
+        var topic = document.getElementById("topic").value.trim() || "सिनेकोड एआई वीडियो प्रोजेक्ट";
+        var aspect = document.getElementById("aspect").value;
+        var res = aspect === "16:9" ? "1920x1080" : "1080x1920";
+        var dur = Math.max(10, Math.min(600, Number(document.getElementById("duration").value) || 45));
+        var picked = SKILLS.filter(function (s) { return !!selected[s.id]; });
+        var hasHorror = picked.some(function (s) { return s.id === "desi_horror"; });
+        var hasPauranik = picked.some(function (s) { return s.id === "mahapauranik"; });
+        var grade = hasHorror ? "sat=0.76,contrast=1.20,rm=-0.04,bm=0.07"
+          : (hasPauranik ? "sat=1.08,contrast=1.12,rh=0.06,gh=0.03,bs=-0.02" : picked[0].grade);
+        var bpm = picked[0].bpm;
+        var movePool = [];
+        picked.forEach(function (s) { s.moves.forEach(function (m) { if (movePool.indexOf(m) === -1) movePool.push(m); }); });
+        var count = Math.max(3, Math.min(6, Math.round(dur / 10)));
+        var perShot = +(dur / count).toFixed(2);
+        var shots = [];
+        for (var i = 0; i < count; i++) {
+          var mv = movePool[i % movePool.length];
+          shots.push({
+            index: i + 1,
+            start_sec: +(i * perShot).toFixed(2),
+            duration_sec: perShot,
+            camera_move: mv,
+            prompt: aspect + " (" + res + "), beat " + (i + 1) + "/" + count + " for \"" + topic + "\". Camera: " + mv + ". Locked to " + bpm + " BPM. No subtitles, clean visual frame."
+          });
+        }
+        var plan = {
+          brand: "CineCode-AI Video Style Picker Studio",
+          topic: topic,
+          mode: activeMode,
+          aspect: aspect,
+          resolution: res,
+          voice: "shriram_clone",
+          burn_subtitles: false,
+          bpm: bpm,
+          finish_shot_grade: grade,
+          selected_skills: picked.map(function (s) { return s.id; }),
+          ffmpeg_finish_cmd: "python3 finish.py raw.mp4 final.mp4 --shot 0," + dur + "," + grade,
+          shots: shots
+        };
+        document.getElementById("moodBadge").textContent = "तैयार माहौल: " + picked.map(function (s) { return s.label; }).join(" + ");
+        document.getElementById("planOutput").textContent = JSON.stringify(plan, null, 2);
+        document.getElementById("outputPanel").style.display = "block";
+      });
+
+      document.getElementById("copyBtn").addEventListener("click", function () {
+        var txt = document.getElementById("planOutput").textContent;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(function () {
+            document.getElementById("copyStatus").textContent = "कॉपी हो गया!";
+          });
+        } else {
+          document.getElementById("copyStatus").textContent = "टेक्स्ट चुनकर कॉपी करें।";
+        }
+      });
+
+      renderSkills();
+    })();
+  </script>
+</body>
+</html>
