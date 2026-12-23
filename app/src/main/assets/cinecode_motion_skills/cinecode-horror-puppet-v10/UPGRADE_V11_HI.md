@@ -68,3 +68,21 @@ bash app/src/main/assets/cinecode_motion_skills/cinecode-horror-puppet-v10/scrip
 ```bash
 python3 app/src/main/assets/cinecode_motion_skills/cinecode-horror-puppet-v10/scripts/horror_story_mp3_v11.py --audio /sdcard/Download/poori_kahani.mp3 --out test_10s.mp4 --max-seconds 10
 ```
+
+## कई पात्र और अलग बैकग्राउंड सीन अपने-आप बदलना (`Multi-Scene Director`)
+
+नया `horror_multiscene_v11.py` और `run_multiscene_v11.sh` पूरी कहानी में ४ अलग भारतीय हॉरर लोकेशन और ४ अलग पात्रों को स्मूथ फ़ेड (`cross-dissolve`) के साथ अपने-आप बदलते हैं:
+- **`haveli`** — पुरानी हवेली का गलियारा + `young_man` (आरव, टॉर्च)
+- **`kitchen`** — अंधेरी भारतीय रसोई, टाइल्स व डिब्बे + `saree_woman` (मीरा, दीया)
+- **`courtyard`** — चांदनी रात में गांव का आंगन, नीम का पेड़ व तुलसी चौरा + `elder_man` (दादाजी, टॉर्च)
+- **`forest`** — कोहरे से भरा डरावना जंगल + `hooded_ghost` (छाया, लाल चमकती आंखें)
+
+1. **अपने-आप सीन बदलने वाला तेज़ ड्राफ़्ट (`720x1280`, `15 fps`):**
+```bash
+bash app/src/main/assets/cinecode_motion_skills/cinecode-horror-puppet-v10/scripts/run_multiscene_v11.sh /sdcard/Download/poori_kahani.mp3 /sdcard/Download/multi_draft.mp4 draft
+```
+
+2. **फ़ाइनल `1080x1920` वीडियो (कस्टम JSON स्क्रिप्ट प्लान या बैकग्राउंड म्यूज़िक के साथ):**
+```bash
+bash app/src/main/assets/cinecode_motion_skills/cinecode-horror-puppet-v10/scripts/run_multiscene_v11.sh /sdcard/Download/poori_kahani.mp3 /sdcard/Download/multi_hd.mp4 hd scenes.json /sdcard/Download/horror_bgm.mp3
+```
