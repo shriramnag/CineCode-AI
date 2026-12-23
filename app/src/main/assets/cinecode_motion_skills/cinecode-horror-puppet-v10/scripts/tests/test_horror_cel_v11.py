@@ -111,6 +111,38 @@ class TestHorrorCelV11(unittest.TestCase):
             )
             self.assertEqual(probe.stdout.strip(), "540,960")
 
+    def test_audio_muxed_lipsync_video_export(self):
+        with tempfile.TemporaryDirectory() as td:
+            audio = Path(td) / "sample.mp3"
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "sine=frequency=480:duration=0.6",
+                    "-c:a", "libmp3lame", "-q:a", "4", str(audio),
+                ],
+                check=True,
+            )
+            pcm, dur = v11.decode_audio_to_mono_pcm(audio, sr=16000)
+            self.assertGreater(len(pcm), 4000)
+            self.assertGreater(dur, 0.45)
+
+            out = Path(td) / "voiced.mp4"
+            v11.render_vertical_demo_video(
+                out, duration=None, fps=12, size=(540, 960),
+                preset="young_man", audio_path=audio,
+            )
+            self.assertTrue(out.exists())
+            v_probe = subprocess.run(
+                ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(out)],
+                check=True, capture_output=True, text=True,
+            )
+            a_probe = subprocess.run(
+                ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(out)],
+                check=True, capture_output=True, text=True,
+            )
+            self.assertEqual(v_probe.stdout.strip(), "540,960")
+            self.assertEqual(a_probe.stdout.strip(), "aac")
+
 
 if __name__ == "__main__":
     unittest.main()

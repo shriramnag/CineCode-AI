@@ -15,19 +15,32 @@
    - ऑडियो विश्लेषक (`extract_viseme_timeline_6`) वॉइसओवर की आवाज़ सुनकर इन ६ आकारों को खुद चुनता है।
 6. **डर की स्वाभाविक गति (माइक्रो-एनीमेशन):** सांस लेना, कंधों का हल्का कांपना, सिर का झुकना, टॉर्च वाले हाथ की थरथराहट और टॉर्च की रौशनी का हल्का झिलमिलाना।
 
-## चलाने के तरीके (Termux में सीधे टेस्ट करें)
+## मोबाइल (`Termux`) + क्लोन की हुई आवाज़ (`KikiVoice.ai`) के साथ चलाने के तरीके
 
-1. **पहले और बाद की तुलना इमेज बनाने के लिए:**
+1. **एक-कमांड मोबाइल लॉन्चर (आपकी डिफ़ॉल्ट क्लोन आवाज़ अपने-आप उठाता है):**
+```bash
+bash app/src/main/assets/cinecode_motion_skills/cinecode-horror-puppet-v10/scripts/run_mobile_v11.sh
+```
+
+2. **अपनी नई `KikiVoice.ai` ऑडियो फ़ाइल और पसंदीदा कैरेक्टर के साथ चलाने के लिए:**
+```bash
+bash app/src/main/assets/cinecode_motion_skills/cinecode-horror-puppet-v10/scripts/run_mobile_v11.sh /sdcard/Download/merivoice.mp3 saree_woman /sdcard/Download/horror_short.mp4
+```
+उपलब्ध कैरेक्टर प्रीसेट: `young_man`, `saree_woman`, `elder_man`, `hooded_ghost`
+
+3. **सीधे Python से (ऑडियो लिप-सिंक + साफ़ `9:16` बिना सबटाइटल वीडियो):**
+```bash
+python3 app/src/main/assets/cinecode_motion_skills/cinecode-horror-puppet-v10/scripts/horror_cel_v11.py --preset young_man --audio "$HOME/projects/user_voice/shriram_cloned_voice_sample.mp3" --demo-video voiced_v11_9_16.mp4
+```
+
+4. **पहले और बाद की तुलना इमेज बनाने के लिए:**
 ```bash
 python3 app/src/main/assets/cinecode_motion_skills/cinecode-horror-puppet-v10/scripts/horror_cel_v11.py --preview-comparison comparison_v11.jpg
 ```
 
-2. **साफ़ 9:16 वर्टिकल डेमो वीडियो (बिना सबटाइटल के) बनाने के लिए:**
-```bash
-python3 app/src/main/assets/cinecode_motion_skills/cinecode-horror-puppet-v10/scripts/horror_cel_v11.py --demo-video demo_v11_9_16.mp4 --duration 3.5 --fps 24
-```
-
-3. **स्वचालित टेस्ट चलाने के लिए:**
+5. **स्वचालित टेस्ट चलाने के लिए:**
 ```bash
 python3 -W error::ResourceWarning -m unittest discover -s app/src/main/assets/cinecode_motion_skills/cinecode-horror-puppet-v10/scripts/tests -v
 ```
+
+*(सलाह: `4GB RAM` मोबाइल पर लोकल भारी वॉइस-क्लोनिंग मॉडल फोन को धीमा या बंद कर सकता है। इसलिए `KikiVoice.ai` में `"Shriram original voice"` प्रोफ़ाइल से `.mp3` बनाकर सीधे ऊपर दी गई कमांड में देना सबसे तेज़ और सुरक्षित तरीका है।)*

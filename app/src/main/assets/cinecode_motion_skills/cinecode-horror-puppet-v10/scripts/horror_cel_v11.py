@@ -1315,20 +1315,59 @@ def render_comparison_image(out_path: Path, preset: str = "young_man") -> Path:
     return out_path
 
 
+def decode_audio_to_mono_pcm(audio_path: Path, sr: int = 16000) -> Tuple[np.ndarray, float]:
+    """Decode any audio file (mp3/wav/m4a/ogg) via ffmpeg into mono float32 PCM."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg is not available on PATH")
+    src = Path(audio_path)
+    if not src.exists():
+        raise FileNotFoundError(f"Audio file not found: {src}")
+    proc = subprocess.run(
+        [
+            ffmpeg, "-hide_banner", "-loglevel", "error",
+            "-i", str(src), "-vn", "-ac", "1", "-ar", str(sr),
+            "-f", "f32le", "-acodec", "pcm_f32le", "-",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    pcm = np.frombuffer(proc.stdout, dtype=np.float32)
+    dur = float(len(pcm)) / float(max(1, sr))
+    return pcm, dur
+
+
 def render_vertical_demo_video(
     out_path: Path,
-    duration: float = 3.5,
+    duration: Optional[float] = 3.5,
     fps: int = 24,
     size: Tuple[int, int] = (1080, 1920),
     preset: str = "young_man",
+    audio_path: Optional[Path] = None,
 ) -> Path:
-    """Render clean 9:16 vertical animated horror demo video (NO burned subtitles)."""
+    """Render clean 9:16 vertical animated horror video (NO burned subtitles).
+
+    If audio_path is given, decodes voiceover PCM, auto-computes 6-viseme lip-sync
+    frame-by-frame, and muxes the real audio track into the output MP4.
+    """
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg is not available on PATH")
 
+    sr = 16000
+    pcm: Optional[np.ndarray] = None
+    audio_src: Optional[Path] = None
+    if audio_path is not None:
+        audio_src = Path(audio_path)
+        pcm, audio_dur = decode_audio_to_mono_pcm(audio_src, sr=sr)
+        if audio_dur <= 0.05:
+            raise ValueError(f"Decoded audio is empty or too short: {audio_src}")
+        eff_duration = audio_dur if duration is None else min(float(duration), audio_dur)
+    else:
+        eff_duration = 3.5 if duration is None else float(duration)
+
     w, h = size
-    nframes = max(1, int(round(duration * fps)))
+    nframes = max(1, int(round(eff_duration * fps)))
     dna = PRESET_CAST_V11.get(preset, PRESET_CAST_V11["young_man"])
     puppet = CelPuppetV11(dna)
     base_bg = build_haveli_corridor_bg(w, h)
@@ -1339,7 +1378,13 @@ def render_vertical_demo_video(
     ImageDraw.Draw(shadow).ellipse([char_cx - int(w * 0.22), gy - int(h * 0.018), char_cx + int(w * 0.22), gy + int(h * 0.02)], fill=(0, 0, 0, 178))
     base_bg.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(24)))
 
-    seq = ("closed", "half", "open_a", "round_o", "wide_e", "open_a", "frown_sh", "closed", "half", "open_a", "wide_e", "round_o")
+    if pcm is not None:
+        timeline = extract_viseme_timeline_6(pcm[: int(eff_duration * sr)], sr=sr, fps=fps, nframes=nframes)
+        visemes = [v for _, v in timeline]
+    else:
+        seq = ("closed", "half", "open_a", "round_o", "wide_e", "open_a", "frown_sh", "closed", "half", "open_a", "wide_e", "round_o")
+        visemes = [seq[(fi // 4) % len(seq)] for fi in range(nframes)]
+
     scale = h * 0.62 / puppet.ORIGIN_Y
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1347,8 +1392,16 @@ def render_vertical_demo_video(
         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
         "-f", "rawvideo", "-pix_fmt", "rgb24",
         "-s", f"{w}x{h}", "-r", str(fps), "-i", "-",
-        "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-        "-preset", "veryfast", "-crf", "22", "-movflags", "+faststart",
+    ]
+    if audio_src is not None:
+        cmd += ["-i", str(audio_src), "-map", "0:v:0", "-map", "1:a:0", "-c:a", "aac", "-b:a", "128k", "-shortest"]
+    else:
+        cmd += ["-an"]
+    cmd += [
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-preset", "veryfast", "-crf", "22",
+        "-t", f"{eff_duration:.3f}",
+        "-movflags", "+faststart",
         str(out_path),
     ]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
@@ -1356,7 +1409,7 @@ def render_vertical_demo_video(
     try:
         for fi in range(nframes):
             t = fi / float(fps)
-            viseme = seq[(fi // 4) % len(seq)]
+            viseme = visemes[fi]
             blink = get_blink_state_3(t, offset=1.8, interval=2.8)
             frame = base_bg.copy()
             p_img, tip_local = puppet.render_pose(t=t, viseme=viseme, blink_state=blink, tremble=True)
@@ -1381,7 +1434,8 @@ def _parse_args() -> argparse.Namespace:
     ap.add_argument("--preset", default="young_man", choices=sorted(PRESET_CAST_V11.keys()))
     ap.add_argument("--preview-comparison", type=Path, help="Output side-by-side BEFORE vs AFTER JPG")
     ap.add_argument("--demo-video", type=Path, help="Output clean 9:16 vertical MP4 demo")
-    ap.add_argument("--duration", type=float, default=3.5)
+    ap.add_argument("--audio", type=Path, default=None, help="Voiceover MP3/WAV/M4A for real 6-viseme lip-sync & mux")
+    ap.add_argument("--duration", type=float, default=None, help="Optional duration override in seconds")
     ap.add_argument("--fps", type=int, default=24)
     ap.add_argument("--width", type=int, default=1080)
     ap.add_argument("--height", type=int, default=1920)
@@ -1397,5 +1451,6 @@ if __name__ == "__main__":
         out = render_vertical_demo_video(
             args.demo_video, duration=args.duration, fps=args.fps,
             size=(args.width, args.height), preset=args.preset,
+            audio_path=args.audio,
         )
         print(f"DEMO_VIDEO_OK: {out}")
