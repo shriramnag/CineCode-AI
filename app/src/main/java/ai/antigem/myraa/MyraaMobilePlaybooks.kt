@@ -106,6 +106,20 @@ object MyraaMobilePlaybooks {
             triggers = listOf("arushi", "आरुषि", "voice assistant", "speaker test", "audio pipeline", "gemini live"),
             summary = "रियल-टाइम Gemini Live PCM ऑडियो क्यू, तुरंत इंटरप्शन, 440Hz स्पीकर जांच और स्वतः बहुभाषी हिंदी/हिंग्लिश/अंग्रेज़ी संवाद नियम।",
             workflowSteps = "1) arushi-voice-assistant/SKILL.md पढ़ें 2) AudioContext / AudioTrack क्यू और इंटरप्शन गार्ड की जांच करें 3) ज़रूरत पर 440Hz स्पीकर डायग्नोस्टिक चलाएँ 4) केवल अनुमति प्राप्त WhatsApp/कॉल/ऐप/URL कार्य चलाएँ।"
+        ),
+        MobilePlaybook(
+            id = "cinematic-shot-director",
+            title = "सिनेमैटिक शॉट डायरेक्टर (Shot Director · 22 कैमरा मूव्स)",
+            triggers = listOf("cinematic", "shot director", "shot list", "camera move", "camera angle", "dolly", "pan", "tilt", "सिनेमैटिक", "शॉट", "कैमरा एंगल", "फिल्म जैसा"),
+            summary = "अधूरे शब्दों की जगह 6-लेयर सटीक कैमरा निर्देश, 22 कैमरा मूव्स, 9 जोड़ी अंतर (pan vs truck, zoom vs dolly), और BPM बीट-ग्रिड डायरेक्शन।",
+            workflowSteps = "1) पहले cinecodeMotionAutoEdit(action='get_skill', skillName='cinematic-shot-director/SKILL.md') पढ़ें 2) भावना/सीन अनुसार moves.md और cheat-sheets.md से एक मुख्य कैमरा मूव चुनें 3) Google Flow / Veo / Sora के लिए सटीक स्टार्ट→एंड प्रॉम्प्ट लिखें 4) साफ़ 9:16 फ़्रेम (बिना सबटाइटल) व श्रीराम आवाज़ सिंक बनाए रखें।"
+        ),
+        MobilePlaybook(
+            id = "cinematic-still-to-film",
+            title = "स्टिल-टू-फिल्म 2.5D पैरालैक्स व फिल्म फिनिश (Still-to-Film)",
+            triggers = listOf("still to film", "still-to-film", "parallax", "depth shot", "2.5d", "film finish", "color grade", "photo se video", "फोटो से वीडियो", "पैरालैक्स", "डेप्थ", "कलर ग्रेडिंग"),
+            summary = "साधारण फ़ोटो को असली WebGL डेप्थ-पैरालैक्स (depthshot.js) और FFmpeg फिल्म-ग्रेड (finish.py, flash_check.py, contact_sheet.py) से फ़िल्मी लुक दें।",
+            workflowSteps = "1) पहले cinecodeMotionAutoEdit(action='get_skill', skillName='cinematic-still-to-film/SKILL.md') पढ़ें 2) export_cinematic_kit चलाकर स्क्रिप्ट व टेम्पलेट निकालें 3) 4GB RAM फ़ोन पर हल्का FFmpeg finish.py + flash_check.py उपयोग करें (भारी PyTorch/Blender की आवश्यकता नहीं) 4) साफ़ फ़्रेम (बिना सबटाइटल) व संतुलित ऑडियो जांचें।"
         )
     )
 

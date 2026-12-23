@@ -83,6 +83,15 @@ object MyraaMotionAutoEditor {
             trimSilence = false,
             bgmVolume = 0.14,
             description = "देसी हॉरर कहानी 2D एनिमेशन व स्क्रिप्ट: डरावने देसी पात्र, ईविल स्वैप, लाल फ्लैश, ड्रोन व साफ़ फ़्रेम (बिना सबटाइटल विकल्प व श्रीराम आवाज़ सिंक)।"
+        ),
+        CINEMATIC_FILM(
+            id = "cinematic_film",
+            defaultFormat = MyraaVideoTools.VideoAspectFormat.SHORTS_9_16,
+            speed = 1.00,
+            zoomFactor = 1.06,
+            trimSilence = false,
+            bgmVolume = 0.16,
+            description = "सिनेमैटिक फ़िल्म शॉट (Shot Director + Still-to-Film): सटीक कैमरा मूवमेंट, कूल-शैडो/वॉर्म-हाइलाइट कलर ग्रेड, हल्का ग्रेन/विग्नेट व साफ़ फ़्रेम (बिना सबटाइटल)।"
         );
 
         companion object {
@@ -92,6 +101,10 @@ object MyraaMotionAutoEditor {
                     k.contains("horror") || k.contains("bhoot") || k.contains("darawni") ||
                         k.contains("chudail") || k.contains("munjya") || k.contains("brahmarakshas") ||
                         k.contains("हॉरर") || k.contains("भूत") || k.contains("डरावनी") || k.contains("चुड़ैल") || k.contains("चुडैल") -> DESI_HORROR
+                    k.contains("cinematic") || k.contains("shot") || k.contains("parallax") ||
+                        k.contains("depth") || k.contains("2.5d") || k.contains("still-to-film") ||
+                        k.contains("still to film") || k.contains("film finish") ||
+                        k.contains("सिनेमैटिक") || k.contains("पैरालैक्स") || k.contains("फोटो से वीडियो") -> CINEMATIC_FILM
                     k.contains("talking") || k.contains("head") || k.contains("reel") -> TALKING_HEAD
                     k.contains("pauranik") || k.contains("bhakti") || k.contains("story") -> PAURANIK_STORY
                     k.contains("doc") || k.contains("long") || k.contains("16:9") -> DOCUMENTARY_LONG
@@ -142,6 +155,11 @@ object MyraaMotionAutoEditor {
             "export_horror", "export_horror_kit", "desi_horror_kit" -> exportDesiHorrorKitJson(
                 context = context,
                 topic = topic.ifBlank { "desi-horror-kahani" },
+                targetDir = outputDir
+            )
+            "export_cinematic", "export_cinematic_kit", "cinematic_kit" -> exportCinematicKitJson(
+                context = context,
+                topic = topic.ifBlank { "cinematic-film" },
                 targetDir = outputDir
             )
             "render_horror", "render_horror_story", "horror_video" -> renderDesiHorrorStoryJson(
@@ -395,6 +413,44 @@ object MyraaMotionAutoEditor {
     }
 
     /**
+     * Exports both lightweight cinematic skills (`cinematic-shot-director` and `cinematic-still-to-film`)
+     * into [targetDir] for immediate camera prompt planning, WebGL parallax preview, and FFmpeg film finishing.
+     */
+    fun exportCinematicKitJson(
+        context: Context,
+        topic: String = "cinematic-film",
+        targetDir: String = ""
+    ): JSONObject {
+        val safeName = CineCodeTopicNaming.sanitizeFileStem(topic.ifBlank { "cinematic-film" }, 48)
+        val baseDir = File(
+            targetDir.trim().ifBlank { "/sdcard/CineCode-AI/cinematic_projects/$safeName" }
+        )
+        return runCatching {
+            val directorDir = File(baseDir, "shot-director")
+            val filmDir = File(baseDir, "still-to-film")
+            val directorFiles = exportBundledSkillTree(context, "cinematic-shot-director", directorDir)
+            val filmFiles = exportBundledSkillTree(context, "cinematic-still-to-film", filmDir)
+            val allFiles = directorFiles + filmFiles
+            JSONObject()
+                .put("ok", true)
+                .put("brand", "CineCode Cinematic Studio (Shriram Nag)")
+                .put("projectDir", baseDir.absolutePath)
+                .put("shotDirectorSkillPath", File(directorDir, "SKILL.md").absolutePath)
+                .put("stillToFilmSkillPath", File(filmDir, "SKILL.md").absolutePath)
+                .put("finishScriptPath", File(filmDir, "scripts/finish.py").absolutePath)
+                .put("flashCheckScriptPath", File(filmDir, "scripts/flash_check.py").absolutePath)
+                .put("depthShotJsPath", File(filmDir, "assets/depthshot.js").absolutePath)
+                .put("filesCount", allFiles.size)
+                .put("files", JSONArray(allFiles))
+                .put("message", "सिनेमैटिक डायरेक्टर व स्टिल-टू-फिल्म स्किल किट तैयार है (${allFiles.size} फ़ाइलें): ${baseDir.absolutePath}")
+        }.getOrElse { err ->
+            JSONObject()
+                .put("ok", false)
+                .put("error", "सिनेमैटिक स्किल निर्यात विफल: ${err.message}")
+        }
+    }
+
+    /**
      * Renders a 2D animated Desi Horror Kahani video inside a Topic-named workspace using `hk_render.py`
      * with live updates in [MyraaVisualTimelineTracker], clean visual frames (`burnCaptions=false` default),
      * MP4 `-metadata title=<Topic>`, and auto-save to `Downloads/CineCode-AI/`.
@@ -631,6 +687,22 @@ object MyraaMotionAutoEditor {
                 }
             q.contains("arushi") || q.contains("voice") || q.contains("आरुषि") ->
                 "arushi-voice-assistant/SKILL.md"
+            q.contains("still-to-film") || q.contains("still to film") || q.contains("parallax") ||
+                q.contains("depth") || q.contains("पैरालैक्स") || q.contains("फोटो से वीडियो") ->
+                when {
+                    q.contains("finish") || q.contains("grade") -> "cinematic-still-to-film/references/finishing.md"
+                    q.contains("pipeline") -> "cinematic-still-to-film/references/pipeline.md"
+                    else -> "cinematic-still-to-film/SKILL.md"
+                }
+            q.contains("cinematic") || q.contains("shot") || q.contains("camera") ||
+                q.contains("सिनेमैटिक") || q.contains("शॉट") ->
+                when {
+                    q.contains("move") -> "cinematic-shot-director/references/moves.md"
+                    q.contains("cheat") -> "cinematic-shot-director/references/cheat-sheets.md"
+                    q.contains("time") || q.contains("space") || q.contains("beat") -> "cinematic-shot-director/references/time-and-space.md"
+                    q.contains("template") -> "cinematic-shot-director/references/templates.md"
+                    else -> "cinematic-shot-director/SKILL.md"
+                }
             else -> raw.trim()
         }
     }
