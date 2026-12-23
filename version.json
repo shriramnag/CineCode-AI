@@ -7,15 +7,15 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341203,
-    "version_name": "2.0.9-beta.16",
+    "version_code": 341204,
+    "version_name": "2.0.9-beta.17",
     "changelog": [
+      "fix(ci-test): isolate PATH with coreutils symlinks in curl-default downloader test",
       "fix(ci-gate): parse binary AXML minSdk/targetSdk directly and broaden aapt2 regex",
       "merge: fix agyHubUrl Flow read in ChatScreen",
       "merge: integrate verified Option 1 Hybrid AI graphic-novel horror pipeline",
       "merge: update verified ModernHorrorPluginTest on feature/myraa-integration",
-      "feat(unified-chat,myraa): integrate verified 5-year creator/boss lock & unified AI chat router",
-      "feat(skills): integrate verified Desi Horror 2D Studio & Arushi voice upgrades from feature/horror-and-arushi-skills"
+      "feat(unified-chat,myraa): integrate verified 5-year creator/boss lock & unified AI chat router"
     ]
   }
 }
