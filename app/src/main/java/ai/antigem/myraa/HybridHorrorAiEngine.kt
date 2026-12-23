@@ -60,13 +60,23 @@ object HybridHorrorAiEngine {
         "https://router.huggingface.co/hf-inference/models/stabilityai/stable-diffusion-xl-base-1.0"
     private const val LIVE_PORTRAIT_BASE =
         "https://klingteam-liveportrait.hf.space"
+    private const val LTX_DISTILLED_BASE =
+        "https://lightricks-ltx-video-distilled.hf.space"
+    private const val LTX_BACKUP_BASE =
+        "https://deeprat-ltx-video-zerogpu-optimized.hf.space"
+    private const val WAV2LIP_VIDEO_BASE =
+        "https://fffiloni-latentsync.hf.space"
+    private const val WAV2LIP_IMAGE_BASE =
+        "https://pragnakalp-wav2lip-zerogpu.hf.space"
+    private const val DEFAULT_VIDEO_NEG_PROMPT =
+        "worst quality, blurry, jittery, distorted face, extra limbs, watermark, subtitles, text overlay"
 
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(65, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(95, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
     enum class HorrorComicPreset(
@@ -145,6 +155,14 @@ object HybridHorrorAiEngine {
         val cutoutCharPath: String? = null,
         val providerUsed: String = "",
         val livePortraitMouthPath: String? = null,
+        val error: String? = null
+    )
+
+    data class AnimatedVideoResult(
+        val ok: Boolean,
+        val videoPath: String? = null,
+        val providerUsed: String = "",
+        val usedOfflineFallback: Boolean = false,
         val error: String? = null
     )
 
@@ -485,6 +503,326 @@ object HybridHorrorAiEngine {
         outFile
     } catch (_: Throwable) {
         null
+    }
+
+    /**
+     * Full-body Image-to-Video animation via 100% free Hugging Face LTX-Video Spaces
+     * with automatic multi-provider rotation and zero-crash offline fallback reporting.
+     */
+    suspend fun animateImageToVideo(
+        context: Context,
+        imagePath: String,
+        motionPrompt: String,
+        aspectRatio: String = "16:9",
+        durationSec: Int = 3,
+        workDir: File? = null
+    ): AnimatedVideoResult = withContext(Dispatchers.IO) {
+        val srcFile = File(imagePath)
+        if (!srcFile.exists()) {
+            return@withContext AnimatedVideoResult(
+                ok = false,
+                usedOfflineFallback = true,
+                error = "स्रोत चित्र नहीं मिला; ऑफ़लाइन मोशन इंजन चालू रहेगा।"
+            )
+        }
+        val outDir = (workDir ?: File(context.filesDir, "modern_horror_hybrid")).apply { mkdirs() }
+        val token = loadHfToken(context)
+        val (wUi, hUi) = if (aspectRatio.trim() == "9:16") 512 to 704 else 704 to 512
+        val uploadJpg = File(outDir, "i2v_src_${System.currentTimeMillis()}.jpg")
+        val promptClean = motionPrompt.ifBlank {
+            ModernHorrorPlugin.buildDefaultMotionPrompt("mummy")
+        }
+        val errors = mutableListOf<String>()
+
+        try {
+            prepareScaledJpeg(srcFile, uploadJpg, max(wUi, hUi))
+            val providers = listOf(
+                Triple("LTX-Video HF", LTX_DISTILLED_BASE, false),
+                Triple("LTX-ZeroGPU Backup", LTX_BACKUP_BASE, true)
+            )
+            for ((label, base, hasSlowMoFlag) in providers) {
+                val res = runCatching {
+                    val remoteImg = gradioUploadFile(base, "/gradio_api", uploadJpg, "image/jpeg", token)
+                    val data = JSONArray().apply {
+                        put(promptClean)
+                        put(DEFAULT_VIDEO_NEG_PROMPT)
+                        put(JSONObject().put("path", remoteImg).put("meta", JSONObject().put("_type", "gradio.FileData")))
+                        put(JSONObject.NULL)
+                        put(hUi)
+                        put(wUi)
+                        put("image-to-video")
+                        put(durationSec.coerceIn(2, 4))
+                        put(9)
+                        put(Random.nextInt(1, 999_999))
+                        put(true)
+                        put(1)
+                        put(true)
+                        if (hasSlowMoFlag) put(false)
+                    }
+                    val outMp4 = File(outDir, "ai_i2v_${System.currentTimeMillis()}.mp4")
+                    gradioCallAndDownloadVideo(base, "/gradio_api", "image_to_video", data, outMp4, token)
+                }
+                res.getOrNull()?.takeIf { it.exists() && it.length() > 1024 }?.let { file ->
+                    return@withContext AnimatedVideoResult(
+                        ok = true,
+                        videoPath = file.absolutePath,
+                        providerUsed = label
+                    )
+                } ?: res.exceptionOrNull()?.let { errors += "$label: ${it.message}" }
+            }
+        } finally {
+            runCatching { uploadJpg.delete() }
+        }
+
+        AnimatedVideoResult(
+            ok = false,
+            usedOfflineFallback = true,
+            error = "AI वीडियो API व्यस्त/ऑफ़लाइन (${errors.joinToString(" | ").take(120)}) — ऑफ़लाइन Canvas/Python इंजन उपयोग होगा।"
+        )
+    }
+
+    /**
+     * Route animated clip or portrait + voiceover WAV/MP3 through free Hugging Face Wav2Lip Spaces.
+     */
+    suspend fun lipSyncMediaWithAudio(
+        context: Context,
+        mediaPath: String,
+        isVideo: Boolean,
+        audioPath: String,
+        workDir: File? = null
+    ): AnimatedVideoResult = withContext(Dispatchers.IO) {
+        val mediaFile = File(mediaPath)
+        val audioFile = File(audioPath)
+        if (!mediaFile.exists() || !audioFile.exists()) {
+            return@withContext AnimatedVideoResult(
+                ok = false,
+                usedOfflineFallback = true,
+                error = "लिप-सिंक मीडिया या ऑडियो नहीं मिला; ऑफ़लाइन माउथ-सिंक उपयोग होगा।"
+            )
+        }
+        val outDir = (workDir ?: File(context.filesDir, "modern_horror_hybrid")).apply { mkdirs() }
+        val token = loadHfToken(context)
+
+        val attempt = runCatching {
+            val outMp4 = File(outDir, "ai_lipsync_${System.currentTimeMillis()}.mp4")
+            if (isVideo) {
+                val rv = gradioUploadFile(WAV2LIP_VIDEO_BASE, "/gradio_api", mediaFile, "video/mp4", token)
+                val ra = gradioUploadFile(WAV2LIP_VIDEO_BASE, "/gradio_api", audioFile, "audio/wav", token)
+                val data = JSONArray().apply {
+                    put(JSONObject().put("path", rv).put("meta", JSONObject().put("_type", "gradio.FileData")))
+                    put(JSONObject().put("path", ra).put("meta", JSONObject().put("_type", "gradio.FileData")))
+                }
+                gradioCallAndDownloadVideo(WAV2LIP_VIDEO_BASE, "/gradio_api", "generate_lip_sync_video", data, outMp4, token) to "LatentSync Video HF"
+            } else {
+                val ri = gradioUploadFile(WAV2LIP_IMAGE_BASE, "", mediaFile, "image/jpeg", token)
+                val ra = gradioUploadFile(WAV2LIP_IMAGE_BASE, "", audioFile, "audio/wav", token)
+                val data = JSONArray().apply {
+                    put(JSONObject().put("path", ri).put("meta", JSONObject().put("_type", "gradio.FileData")))
+                    put(JSONObject().put("path", ra).put("meta", JSONObject().put("_type", "gradio.FileData")))
+                }
+                gradioCallAndDownloadVideo(WAV2LIP_IMAGE_BASE, "/call/r", "run_infrence", data, outMp4, token, callPrefix = "") to "Wav2Lip Image HF"
+            }
+        }
+        attempt.getOrNull()?.let { (file, provider) ->
+            if (file.exists() && file.length() > 1024) {
+                return@withContext AnimatedVideoResult(
+                    ok = true,
+                    videoPath = file.absolutePath,
+                    providerUsed = provider
+                )
+            }
+        }
+        AnimatedVideoResult(
+            ok = false,
+            usedOfflineFallback = true,
+            error = "Wav2Lip व्यस्त/चेहरा स्पष्ट नहीं (${attempt.exceptionOrNull()?.message?.take(90) ?: "fallback"}) — ऑफ़लाइन विज़ेम सक्रिय।"
+        )
+    }
+
+    /**
+     * One-tap orchestrator: I2V Full-Body Motion (LTX-Video) -> Voice Lip-Sync (Wav2Lip) with
+     * zero-crash fallback preservation of whichever stage succeeded or local offline engine.
+     */
+    suspend fun generateFullBodyHorrorClip(
+        context: Context,
+        imagePath: String,
+        motionPrompt: String,
+        audioPath: String? = null,
+        aspectRatio: String = "16:9",
+        workDir: File? = null
+    ): AnimatedVideoResult {
+        val i2v = animateImageToVideo(
+            context = context,
+            imagePath = imagePath,
+            motionPrompt = motionPrompt,
+            aspectRatio = aspectRatio,
+            durationSec = 3,
+            workDir = workDir
+        )
+        val hasAudio = !audioPath.isNullOrBlank() && File(audioPath).exists()
+        if (i2v.ok && !i2v.videoPath.isNullOrBlank()) {
+            if (!hasAudio) return i2v
+            val synced = lipSyncMediaWithAudio(
+                context = context,
+                mediaPath = i2v.videoPath,
+                isVideo = true,
+                audioPath = audioPath!!,
+                workDir = workDir
+            )
+            return if (synced.ok) {
+                synced.copy(providerUsed = "${i2v.providerUsed} + ${synced.providerUsed}")
+            } else {
+                // Keep full-body animated video even if Wav2Lip skipped face/quota
+                i2v.copy(providerUsed = "${i2v.providerUsed} (लिप-सिंक ऑफ़लाइन बैकअप)")
+            }
+        }
+        if (hasAudio) {
+            val imgSynced = lipSyncMediaWithAudio(
+                context = context,
+                mediaPath = imagePath,
+                isVideo = false,
+                audioPath = audioPath!!,
+                workDir = workDir
+            )
+            if (imgSynced.ok) return imgSynced
+        }
+        return i2v
+    }
+
+    private fun prepareScaledJpeg(src: File, dst: File, maxDim: Int) {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(src.absolutePath, opts)
+        var sample = 1
+        while (max(opts.outWidth, opts.outHeight) / sample > maxDim * 2) {
+            sample *= 2
+        }
+        val bmp = BitmapFactory.decodeFile(
+            src.absolutePath,
+            BitmapFactory.Options().apply { inSampleSize = sample }
+        ) ?: throw IllegalStateException("Bitmap decode failed")
+        try {
+            val scale = maxDim.toFloat() / max(1, max(bmp.width, bmp.height)).toFloat()
+            val outBmp = if (scale < 0.99f) {
+                Bitmap.createScaledBitmap(
+                    bmp,
+                    max(64, (bmp.width * scale).toInt()),
+                    max(64, (bmp.height * scale).toInt()),
+                    true
+                )
+            } else bmp
+            try {
+                FileOutputStream(dst).use { fos -> outBmp.compress(Bitmap.CompressFormat.JPEG, 90, fos) }
+            } finally {
+                if (outBmp !== bmp) outBmp.recycle()
+            }
+        } finally {
+            bmp.recycle()
+        }
+    }
+
+    private fun gradioUploadFile(
+        base: String,
+        prefix: String,
+        file: File,
+        mimeType: String,
+        hfToken: String?
+    ): String {
+        val req = Request.Builder()
+            .url("$base$prefix/upload")
+            .header("User-Agent", "CineCode-AI/2.0")
+            .apply { if (!hfToken.isNullOrBlank()) header("Authorization", "Bearer $hfToken") }
+            .post(
+                MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("files", file.name, file.asRequestBody(mimeType.toMediaType()))
+                    .build()
+            )
+            .build()
+        return httpClient.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw IllegalStateException("Upload HTTP ${resp.code}: ${raw.take(100)}")
+            JSONArray(raw).getString(0)
+        }
+    }
+
+    private fun gradioCallAndDownloadVideo(
+        base: String,
+        filePrefix: String,
+        endpoint: String,
+        dataArray: JSONArray,
+        outFile: File,
+        hfToken: String?,
+        callPrefix: String = filePrefix
+    ): File {
+        val callBody = JSONObject().put("data", dataArray).toString()
+        val callReq = Request.Builder()
+            .url("$base$callPrefix/call/$endpoint")
+            .header("User-Agent", "CineCode-AI/2.0")
+            .apply { if (!hfToken.isNullOrBlank()) header("Authorization", "Bearer $hfToken") }
+            .post(callBody.toRequestBody(JSON_MEDIA))
+            .build()
+        val eventId = httpClient.newCall(callReq).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw IllegalStateException("Call HTTP ${resp.code}: ${raw.take(100)}")
+            JSONObject(raw).getString("event_id")
+        }
+
+        val sseReq = Request.Builder()
+            .url("$base$callPrefix/call/$endpoint/$eventId")
+            .header("User-Agent", "CineCode-AI/2.0")
+            .apply { if (!hfToken.isNullOrBlank()) header("Authorization", "Bearer $hfToken") }
+            .get()
+            .build()
+        val sseText = httpClient.newCall(sseReq).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw IllegalStateException("SSE HTTP ${resp.code}")
+            raw
+        }
+
+        var lastEvent = ""
+        val candidates = linkedSetOf<String>()
+        for (line in sseText.lines()) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("event:")) lastEvent = trimmed.removePrefix("event:").trim()
+            if (trimmed.startsWith("data:")) {
+                val payload = trimmed.removePrefix("data:").trim()
+                if (payload.isBlank() || payload == "null") continue
+                val arr = runCatching { JSONArray(payload) }.getOrNull() ?: continue
+                val obj = arr.optJSONObject(0) ?: continue
+                val vObj = obj.optJSONObject("video") ?: obj
+                vObj.optString("url").takeIf { it.startsWith("http") }?.let { candidates += it }
+                vObj.optString("path").takeIf { it.isNotBlank() }?.let { p ->
+                    if (filePrefix.isNotBlank()) candidates += "$base$filePrefix/file=$p"
+                    candidates += "$base/file=$p"
+                    candidates += "$base/file=${p.trimStart('/')}"
+                }
+            }
+        }
+        if (lastEvent == "error" || candidates.isEmpty()) {
+            throw IllegalStateException("Space $endpoint event=$lastEvent")
+        }
+
+        var lastDlErr: Exception? = null
+        for (dlUrl in candidates) {
+            try {
+                val dlReq = Request.Builder()
+                    .url(dlUrl)
+                    .header("User-Agent", "CineCode-AI/2.0")
+                    .apply { if (!hfToken.isNullOrBlank()) header("Authorization", "Bearer $hfToken") }
+                    .get()
+                    .build()
+                httpClient.newCall(dlReq).execute().use { resp ->
+                    if (!resp.isSuccessful) throw IllegalStateException("Download HTTP ${resp.code}")
+                    resp.body?.byteStream()?.use { inp ->
+                        FileOutputStream(outFile).use { out -> inp.copyTo(out) }
+                    } ?: throw IllegalStateException("Empty video stream")
+                }
+                if (outFile.exists() && outFile.length() >= 1024) return outFile
+            } catch (ex: Exception) {
+                lastDlErr = ex
+            }
+        }
+        throw lastDlErr ?: IllegalStateException("Failed to download output media")
     }
 
     /**

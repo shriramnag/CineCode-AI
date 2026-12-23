@@ -653,6 +653,10 @@ object MyraaMotionAutoEditor {
             val previewOut = File(workRoot, "preview.jpg")
             val pyBin = resolveTermuxPython()
             val renderPy = File(skillDir, "scripts/hk_render.py")
+            val hfTokenEnv = HybridHorrorAiEngine.loadHfToken(context)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { mapOf("HF_TOKEN" to it) }
+                ?: emptyMap()
 
             MyraaVisualTimelineTracker.pushStep(
                 progress = 0.35f,
@@ -677,7 +681,14 @@ object MyraaMotionAutoEditor {
             MyraaVisualTimelineTracker.updateBlockStatus("horror_bgm", MyraaVisualTimelineTracker.BlockStatus.ACTIVE)
             MyraaVisualTimelineTracker.pushStep(
                 progress = 0.62f,
-                currentActionLabel = if (burnCaptions) "रेंडर: हॉरर ड्रोन + वॉयस (कैप्शन चालू)" else "रेंडर: हॉरर ड्रोन + वॉयस (साफ़ फ़्रेम)",
+                currentActionLabel = when {
+                    modernCfg.aiMotionVideoEnabled && !modernCfg.offlineFallbackOnly && burnCaptions ->
+                        "रेंडर: AI फुल-बॉडी एनीमेशन + लिप-सिंक + वॉयस मर्ज (कैप्शन)"
+                    modernCfg.aiMotionVideoEnabled && !modernCfg.offlineFallbackOnly ->
+                        "रेंडर: AI फुल-बॉडी एनीमेशन + लिप-सिंक व स्मार्ट मर्ज"
+                    burnCaptions -> "रेंडर: हॉरर ड्रोन + वॉयस (कैप्शन चालू)"
+                    else -> "रेंडर: हॉरर ड्रोन + वॉयस (साफ़ फ़्रेम)"
+                },
                 iconTag = "AUDIO",
                 logMessage = "48kHz वॉयस-सिंक, ड्रोन व साउंड इफ़ेक्ट रेंडर जारी",
                 thumbPath = thumbPath
@@ -696,7 +707,7 @@ object MyraaMotionAutoEditor {
             )
             if (draft) cmd += listOf("--max-seconds", "120")
 
-            val (exitCode, logs) = runProcessLines(cmd, workRoot)
+            val (exitCode, logs) = runProcessLines(cmd, workRoot, extraEnv = hfTokenEnv)
             if (exitCode != 0 || !outFile.exists()) {
                 val errLine = logs.lastOrNull { it.isNotBlank() } ?: "Python Pillow/NumPy या FFmpeg त्रुटि (exit=$exitCode)"
                 MyraaVisualTimelineTracker.finishSession(
@@ -760,9 +771,14 @@ object MyraaMotionAutoEditor {
         return if (termuxPy.canExecute()) termuxPy.absolutePath else "python3"
     }
 
-    private fun runProcessLines(cmd: List<String>, cwd: File): Pair<Int, List<String>> {
+    private fun runProcessLines(
+        cmd: List<String>,
+        cwd: File,
+        extraEnv: Map<String, String> = emptyMap()
+    ): Pair<Int, List<String>> {
         val pb = ProcessBuilder(cmd).directory(cwd).redirectErrorStream(true)
         pb.environment().putIfAbsent("PATH", "/data/data/ai.antigem/files/usr/bin:/system/bin")
+        extraEnv.forEach { (k, v) -> if (v.isNotBlank()) pb.environment()[k] = v }
         val proc = pb.start()
         val lines = proc.inputStream.bufferedReader().readLines()
         val code = proc.waitFor()

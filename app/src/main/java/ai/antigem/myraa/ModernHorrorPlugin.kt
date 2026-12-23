@@ -91,7 +91,13 @@ object ModernHorrorPlugin {
         val faceMouthX: Float = 0.50f,
         val faceMouthY: Float = 0.60f,
         val faceEyesY: Float = 0.44f,
-        val faceEyeSpan: Float = 0.14f
+        val faceEyeSpan: Float = 0.14f,
+        // Full-Body AI Image-to-Video + Wav2Lip + Offline Fallback
+        val aiMotionVideoEnabled: Boolean = true,
+        val aiLipSyncVideoEnabled: Boolean = true,
+        val aiVideoMotionPrompt: String = "",
+        val animatedClipPath: String = "",
+        val offlineFallbackOnly: Boolean = false
     ) {
         /** Serialize cleanly without relying on Android `org.json` stubs in JVM unit tests. */
         fun toJsonString(): String {
@@ -128,7 +134,12 @@ object ModernHorrorPlugin {
                 append("\"faceMouthX\":").append(f(faceMouthX)).append(',')
                 append("\"faceMouthY\":").append(f(faceMouthY)).append(',')
                 append("\"faceEyesY\":").append(f(faceEyesY)).append(',')
-                append("\"faceEyeSpan\":").append(f(faceEyeSpan))
+                append("\"faceEyeSpan\":").append(f(faceEyeSpan)).append(',')
+                append("\"aiMotionVideoEnabled\":").append(aiMotionVideoEnabled).append(',')
+                append("\"aiLipSyncVideoEnabled\":").append(aiLipSyncVideoEnabled).append(',')
+                append("\"aiVideoMotionPrompt\":").append(s(aiVideoMotionPrompt)).append(',')
+                append("\"animatedClipPath\":").append(s(animatedClipPath)).append(',')
+                append("\"offlineFallbackOnly\":").append(offlineFallbackOnly)
                 append('}')
             }
         }
@@ -188,7 +199,12 @@ object ModernHorrorPlugin {
                     faceMouthX = extractFloat(json, "faceMouthX", def.faceMouthX, 0.15f, 0.85f),
                     faceMouthY = extractFloat(json, "faceMouthY", def.faceMouthY, 0.20f, 0.88f),
                     faceEyesY = extractFloat(json, "faceEyesY", def.faceEyesY, 0.12f, 0.72f),
-                    faceEyeSpan = extractFloat(json, "faceEyeSpan", def.faceEyeSpan, 0.05f, 0.35f)
+                    faceEyeSpan = extractFloat(json, "faceEyeSpan", def.faceEyeSpan, 0.05f, 0.35f),
+                    aiMotionVideoEnabled = extractBool(json, "aiMotionVideoEnabled", def.aiMotionVideoEnabled),
+                    aiLipSyncVideoEnabled = extractBool(json, "aiLipSyncVideoEnabled", def.aiLipSyncVideoEnabled),
+                    aiVideoMotionPrompt = extractString(json, "aiVideoMotionPrompt", def.aiVideoMotionPrompt, allowEmpty = true),
+                    animatedClipPath = extractString(json, "animatedClipPath", def.animatedClipPath, allowEmpty = true),
+                    offlineFallbackOnly = extractBool(json, "offlineFallbackOnly", def.offlineFallbackOnly)
                 )
             }
         }
@@ -248,6 +264,15 @@ object ModernHorrorPlugin {
     fun applyToStoryJson(storyObj: JSONObject, config: ModernHorrorConfig) {
         val pluginObj = JSONObject(config.toJsonString())
         storyObj.put("modern_2d_plugin", pluginObj)
+    }
+
+    /** Build concise English motion prompt for free Hugging Face LTX-Video I2V Spaces. */
+    fun buildDefaultMotionPrompt(kindId: String, customPrompt: String = ""): String {
+        val trimmed = customPrompt.trim()
+        if (trimmed.isNotEmpty()) return trimmed
+        val kind = CharacterKind.fromId(kindId)
+        return "2D graphic-novel horror animation of ${kind.id}, trembling shoulders and neck, blinking fearful eyes, " +
+            "natural shivering hand gestures and finger movement, fluttering clothes and hair, drifting eerie cold fog, flickering moonlight"
     }
 
     /**

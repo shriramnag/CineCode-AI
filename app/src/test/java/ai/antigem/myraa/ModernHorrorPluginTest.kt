@@ -38,12 +38,20 @@ class ModernHorrorPluginTest {
         assertTrue(html.contains("round_o"))
         assertTrue(html.contains("setHybridAssets"))
         assertTrue(html.contains("renderHybridScene"))
+        assertTrue(html.contains("solve2BoneIK"))
+        assertTrue(html.contains("renderPuppetLayersSheet"))
+        assertTrue(html.contains("sliceHybridCutoutParts"))
+        assertTrue(html.contains("EYE BLINK (OPEN / HALF / CLOSED)"))
+        assertTrue(html.contains("LIP-SYNC (CLOSED / AH / OH / EE)"))
     }
 
     @Test
     fun pythonRigAndRenderOptInHookExistCleanly() {
         val modernPy = resolveRepoFile("app/src/main/assets/cinecode_motion_skills/desi-horror-kahani-video/scripts/hk_modern_rig.py").readText()
         assertTrue(modernPy.contains("class RiggedCharAssets"))
+        assertTrue(modernPy.contains("def solve_2bone_ik"))
+        assertTrue(modernPy.contains("def _draw_leg_sprite"))
+        assertTrue(modernPy.contains("half_blink_img"))
         assertTrue(modernPy.contains("def extract_lipsync_timeline"))
         assertTrue(modernPy.contains("def build_flashlight_sprite"))
         assertTrue(modernPy.contains("def build_fog_strip"))
@@ -51,15 +59,27 @@ class ModernHorrorPluginTest {
 
         val hybridPy = resolveRepoFile("app/src/main/assets/cinecode_motion_skills/desi-horror-kahani-video/scripts/hk_hybrid_comic.py").readText()
         assertTrue(hybridPy.contains("def is_hybrid_enabled"))
+        assertTrue(hybridPy.contains("def slice_cutout_into_puppet_parts"))
+        assertTrue(hybridPy.contains("half_blink_patch"))
         assertTrue(hybridPy.contains("def render_hybrid_shot"))
 
         val renderPy = resolveRepoFile("app/src/main/assets/cinecode_motion_skills/desi-horror-kahani-video/scripts/hk_render.py").readText()
         assertTrue(renderPy.contains("import hk_modern_rig as MR"))
         assertTrue(renderPy.contains("import hk_hybrid_comic as HC"))
+        assertTrue(renderPy.contains("import hk_ai_video_pipeline as AI_VID"))
         assertTrue(renderPy.contains("MR.is_modern_enabled(st, sh)"))
         assertTrue(renderPy.contains("HC.is_hybrid_enabled(st, sh)"))
+        assertTrue(renderPy.contains("AI_VID.is_ai_video_enabled(st, sh)"))
         // Legacy fallback path preserved verbatim
         assertTrue(renderPy.contains("build_still(st, sh, swap=bool(sh.get(\"swap\")))"))
+
+        val aiVidPy = resolveRepoFile("app/src/main/assets/cinecode_motion_skills/desi-horror-kahani-video/scripts/hk_ai_video_pipeline.py").readText()
+        assertTrue(aiVidPy.contains("def is_ai_video_enabled"))
+        assertTrue(aiVidPy.contains("def _video_has_real_motion"))
+        assertTrue(aiVidPy.contains("def render_ai_video_shot"))
+        assertTrue(aiVidPy.contains("def _run_offline_fallback"))
+        assertTrue(aiVidPy.contains("ltx-video-distilled"))
+        assertTrue(aiVidPy.contains("wav2lip"))
     }
 
     @Test
@@ -188,5 +208,31 @@ class ModernHorrorPluginTest {
         assertTrue(shortsPrompt.contains("no subtitles"))
         assertEquals(576 to 1024, HybridHorrorAiEngine.dimensionsForAspect("9:16"))
         assertEquals(1024 to 576, HybridHorrorAiEngine.dimensionsForAspect("16:9"))
+    }
+
+    @Test
+    fun fullBodyAiVideoAndLipSyncConfigRoundTripAndPromptWork() {
+        val cfg = ModernHorrorPlugin.ModernHorrorConfig(
+            enabled = true,
+            characterKind = ModernHorrorPlugin.CharacterKind.BOY.id,
+            hybridMode = true,
+            aiMotionVideoEnabled = true,
+            aiLipSyncVideoEnabled = false,
+            aiVideoMotionPrompt = "trembling hands holding blanket tightly in misty dark room",
+            animatedClipPath = "/data/user/0/ai.cinecod/files/ai_i2v_clip.mp4",
+            offlineFallbackOnly = true
+        )
+        val restored = ModernHorrorPlugin.ModernHorrorConfig.fromJsonString(cfg.toJsonString())
+        assertTrue(restored.aiMotionVideoEnabled)
+        assertFalse(restored.aiLipSyncVideoEnabled)
+        assertTrue(restored.offlineFallbackOnly)
+        assertEquals("trembling hands holding blanket tightly in misty dark room", restored.aiVideoMotionPrompt)
+        assertEquals("/data/user/0/ai.cinecod/files/ai_i2v_clip.mp4", restored.animatedClipPath)
+
+        val defaultPrompt = ModernHorrorPlugin.buildDefaultMotionPrompt("chudail", "")
+        assertTrue(defaultPrompt.contains("chudail"))
+        assertTrue(defaultPrompt.contains("fog"))
+        val customPrompt = ModernHorrorPlugin.buildDefaultMotionPrompt("boy", "custom eerie sway")
+        assertEquals("custom eerie sway", customPrompt)
     }
 }

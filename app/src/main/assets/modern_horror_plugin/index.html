@@ -113,6 +113,7 @@
         <button type="button" class="btn" id="btnPickAudio">🎵 ऑडियो सिंक</button>
         <button type="button" class="btn scare" id="btnScare">⚡ डरावना शॉक</button>
         <button type="button" class="btn" id="btnSkeleton">🦴 बोन रिग</button>
+        <button type="button" class="btn" id="btnPuppetSplit">🧩 पपेट लेयर्स</button>
       </div>
       <input type="file" id="audioInput" accept="audio/*" hidden>
     </div>
@@ -134,6 +135,7 @@
   const btnPickAudio = document.getElementById("btnPickAudio");
   const btnScare = document.getElementById("btnScare");
   const btnSkeleton = document.getElementById("btnSkeleton");
+  const btnPuppetSplit = document.getElementById("btnPuppetSplit");
   const audioInput = document.getElementById("audioInput");
 
   const CFG = {
@@ -158,6 +160,7 @@
     cameraPan: true,
     cameraShake: true,
     showSkeletonMesh: true,
+    showPuppetLayers: false,
     aspectRatio: "16:9",
     hybridMode: false,
     faceMouthX: 0.50,
@@ -170,7 +173,8 @@
     sceneImg: null,
     charImg: null,
     readyScene: false,
-    readyChar: false
+    readyChar: false,
+    parts: null
   };
 
   const CHAR_PALETTES = {
@@ -185,10 +189,10 @@
   };
 
   const VISEME_LABELS = {
-    closed: "बंद",
-    slightly_open: "हल्का",
-    wide_open: "खुला",
-    round_o: "गोल (O)"
+    closed: "बंद (CLOSED)",
+    slightly_open: "ई (EE)",
+    wide_open: "आ (AH)",
+    round_o: "ओ (OH)"
   };
 
   const STATE = {
@@ -209,9 +213,11 @@
     shakeTrauma: 0,
     scareFlash: 0,
     blinkProgress: 0,
+    blinkState: "open", // "open" | "half" | "closed"
     nextBlinkAt: 2.2,
     lightX: 0.25,
     lightY: 0.28,
+    torchTip: null,
     pointerDown: false,
     demoPlaying: false,
     audioPlaying: false
@@ -442,6 +448,13 @@
   });
   btnSkeleton.classList.toggle("active", CFG.showSkeletonMesh);
 
+  btnPuppetSplit.addEventListener("click", () => {
+    CFG.showPuppetLayers = !CFG.showPuppetLayers;
+    btnPuppetSplit.classList.toggle("active", CFG.showPuppetLayers);
+    notifyHost({ event: "toggle_puppet_layers", showPuppetLayers: CFG.showPuppetLayers });
+  });
+  btnPuppetSplit.classList.toggle("active", !!CFG.showPuppetLayers);
+
   audioInput.addEventListener("change", (ev) => {
     const file = ev.target.files && ev.target.files[0];
     if (!file) return;
@@ -450,81 +463,202 @@
     notifyHost({ event: "audio_loaded", name: file.name });
   });
 
-  // --------------------------------------------------- Cel-Shaded Character Rig Renderer
+  // --------------------------------------------------- 2-Bone Analytical IK & Cel-Shaded Corridor
+  function solve2BoneIK(dx, dy, len1, len2, bendDir) {
+    const rawDist = Math.hypot(dx, dy) || 0.001;
+    const minD = Math.abs(len1 - len2) + 2;
+    const maxD = (len1 + len2) * 0.99;
+    const d = Math.max(minD, Math.min(maxD, rawDist));
+    const cosA = Math.max(-1, Math.min(1, (len1 * len1 + d * d - len2 * len2) / (2 * len1 * d)));
+    const cosB = Math.max(-1, Math.min(1, (len1 * len1 + len2 * len2 - d * d) / (2 * len1 * len2)));
+    const base = Math.atan2(-dx, dy);
+    const a1 = base - bendDir * Math.acos(cosA);
+    const a2 = bendDir * (Math.PI - Math.acos(cosB));
+    return { a1, a2 };
+  }
+
   function drawBackground(W, H, t) {
-    const sky = ctx.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, "#0b0f1c");
-    sky.addColorStop(0.58, "#161b2e");
-    sky.addColorStop(1, "#090b12");
-    ctx.fillStyle = sky;
+    const wallGrad = ctx.createLinearGradient(0, 0, W, H);
+    wallGrad.addColorStop(0, "#0b111c");
+    wallGrad.addColorStop(0.55, "#151d2d");
+    wallGrad.addColorStop(1, "#080b11");
+    ctx.fillStyle = wallGrad;
     ctx.fillRect(0, 0, W, H);
 
-    // Moonlit window / haveli arch behind character
-    const wx = W * 0.5, wy = H * 0.34;
-    const ww = W * 0.22, wh = H * 0.38;
-    const moonGlow = ctx.createRadialGradient(wx, wy, 10, wx, wy, ww * 1.4);
-    moonGlow.addColorStop(0, "rgba(120, 165, 235, 0.24)");
-    moonGlow.addColorStop(1, "rgba(15, 20, 35, 0)");
-    ctx.fillStyle = moonGlow;
+    // Haunted arched haveli hallway depth (back corridor + eerie shadow figure)
+    const hallX = W * 0.72, hallY = H * 0.44;
+    const hallW = W * 0.24, hallH = H * 0.56;
+    const mistG = ctx.createRadialGradient(hallX, hallY, 10, hallX, hallY, hallW * 1.1);
+    mistG.addColorStop(0, "rgba(110, 165, 220, 0.22)");
+    mistG.addColorStop(1, "rgba(10, 14, 24, 0)");
+    ctx.fillStyle = mistG;
     ctx.fillRect(0, 0, W, H);
 
-    ctx.fillStyle = "#1c2a44";
+    ctx.fillStyle = "#121a2a";
     ctx.beginPath();
-    ctx.moveTo(wx - ww * 0.5, wy + wh * 0.5);
-    ctx.lineTo(wx - ww * 0.5, wy - wh * 0.1);
-    ctx.arc(wx, wy - wh * 0.1, ww * 0.5, Math.PI, 0);
-    ctx.lineTo(wx + ww * 0.5, wy + wh * 0.5);
+    ctx.moveTo(hallX - hallW * 0.42, hallY + hallH * 0.46);
+    ctx.lineTo(hallX - hallW * 0.42, hallY - hallH * 0.08);
+    ctx.arc(hallX, hallY - hallH * 0.08, hallW * 0.42, Math.PI, 0);
+    ctx.lineTo(hallX + hallW * 0.42, hallY + hallH * 0.46);
     ctx.closePath();
     ctx.fill();
 
-    // Window mullions
-    ctx.strokeStyle = "#0e121e";
-    ctx.lineWidth = Math.max(3, W * 0.005);
+    // Shadow silhouette with faint glowing eyes in corridor mist
+    const ghostSway = Math.sin(t * 1.4) * W * 0.004;
+    ctx.fillStyle = "rgba(7, 9, 14, 0.86)";
     ctx.beginPath();
-    ctx.moveTo(wx, wy - wh * 0.6); ctx.lineTo(wx, wy + wh * 0.5);
-    ctx.moveTo(wx - ww * 0.5, wy + wh * 0.05); ctx.lineTo(wx + ww * 0.5, wy + wh * 0.05);
-    ctx.stroke();
+    ctx.ellipse(hallX + ghostSway, hallY - hallH * 0.04, hallW * 0.13, hallH * 0.09, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(hallX - hallW * 0.18 + ghostSway, hallY + hallH * 0.05);
+    ctx.lineTo(hallX + hallW * 0.18 + ghostSway, hallY + hallH * 0.05);
+    ctx.lineTo(hallX + hallW * 0.24 + ghostSway, hallY + hallH * 0.45);
+    ctx.lineTo(hallX - hallW * 0.24 + ghostSway, hallY + hallH * 0.45);
+    ctx.closePath();
+    ctx.fill();
+    [-1, 1].forEach((s) => {
+      ctx.fillStyle = CFG.glowEyesMode === "blue" ? "rgba(96, 195, 255, 0.9)" : "rgba(255, 58, 72, 0.9)";
+      ctx.beginPath();
+      ctx.arc(hallX + ghostSway + s * hallW * 0.045, hallY - hallH * 0.05, Math.max(1.8, W * 0.003), 0, Math.PI * 2);
+      ctx.fill();
+    });
 
-    // Floor perspective strip
-    const floorGrad = ctx.createLinearGradient(0, H * 0.72, 0, H);
-    floorGrad.addColorStop(0, "#141821");
-    floorGrad.addColorStop(1, "#07080d");
+    // Left Haunted Wooden + Iron-Barred Haveli Door ("कमरा 7 - बंद")
+    const dx = W * 0.03, dy = H * 0.12, dw = W * 0.22, dh = H * 0.72;
+    ctx.fillStyle = "#2b1e19";
+    ctx.strokeStyle = "#0b090a";
+    ctx.lineWidth = Math.max(2, W * 0.004);
+    ctx.fillRect(dx, dy, dw, dh);
+    ctx.strokeRect(dx, dy, dw, dh);
+    ctx.fillStyle = "#110d0d";
+    ctx.fillRect(dx + dw * 0.14, dy + dh * 0.10, dw * 0.72, dh * 0.34);
+    ctx.strokeStyle = "#2f3846";
+    ctx.lineWidth = Math.max(1.5, W * 0.003);
+    for (let i = 1; i <= 4; i++) {
+      const bx = dx + dw * 0.14 + (dw * 0.72 * i) / 5;
+      ctx.beginPath(); ctx.moveTo(bx, dy + dh * 0.10); ctx.lineTo(bx, dy + dh * 0.44); ctx.stroke();
+    }
+    // Rustic wooden warning plank
+    ctx.fillStyle = "#7a5b3b";
+    ctx.fillRect(dx + dw * 0.16, dy + dh * 0.49, dw * 0.68, dh * 0.08);
+    ctx.fillStyle = "#1a100c";
+    ctx.font = `bold ${Math.max(8, Math.round(dw * 0.11))}px system-ui,sans-serif`;
+    ctx.textAlign = "center";
+    ctx.fillText("कमरा 7 - बंद", dx + dw * 0.5, dy + dh * 0.545);
+    ctx.textAlign = "left";
+
+    // Cobwebs corners
+    ctx.strokeStyle = "rgba(180, 195, 215, 0.22)";
+    ctx.lineWidth = 1.2;
+    for (let a = 0; a <= 4; a++) {
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(W * 0.16, (a / 4) * H * 0.22); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(W, 0); ctx.lineTo(W * 0.84, (a / 4) * H * 0.22); ctx.stroke();
+    }
+
+    // Cracked tile perspective floor
+    const floorGrad = ctx.createLinearGradient(0, H * 0.76, 0, H);
+    floorGrad.addColorStop(0, "#151a25");
+    floorGrad.addColorStop(1, "#07090e");
     ctx.fillStyle = floorGrad;
-    ctx.fillRect(0, H * 0.72, W, H * 0.28);
+    ctx.fillRect(0, H * 0.76, W, H * 0.24);
 
-    // Subtle lightning flash
     if (STATE.scareFlash > 0.01) {
-      ctx.fillStyle = `rgba(220, 235, 255, ${(STATE.scareFlash * 0.35).toFixed(3)})`;
+      ctx.fillStyle = `rgba(220, 235, 255, ${(STATE.scareFlash * 0.38).toFixed(3)})`;
       ctx.fillRect(0, 0, W, H);
     }
   }
 
-  function drawArm(x, y, len1, len2, a1, a2, sleeveCol, skinCol, strokeW) {
+  function drawArm(x, y, len1, len2, a1, a2, sleeveCol, skinCol, strokeW, holdFlashlight) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(a1);
-    // Upper arm
     ctx.fillStyle = sleeveCol;
-    ctx.strokeStyle = "rgba(0,0,0,0.65)";
+    ctx.strokeStyle = "#0b0d12";
     ctx.lineWidth = strokeW;
     ctx.beginPath();
-    ctx.roundRect(-strokeW * 1.9, 0, strokeW * 3.8, len1, strokeW * 1.8);
+    ctx.roundRect(-strokeW * 1.95, 0, strokeW * 3.9, len1, strokeW * 1.8);
     ctx.fill();
     ctx.stroke();
 
     ctx.translate(0, len1);
+    const elbowX = x - Math.sin(a1) * len1;
+    const elbowY = y + Math.cos(a1) * len1;
     ctx.rotate(a2);
-    // Forearm
     ctx.fillStyle = skinCol;
     ctx.beginPath();
     ctx.roundRect(-strokeW * 1.45, 0, strokeW * 2.9, len2, strokeW * 1.4);
     ctx.fill();
     ctx.stroke();
+
     // Hand palm
+    const hy = len2 + strokeW * 1.2;
     ctx.beginPath();
-    ctx.ellipse(0, len2 + strokeW * 1.4, strokeW * 1.8, strokeW * 2.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, hy, strokeW * 1.8, strokeW * 2.1, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+
+    let tip = null;
+    if (holdFlashlight) {
+      // Tactical flashlight barrel angled out of fist toward doorway
+      ctx.save();
+      ctx.translate(0, hy);
+      ctx.rotate(Math.PI * 0.45);
+      ctx.fillStyle = "#2b3240";
+      ctx.beginPath();
+      ctx.roundRect(-strokeW * 1.2, -strokeW * 3.8, strokeW * 2.4, strokeW * 5.2, strokeW * 0.6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#4b5568";
+      ctx.beginPath();
+      ctx.roundRect(-strokeW * 1.6, -strokeW * 4.8, strokeW * 3.2, strokeW * 1.3, strokeW * 0.4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#fff2b2";
+      ctx.beginPath();
+      ctx.ellipse(0, -strokeW * 4.85, strokeW * 1.3, strokeW * 0.55, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      const totalAng = a1 + a2;
+      const wx = elbowX - Math.sin(totalAng) * (len2 + strokeW * 1.2);
+      const wy = elbowY + Math.cos(totalAng) * (len2 + strokeW * 1.2);
+      const beamDir = totalAng + Math.PI * 0.45 - Math.PI * 0.5;
+      tip = { x: wx + Math.cos(beamDir) * strokeW * 5.0, y: wy + Math.sin(beamDir) * strokeW * 5.0, angle: beamDir };
+    }
+    ctx.restore();
+    return tip;
+  }
+
+  function drawLeg(hipX, hipY, len1, len2, a1, a2, pantCol, sw, side) {
+    ctx.save();
+    ctx.translate(hipX, hipY);
+    ctx.rotate(a1);
+    ctx.fillStyle = pantCol;
+    ctx.strokeStyle = "#080a0e";
+    ctx.lineWidth = sw;
+    // Thigh
+    ctx.beginPath();
+    ctx.roundRect(-sw * 2.2, 0, sw * 4.4, len1, sw * 1.8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.translate(0, len1);
+    ctx.rotate(a2);
+    // Calf
+    ctx.fillStyle = pantCol;
+    ctx.beginPath();
+    ctx.roundRect(-sw * 1.85, 0, sw * 3.7, len2, sw * 1.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Detailed sneaker
+    ctx.fillStyle = "#5d6259";
+    ctx.beginPath();
+    ctx.roundRect(side < 0 ? -sw * 3.3 : -sw * 1.8, len2 - sw * 0.5, sw * 5.1, sw * 2.3, sw * 1.1);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#e8e8e4";
+    ctx.fillRect(side < 0 ? -sw * 3.1 : -sw * 1.6, len2 + sw * 1.25, sw * 4.7, sw * 0.5);
     ctx.restore();
   }
 
@@ -548,14 +682,36 @@
       }
       ctx.stroke();
     } else if (viseme === "round_o") {
+      // OH Phoneme
       ctx.fillStyle = "#320b12";
       ctx.beginPath();
-      ctx.ellipse(0, 0, mw * 0.45, ry * 0.13, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, mw * 0.45, ry * 0.14, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = "#f2ebe4";
+      ctx.fillRect(-mw * 0.25, -ry * 0.11, mw * 0.5, ry * 0.045);
+      ctx.stroke();
+    } else if (viseme === "slightly_open") {
+      // EE Phoneme (teeth grin showing both upper & lower rows)
+      const openW = mw * 0.94, openH = ry * 0.088;
+      ctx.fillStyle = "#f2ebe4";
+      ctx.beginPath();
+      ctx.roundRect(-openW, -openH, openW * 2, openH * 2, 4);
+      ctx.fill();
+      ctx.strokeStyle = "#4d2226";
+      ctx.lineWidth = Math.max(1.2, rx * 0.02);
+      ctx.beginPath();
+      ctx.moveTo(-openW * 0.85, 0);
+      ctx.lineTo(openW * 0.85, 0);
+      ctx.stroke();
+      ctx.strokeStyle = "#2b1316";
+      ctx.lineWidth = Math.max(1.8, rx * 0.032);
+      ctx.beginPath();
+      ctx.roundRect(-openW, -openH, openW * 2, openH * 2, 4);
       ctx.stroke();
     } else {
-      const openH = viseme === "wide_open" ? ry * 0.19 : ry * 0.095;
-      const openW = viseme === "wide_open" ? mw * 0.92 : mw * 0.78;
+      // AH Phoneme (wide open jaw + teeth + tongue)
+      const openH = viseme === "wide_open" ? ry * 0.20 : ry * 0.11;
+      const openW = viseme === "wide_open" ? mw * 0.92 : mw * 0.80;
       ctx.fillStyle = "#360a10";
       ctx.beginPath();
       ctx.ellipse(0, openH * 0.35, openW, openH, 0, 0, Math.PI * 2);
@@ -578,13 +734,14 @@
     ctx.restore();
   }
 
-  function drawEyesAndBrows(hx, hy, rx, ry, pal, t, blinkAmt) {
+  function drawEyesAndBrows(hx, hy, rx, ry, pal, t, blinkAmt, eyeStateOverride) {
     const isGlow = CFG.glowEyesMode !== "off" || pal.demonic;
     const eyeGlowCol = CFG.glowEyesMode === "blue" ? "#38bdf8" : "#ff2e43";
     const eyeY = hy - ry * 0.04;
     const eyeDist = rx * 0.38;
     const erx = rx * 0.21;
-    const ery = ry * 0.13 * (1 - blinkAmt * 0.92);
+    const effBlink = eyeStateOverride === "closed" ? 1.0 : (eyeStateOverride === "half" ? 0.52 : (eyeStateOverride === "open" ? 0.0 : blinkAmt));
+    const ery = ry * 0.13 * (1 - Math.min(0.92, effBlink * 0.92));
 
     [-1, 1].forEach((side) => {
       const ex = hx + side * eyeDist;
@@ -675,18 +832,19 @@
       ctx.fill();
     }
 
-    // 2. Legs (Walking Stride)
-    const stride = CFG.walking ? walkPhase * rx * 0.55 : 0;
-    [-1, 1].forEach((side) => {
-      const lx = cx + side * rx * 0.45 + (side === -1 ? stride : -stride) * 0.4;
-      ctx.fillStyle = "#161a24";
-      ctx.strokeStyle = "#080a0e";
-      ctx.lineWidth = sw;
-      ctx.beginPath();
-      ctx.roundRect(lx - rx * 0.26, footY - h * 0.34, rx * 0.52, h * 0.34, 8);
-      ctx.fill();
-      ctx.stroke();
-    });
+    // 2. Articulated 2-Bone IK Legs (Thigh -> Knee -> Calf -> Sneaker)
+    const stride = CFG.walking ? walkPhase * rx * 0.65 : 0;
+    const legLen1 = h * 0.175, legLen2 = h * 0.175;
+    const hipY = footY - h * 0.34 + torsoLift * 0.4;
+    const pantCol = "#202b3d";
+    const lHip = { x: cx - rx * 0.52 + trembleX * 0.3, y: hipY };
+    const rHip = { x: cx + rx * 0.52 + trembleX * 0.3, y: hipY };
+    const lLegIK = solve2BoneIK(-stride * 0.85, legLen1 + legLen2 - (CFG.walking ? Math.max(0, walkPhase) * 16 * baseScale : 4 * baseScale), legLen1, legLen2, -1);
+    const rLegIK = solve2BoneIK(stride * 0.85, legLen1 + legLen2 - (CFG.walking ? Math.max(0, -walkPhase) * 16 * baseScale : 4 * baseScale), legLen1, legLen2, 1);
+    drawLeg(lHip.x, lHip.y, legLen1, legLen2, lLegIK.a1, lLegIK.a2, pantCol, sw * 0.82, -1);
+    drawLeg(rHip.x, rHip.y, legLen1, legLen2, rLegIK.a1, rLegIK.a2, pantCol, sw * 0.82, 1);
+    const lKnee = { x: lHip.x - Math.sin(lLegIK.a1) * legLen1, y: lHip.y + Math.cos(lLegIK.a1) * legLen1 };
+    const rKnee = { x: rHip.x - Math.sin(rLegIK.a1) * legLen1, y: rHip.y + Math.cos(rLegIK.a1) * legLen1 };
 
     // 3. Back Hair / Saree Pallu Layer
     if (pal.pallu) {
@@ -710,19 +868,24 @@
       ctx.fill();
     }
 
-    // 4. Arms (Rigged Back-Layer / Speaking Hand Gestures)
+    // 4. Arms (2-Bone IK + Torch Held in Left Hand + Scared Defensive Gesture in Right Hand)
     const talkGain = CFG.handGestures ? STATE.smoothAmp * 0.65 : 0;
-    const armLen1 = h * 0.19;
-    const armLen2 = h * 0.16;
-    const lA1 = 0.28 + walkPhase * 0.22 - talkGain * (0.45 + 0.2 * Math.sin(t * 6.4));
-    const lA2 = -0.35 - talkGain * (0.55 + 0.25 * Math.cos(t * 7.8));
-    const rA1 = -0.28 - walkPhase * 0.22 + talkGain * (0.48 + 0.2 * Math.cos(t * 5.9));
-    const rA2 = 0.35 + talkGain * (0.55 + 0.25 * Math.sin(t * 7.2));
-
+    const armLen1 = h * 0.185;
+    const armLen2 = h * 0.165;
     const lShoulder = { x: hx - rx * 1.26, y: hy + ry * 1.24 };
     const rShoulder = { x: hx + rx * 1.26, y: hy + ry * 1.24 };
-    drawArm(lShoulder.x, lShoulder.y, armLen1, armLen2, lA1, lA2, pal.cloth, pal.skin, sw * 0.8);
-    drawArm(rShoulder.x, rShoulder.y, armLen1, armLen2, rA1, rA2, pal.cloth, pal.skin, sw * 0.8);
+    const torchAimX = (STATE.lightX - 0.5) * W * 0.36 - armLen1 * 0.95 + trembleX * 1.2;
+    const torchAimY = armLen1 * 0.92 + Math.sin(t * 2.6) * 12 * baseScale;
+    const lIK = solve2BoneIK(torchAimX, torchAimY, armLen1, armLen2, -1);
+    const lA1 = lIK.a1 + walkPhase * 0.12 - talkGain * 0.15;
+    const lA2 = lIK.a2;
+    const rIK = solve2BoneIK(armLen1 * 0.85 - talkGain * 18 * baseScale, armLen1 * 0.55 - Math.abs(Math.sin(t * 5.2)) * 10 * baseScale, armLen1, armLen2, 1);
+    const rA1 = rIK.a1 - walkPhase * 0.15 + talkGain * 0.25 * Math.cos(t * 5.9);
+    const rA2 = rIK.a2 + talkGain * 0.35 * Math.sin(t * 7.2);
+
+    const torchTip = drawArm(lShoulder.x, lShoulder.y, armLen1, armLen2, lA1, lA2, pal.cloth, pal.skin, sw * 0.8, CFG.flashlightEnabled);
+    if (torchTip) STATE.torchTip = torchTip;
+    drawArm(rShoulder.x, rShoulder.y, armLen1, armLen2, rA1, rA2, pal.cloth, pal.skin, sw * 0.8, false);
 
     // 5. Torso (Cel-Shaded Volume)
     ctx.save();
@@ -817,9 +980,17 @@
       ctx.fill();
     }
 
-    // Blink State
+    // Scared brow sweat drop
+    if (CFG.mood === "scared" && !pal.demonic) {
+      ctx.fillStyle = "rgba(186, 230, 253, 0.85)";
+      ctx.beginPath();
+      ctx.ellipse(-rx * 0.56, -ry * 0.16 + Math.sin(t * 6) * 1.5, rx * 0.04, ry * 0.08, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3-State Blink Eye Controller (OPEN -> HALF -> CLOSED)
     const blinkAmt = CFG.blinking ? STATE.blinkProgress : 0;
-    drawEyesAndBrows(0, 0, rx, ry, pal, t, blinkAmt);
+    drawEyesAndBrows(0, 0, rx, ry, pal, t, blinkAmt, CFG.blinking ? STATE.blinkState : "open");
 
     // Nose cel line
     ctx.strokeStyle = pal.skinShadow;
@@ -845,7 +1016,7 @@
 
     return {
       root: { x: cx, y: footY },
-      hips: { x: cx + trembleX * 0.4, y: footY - h * 0.34 + torsoLift * 0.4 },
+      hips: { x: cx + trembleX * 0.4, y: hipY },
       chest: { x: hx, y: hy + ry * 1.3 },
       head: { x: hx, y: hy },
       jaw: { x: hx, y: hy + ry * 0.45 },
@@ -853,6 +1024,8 @@
       rShoulder,
       lElbow: { x: lShoulder.x - Math.sin(lA1) * armLen1, y: lShoulder.y + Math.cos(lA1) * armLen1 },
       rElbow: { x: rShoulder.x - Math.sin(rA1) * armLen1, y: rShoulder.y + Math.cos(rA1) * armLen1 },
+      lKnee,
+      rKnee,
       rx, ry, headTilt
     };
   }
@@ -885,21 +1058,20 @@
       ctx.fill();
     });
 
-    // Volumetric Flashlight Beam Cone
+    // Volumetric Flashlight Beam Cone anchored to handheld torch when active!
     if (CFG.flashlightEnabled && CFG.flashlightIntensity > 0.02) {
-      const ox = W * STATE.lightX;
-      const oy = H * STATE.lightY;
-      const tx = W * 0.5;
-      const ty = H * 0.54;
-      const ang = Math.atan2(ty - oy, tx - ox);
-      const dist = Math.hypot(tx - ox, ty - oy) * 1.75;
-      const spread = 0.28;
+      const tip = STATE.torchTip;
+      const ox = tip ? tip.x : W * STATE.lightX;
+      const oy = tip ? tip.y : H * STATE.lightY;
+      const ang = tip ? Math.PI : Math.atan2(H * 0.54 - oy, W * 0.14 - ox);
+      const dist = Math.max(W * 0.55, W * 0.72);
+      const spread = 0.26;
 
       ctx.save();
       ctx.globalCompositeOperation = "screen";
       const beam = ctx.createRadialGradient(ox, oy, 8, ox, oy, dist);
-      const alpha = 0.34 * CFG.flashlightIntensity;
-      beam.addColorStop(0, `rgba(255, 232, 180, ${(alpha * 1.35).toFixed(3)})`);
+      const alpha = 0.40 * CFG.flashlightIntensity;
+      beam.addColorStop(0, `rgba(255, 236, 178, ${Math.min(0.85, alpha * 1.5).toFixed(3)})`);
       beam.addColorStop(0.55, `rgba(220, 205, 165, ${(alpha * 0.55).toFixed(3)})`);
       beam.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = beam;
@@ -919,6 +1091,112 @@
     ctx.fillRect(0, 0, W, H);
   }
 
+  function sliceHybridCutoutParts(img) {
+    try {
+      const iw = img.naturalWidth || img.width, ih = img.height || img.naturalHeight;
+      if (!iw || !ih) return null;
+      const makeSlice = (x0, y0, w, h) => {
+        const c = document.createElement("canvas");
+        c.width = iw; c.height = ih;
+        const g = c.getContext("2d");
+        g.save();
+        g.beginPath();
+        g.rect(x0 * iw, y0 * ih, w * iw, h * ih);
+        g.clip();
+        g.drawImage(img, 0, 0);
+        g.restore();
+        return c;
+      };
+      return {
+        head: makeSlice(0, 0, 1, 0.38),
+        torso: makeSlice(0.24, 0.34, 0.52, 0.34),
+        armL: makeSlice(0, 0.34, 0.30, 0.36),
+        armR: makeSlice(0.70, 0.34, 0.30, 0.36),
+        legs: makeSlice(0, 0.64, 1, 0.36)
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function renderPuppetLayersSheet(W, H, t) {
+    // Blueprint grid panel on Left half showcasing Puppet Split, 3-state Eye Blink & 4 Phonemes!
+    const pw = Math.floor(W * 0.48);
+    ctx.fillStyle = "#0b1420";
+    ctx.fillRect(0, 0, pw, H);
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.12)";
+    ctx.lineWidth = 1;
+    for (let x = 0; x < pw; x += 24) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+    for (let y = 0; y < H; y += 24) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(pw, y); ctx.stroke(); }
+
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = `bold ${Math.max(10, Math.round(W * 0.015))}px system-ui,sans-serif`;
+    ctx.fillText("2D PUPPET LAYERS & CYAN RIG JOINTS", 14, 24);
+
+    // Draw articulated mini puppet left-center
+    ctx.save();
+    ctx.translate(-pw * 0.38, 12);
+    const savedPan = CFG.cameraPan;
+    CFG.cameraPan = false;
+    const bones = renderCharacter(pw * 1.15, H, t);
+    CFG.cameraPan = savedPan;
+    ctx.restore();
+
+    // Eye Blink 3-Frame Inspector Box (OPEN | HALF | CLOSED)
+    const pal = CHAR_PALETTES[CFG.characterKind] || CHAR_PALETTES.mummy;
+    const bx = pw * 0.50, bw = pw * 0.46, by = 38, bh = H * 0.24;
+    ctx.fillStyle = "rgba(18, 28, 42, 0.88)";
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(bx, by, bw, bh); ctx.strokeRect(bx, by, bw, bh);
+    ctx.fillStyle = "#a8c7fa";
+    ctx.font = `bold ${Math.max(9, Math.round(bw * 0.065))}px system-ui,sans-serif`;
+    ctx.fillText("EYE BLINK (OPEN / HALF / CLOSED)", bx + 8, by + 16);
+    ["open", "half", "closed"].forEach((st, idx) => {
+      const cx = bx + bw * (0.20 + idx * 0.30), cy = by + bh * 0.54;
+      const active = STATE.blinkState === st;
+      if (active) {
+        ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = 2;
+        ctx.strokeRect(cx - bw * 0.12, cy - bh * 0.22, bw * 0.24, bh * 0.44);
+      }
+      ctx.fillStyle = st === "closed" ? pal.skin : "#f5f4f0";
+      ctx.beginPath(); ctx.ellipse(cx, cy, bw * 0.08, st === "half" ? bh * 0.07 : (st === "closed" ? 2 : bh * 0.12), 0, 0, Math.PI * 2); ctx.fill();
+      if (st !== "closed") {
+        ctx.fillStyle = "#201612";
+        ctx.beginPath(); ctx.arc(cx, cy, Math.max(2.5, bw * 0.028), 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = active ? "#22d3ee" : "#94a3b8";
+      ctx.font = `${Math.max(8, Math.round(bw * 0.055))}px system-ui,sans-serif`;
+      ctx.fillText(st.toUpperCase(), cx - 14, by + bh - 8);
+    });
+
+    // Lip-Sync 4-Shape Inspector Box (CLOSED | AH | OH | EE)
+    const ly = by + bh + 12, lh = H * 0.24;
+    ctx.fillStyle = "rgba(18, 28, 42, 0.88)";
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+    ctx.fillRect(bx, ly, bw, lh); ctx.strokeRect(bx, ly, bw, lh);
+    ctx.fillStyle = "#a8c7fa";
+    ctx.font = `bold ${Math.max(9, Math.round(bw * 0.065))}px system-ui,sans-serif`;
+    ctx.fillText("LIP-SYNC (CLOSED / AH / OH / EE)", bx + 8, ly + 16);
+    [["closed", "CLOSED"], ["wide_open", "AH"], ["round_o", "OH"], ["slightly_open", "EE"]].forEach(([vk, lbl], idx) => {
+      const mx = bx + bw * (0.14 + idx * 0.24), my = ly + lh * 0.54;
+      const active = STATE.viseme === vk;
+      if (active) {
+        ctx.strokeStyle = "#ff4b5c"; ctx.lineWidth = 2;
+        ctx.strokeRect(mx - bw * 0.10, my - lh * 0.22, bw * 0.20, lh * 0.44);
+      }
+      drawMouth(mx, my - (bw * 0.14 * 0.44), bw * 0.14, bw * 0.16, vk, CFG.mood);
+      ctx.fillStyle = active ? "#fb7185" : "#94a3b8";
+      ctx.font = `${Math.max(8, Math.round(bw * 0.055))}px system-ui,sans-serif`;
+      ctx.fillText(lbl, mx - 12, ly + lh - 8);
+    });
+
+    // Vertical Neon Divider
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(pw - 2, 0, 3, H);
+    return bones;
+  }
+
   function updateSvgSkeletonMesh(bones, camTransform) {
     if (!CFG.showSkeletonMesh || !bones) {
       if (svgMesh.innerHTML !== "") svgMesh.innerHTML = "";
@@ -933,13 +1211,14 @@
     const hd = toSvg(bones.head), jw = toSvg(bones.jaw);
     const ls = toSvg(bones.lShoulder), rs = toSvg(bones.rShoulder);
     const le = toSvg(bones.lElbow), re = toSvg(bones.rElbow);
+    const lk = bones.lKnee ? toSvg(bones.lKnee) : r;
+    const rk = bones.rKnee ? toSvg(bones.rKnee) : r;
     const rxSvg = ((bones.rx * scale / W) * 960).toFixed(1);
     const rySvg = ((bones.ry * scale / H) * 540).toFixed(1);
 
     svgMesh.innerHTML = `
-      <g stroke="#38bdf8" stroke-width="1.4" stroke-dasharray="4 3" fill="none" opacity="0.62">
-        <ellipse cx="${hd.x}" cy="${hd.y}" rx="${rxSvg}" ry="${rySvg}"/>
-        <line x1="${r.x}" y1="${r.y}" x2="${hp.x}" y2="${hp.y}"/>
+      <g stroke="#22d3ee" stroke-width="1.6" fill="none" opacity="0.72">
+        <ellipse cx="${hd.x}" cy="${hd.y}" rx="${rxSvg}" ry="${rySvg}" stroke-dasharray="4 3"/>
         <line x1="${hp.x}" y1="${hp.y}" x2="${ch.x}" y2="${ch.y}"/>
         <line x1="${ch.x}" y1="${ch.y}" x2="${hd.x}" y2="${hd.y}"/>
         <line x1="${hd.x}" y1="${hd.y}" x2="${jw.x}" y2="${jw.y}" stroke="#ff4b5c"/>
@@ -947,17 +1226,23 @@
         <line x1="${ch.x}" y1="${ch.y}" x2="${rs.x}" y2="${rs.y}"/>
         <line x1="${ls.x}" y1="${ls.y}" x2="${le.x}" y2="${le.y}"/>
         <line x1="${rs.x}" y1="${rs.y}" x2="${re.x}" y2="${re.y}"/>
+        <line x1="${hp.x}" y1="${hp.y}" x2="${lk.x}" y2="${lk.y}"/>
+        <line x1="${hp.x}" y1="${hp.y}" x2="${rk.x}" y2="${rk.y}"/>
+        <line x1="${lk.x}" y1="${lk.y}" x2="${r.x}" y2="${r.y}"/>
+        <line x1="${rk.x}" y1="${rk.y}" x2="${r.x}" y2="${r.y}"/>
       </g>
-      <g fill="#f5c451" stroke="#0f1117" stroke-width="1.2">
-        <circle cx="${r.x}" cy="${r.y}" r="3.5"/>
-        <circle cx="${hp.x}" cy="${hp.y}" r="4"/>
-        <circle cx="${ch.x}" cy="${ch.y}" r="4"/>
-        <circle cx="${hd.x}" cy="${hd.y}" r="4.5"/>
-        <circle cx="${jw.x}" cy="${jw.y}" r="3.5" fill="#ff4b5c"/>
-        <circle cx="${ls.x}" cy="${ls.y}" r="3.5"/>
-        <circle cx="${rs.x}" cy="${rs.y}" r="3.5"/>
-        <circle cx="${le.x}" cy="${le.y}" r="3"/>
-        <circle cx="${re.x}" cy="${re.y}" r="3"/>
+      <g fill="#22d3ee" stroke="#082f49" stroke-width="1.4">
+        <circle cx="${r.x}" cy="${r.y}" r="3.8"/>
+        <circle cx="${hp.x}" cy="${hp.y}" r="4.2"/>
+        <circle cx="${ch.x}" cy="${ch.y}" r="4.2"/>
+        <circle cx="${hd.x}" cy="${hd.y}" r="4.8"/>
+        <circle cx="${jw.x}" cy="${jw.y}" r="3.6" fill="#ff4b5c"/>
+        <circle cx="${ls.x}" cy="${ls.y}" r="3.8"/>
+        <circle cx="${rs.x}" cy="${rs.y}" r="3.8"/>
+        <circle cx="${le.x}" cy="${le.y}" r="3.4"/>
+        <circle cx="${re.x}" cy="${re.y}" r="3.4"/>
+        <circle cx="${lk.x}" cy="${lk.y}" r="3.4"/>
+        <circle cx="${rk.x}" cy="${rk.y}" r="3.4"/>
       </g>`;
   }
 
@@ -1005,7 +1290,23 @@
         ctx.ellipse(W * 0.5, H * 0.95, dw * 0.35, 18 * baseScale, 0, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.drawImage(HYBRID.charImg, px, py, dw, dh);
+      if (HYBRID.parts) {
+        const talkSwing = CFG.handGestures ? STATE.smoothAmp * 0.14 : 0;
+        const armSwingL = (CFG.walking ? Math.sin(t * 5.2) * 0.12 : 0.04 * Math.sin(t * 2.5)) - talkSwing * Math.sin(t * 6.5);
+        const armSwingR = -(CFG.walking ? Math.sin(t * 5.2) * 0.12 : 0.04 * Math.cos(t * 2.5)) + talkSwing * Math.cos(t * 5.9);
+        const headRot = breathPhase * 0.015 + STATE.smoothAmp * 0.03 * Math.sin(t * 5.5);
+
+        ctx.drawImage(HYBRID.parts.legs, px, py + (CFG.walking ? Math.abs(walkPhase) * 4 : 0), dw, dh);
+        const shLx = px + dw * 0.28, shLy = py + dh * 0.36;
+        ctx.save(); ctx.translate(shLx, shLy); ctx.rotate(armSwingL); ctx.drawImage(HYBRID.parts.armL, -dw * 0.28, -dh * 0.36, dw, dh); ctx.restore();
+        const shRx = px + dw * 0.72, shRy = py + dh * 0.36;
+        ctx.save(); ctx.translate(shRx, shRy); ctx.rotate(armSwingR); ctx.drawImage(HYBRID.parts.armR, -dw * 0.72, -dh * 0.36, dw, dh); ctx.restore();
+        ctx.drawImage(HYBRID.parts.torso, px, py, dw, dh);
+        const neckX = px + dw * 0.5, neckY = py + dh * 0.35;
+        ctx.save(); ctx.translate(neckX, neckY); ctx.rotate(headRot); ctx.drawImage(HYBRID.parts.head, -dw * 0.5, -dh * 0.35, dw, dh); ctx.restore();
+      } else {
+        ctx.drawImage(HYBRID.charImg, px, py, dw, dh);
+      }
     }
 
     const mx = W * CFG.faceMouthX + dx;
@@ -1015,7 +1316,7 @@
     const rxFace = W * 0.042;
     const ryFace = rxFace * 1.15;
 
-    // Lip-sync overlay onto comic mouth landmark (only visibly opens/rounds on speech)
+    // Lip-sync overlay onto comic mouth landmark (CLOSED / AH / OH / EE)
     if (CFG.lipSyncEnabled && STATE.viseme !== "closed") {
       ctx.save();
       ctx.translate(mx, my);
@@ -1028,9 +1329,15 @@
         ctx.strokeStyle = "#160a0c";
         ctx.lineWidth = Math.max(1.5, rxFace * 0.05);
         ctx.stroke();
+      } else if (STATE.viseme === "slightly_open") {
+        const ow = mw * 0.94, oh = ryFace * 0.10;
+        ctx.fillStyle = "#ece6de";
+        ctx.beginPath(); ctx.roundRect(-ow, -oh, ow * 2, oh * 2, 3); ctx.fill();
+        ctx.strokeStyle = "#2b1316"; ctx.lineWidth = Math.max(1.4, rxFace * 0.04);
+        ctx.beginPath(); ctx.roundRect(-ow, -oh, ow * 2, oh * 2, 3); ctx.stroke();
       } else {
-        const openH = STATE.viseme === "wide_open" ? ryFace * 0.22 : ryFace * 0.11;
-        const openW = STATE.viseme === "wide_open" ? mw * 0.92 : mw * 0.78;
+        const openH = ryFace * 0.22;
+        const openW = mw * 0.92;
         ctx.fillStyle = "#2c090e";
         ctx.beginPath();
         ctx.ellipse(0, openH * 0.25, openW, openH, 0, 0, Math.PI * 2);
@@ -1047,16 +1354,17 @@
       ctx.restore();
     }
 
-    // Blink lids or glowing demon eyes at eye landmarks
-    const blinkAmt = CFG.blinking ? STATE.blinkProgress : 0;
+    // 3-State Blink lids (OPEN / HALF / CLOSED) or glowing eyes at eye landmarks
+    const bState = CFG.blinking ? STATE.blinkState : "open";
     const isGlow = CFG.glowEyesMode !== "off";
     [-1, 1].forEach((side) => {
       const ex = mx + side * eHalf;
       const erx = rxFace * 0.28;
-      if (blinkAmt > 0.35 && blinkAmt < 1.45) {
+      if (bState === "closed" || bState === "half") {
+        const lidH = bState === "closed" ? erx * 0.65 : erx * 0.34;
         ctx.fillStyle = "rgba(42, 34, 32, 0.88)";
         ctx.beginPath();
-        ctx.ellipse(ex, ey, erx * 1.15, erx * 0.62, 0, 0, Math.PI * 2);
+        ctx.ellipse(ex, ey - (bState === "half" ? erx * 0.24 : 0), erx * 1.15, lidH, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = "#0e0a0b";
         ctx.lineWidth = Math.max(1.8, rxFace * 0.045);
@@ -1124,17 +1432,22 @@
     ampBar.style.width = `${Math.round(Math.min(1, STATE.smoothAmp) * 100)}%`;
     fpsDot.classList.toggle("hot", STATE.smoothAmp > 0.14 || STATE.shakeTrauma > 0.15);
 
-    // Natural Eye Blink Clock
+    // Natural 3-State Eye Blink Clock (OPEN -> HALF -> CLOSED -> HALF -> OPEN)
     if (CFG.blinking) {
       if (STATE.t >= STATE.nextBlinkAt) {
         STATE.blinkProgress += dt * 11;
+        STATE.blinkState = (STATE.blinkProgress > 0.55 && STATE.blinkProgress < 1.25) ? "closed" : "half";
         if (STATE.blinkProgress >= 1.8) {
           STATE.blinkProgress = 0;
+          STATE.blinkState = "open";
           STATE.nextBlinkAt = STATE.t + 2.1 + (Math.sin(STATE.t * 3.1) + 1) * 1.4;
         }
+      } else {
+        STATE.blinkState = "open";
       }
     } else {
       STATE.blinkProgress = 0;
+      STATE.blinkState = "open";
     }
 
     // Automatic Pointer Sweep when idle
@@ -1174,13 +1487,27 @@
     ctx.scale(STATE.camZoom, STATE.camZoom);
 
     let bones;
-    if (CFG.hybridMode && (HYBRID.readyScene || HYBRID.readyChar)) {
+    if (CFG.showPuppetLayers) {
+      bones = renderPuppetLayersSheet(W, H, STATE.t);
+      ctx.save();
+      ctx.beginPath(); ctx.rect(W * 0.48 + 1, 0, W * 0.52, H); ctx.clip();
+      ctx.translate(W * 0.24, 0);
+      if (CFG.hybridMode && (HYBRID.readyScene || HYBRID.readyChar)) {
+        renderHybridScene(W, H, STATE.t);
+      } else {
+        drawBackground(W, H, STATE.t);
+        renderCharacter(W, H, STATE.t);
+      }
+      renderVfxLayers(W, H, STATE.t);
+      ctx.restore();
+    } else if (CFG.hybridMode && (HYBRID.readyScene || HYBRID.readyChar)) {
       bones = renderHybridScene(W, H, STATE.t);
+      renderVfxLayers(W, H, STATE.t);
     } else {
       drawBackground(W, H, STATE.t);
       bones = renderCharacter(W, H, STATE.t);
+      renderVfxLayers(W, H, STATE.t);
     }
-    renderVfxLayers(W, H, STATE.t);
     ctx.restore();
 
     updateSvgSkeletonMesh(bones, { scale: STATE.camZoom, tx, ty, W, H });
@@ -1223,10 +1550,14 @@
       if (typeof p.charDataUrl === "string") {
         if (p.charDataUrl.length > 0) {
           const im = new Image();
-          im.onload = () => { HYBRID.charImg = im; HYBRID.readyChar = true; };
+          im.onload = () => {
+            HYBRID.charImg = im;
+            HYBRID.readyChar = true;
+            HYBRID.parts = sliceHybridCutoutParts(im);
+          };
           im.src = p.charDataUrl;
         } else {
-          HYBRID.charImg = null; HYBRID.readyChar = false;
+          HYBRID.charImg = null; HYBRID.readyChar = false; HYBRID.parts = null;
         }
       }
     }

@@ -27,6 +27,10 @@ try:
     import hk_hybrid_comic as HC
 except ImportError:
     HC = None
+try:
+    import hk_ai_video_pipeline as AI_VID
+except ImportError:
+    AI_VID = None
 
 FPS = 30
 WARM_BGS = {"room_warm", "kitchen", "havan", "void"}
@@ -332,6 +336,17 @@ def captions_enabled(st, args=None):
 def render_shot(job):
     st, p, path, seed = job["st"], job["p"], job["path"], job["seed"]
     sh = st["shots"][p["i"]]
+    if AI_VID is not None and AI_VID.is_ai_video_enabled(st, sh):
+        res = AI_VID.render_ai_video_shot(
+            job, Overlays, Caption, cam_state, event_time,
+            build_still_fn=build_still,
+            hybrid_mod=HC,
+            modern_mod=MR,
+            char_geom_fn=char_geom,
+            FPS=FPS,
+        )
+        if res:
+            return res
     if HC is not None and HC.is_hybrid_enabled(st, sh):
         return HC.render_hybrid_shot(job, Overlays, Caption, cam_state, event_time, FPS=FPS)
     if MR is not None and MR.is_modern_enabled(st, sh):
@@ -561,7 +576,12 @@ def main():
         path = os.path.join(work, "s%04d_%d.mp4" % (p["i"], f1 - f0))
         sh = st["shots"][p["i"]]
         vo_slice = None
-        if MR is not None and MR.is_modern_enabled(st, sh) and vo is not None and p.get("vo"):
+        need_vo_slice = (
+            (MR is not None and MR.is_modern_enabled(st, sh))
+            or (HC is not None and HC.is_hybrid_enabled(st, sh))
+            or (AI_VID is not None and AI_VID.is_ai_video_enabled(st, sh))
+        )
+        if need_vo_slice and vo is not None and p.get("vo"):
             a_s, b_s = p["vo"]
             vo_slice = vo[max(0, int(a_s * A.SR)):max(0, int(b_s * A.SR))]
         jobs.append({"st": st, "p": p, "path": path, "seed": p["i"] * 7 + 1, "f0": f0, "f1": f1, "draw_captions": draw_caps, "vo_slice": vo_slice})
@@ -605,7 +625,7 @@ def main():
         build_audio(st, plan, vo, total, wav)
     mux_cmd = ["ffmpeg", "-v", "error", "-y", "-i", vid, "-i", wav, "-map", "0:v", "-map", "1:a"]
     if out_aspect == "9:16":
-        mux_cmd += ["-vf", "scale=-2:1920:flags=lanczos,crop=1080:1920:(iw-1080)/2:0", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p"]
+        mux_cmd += ["-vf", "scale=-2:1920:flags=lanczos,crop=1080:1920:(iw-1080)/2:0", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "19", "-pix_fmt", "yuv420p"]
     else:
         mux_cmd += ["-c:v", "copy"]
     mux_cmd += ["-c:a", "aac", "-b:a", "192k", "-metadata", "artist=Shriram Nag", "-metadata", "album=CineCode-AI"]

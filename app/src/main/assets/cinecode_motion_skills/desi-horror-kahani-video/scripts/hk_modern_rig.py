@@ -110,23 +110,37 @@ def extract_lipsync_timeline(vo, vo_range, fps, nframes, sensitivity=1.35, sr=48
         else:
             ratios.append(0.0)
 
-    # Exponential smoothing to eliminate jitter while preserving consonant snaps
+    # Exponential smoothing to eliminate jitter while preserving consonant snaps (CLOSED / AH / OH / EE)
     out = []
     smooth = 0.0
-    for amp, ratio in zip(raw_amps, ratios):
+    for fi, (amp, ratio) in enumerate(zip(raw_amps, ratios)):
         smooth = smooth * 0.42 + amp * 0.58
         if smooth < 0.08:
             v = "closed"
-        elif smooth < 0.27:
-            v = "slightly_open"
-        elif ratio > 1.35 and smooth < 0.68:
-            v = "round_o"
+        elif ratio > 1.38 and smooth < 0.70:
+            v = "round_o"  # OH vowel
         elif smooth >= 0.42:
-            v = "wide_open"
+            v = "wide_open"  # AH open vowel
         else:
-            v = "slightly_open"
+            v = "slightly_open"  # EE / mid consonant-vowel articulation
         out.append((smooth, v))
     return out
+
+
+def solve_2bone_ik(dx, dy, l1, l2, bend_sign=1.0):
+    """Lightweight analytical 2-bone IK solver with anatomical joint angle limits."""
+    dist_sq = dx * dx + dy * dy
+    dist = math.sqrt(max(1e-4, dist_sq))
+    max_reach = max(4.0, (l1 + l2) * 0.985)
+    min_reach = abs(l1 - l2) + 4.0
+    d = max(min_reach, min(max_reach, dist))
+
+    cos_a = max(-1.0, min(1.0, (l1 * l1 + d * d - l2 * l2) / max(1e-4, 2.0 * l1 * d)))
+    cos_b = max(-1.0, min(1.0, (l1 * l1 + l2 * l2 - d * d) / max(1e-4, 2.0 * l1 * l2)))
+    base_ang = math.atan2(dx, dy)
+    theta1 = base_ang - bend_sign * math.acos(cos_a)
+    theta2 = bend_sign * (math.pi - math.acos(cos_b))
+    return math.degrees(theta1), math.degrees(theta2)
 
 
 # ------------------------------------------------------------------ Cel-Shaded Layered Rig
@@ -147,61 +161,79 @@ def _cel_shade_head_region(head_img, hx, hy, rx, ry, pal_skin, rim_on=True):
     arr[shadow_mask, 2] = np.clip(arr[shadow_mask, 2].astype(np.int32) * 78 // 100, 0, 255).astype(np.uint8)
 
     if rim_on:
-        # Crisp moonlight rim highlight along left face/crown silhouette
+        # Slim edge-only cyan moonlight highlight along left cheek/jaw silhouette
         rad = np.sqrt(nx * nx + ny * ny)
-        rim_mask = alpha & (rad > 0.89) & (rad < 1.03) & (nx < -0.18) & (ny < 0.48)
-        arr[rim_mask, 0] = np.clip(arr[rim_mask, 0].astype(np.int32) + 52, 0, 255).astype(np.uint8)
-        arr[rim_mask, 1] = np.clip(arr[rim_mask, 1].astype(np.int32) + 84, 0, 255).astype(np.uint8)
-        arr[rim_mask, 2] = np.clip(arr[rim_mask, 2].astype(np.int32) + 128, 0, 255).astype(np.uint8)
+        rim_mask = alpha & (rad > 0.965) & (rad < 1.012) & (nx < -0.58) & (ny > -0.18) & (ny < 0.46)
+        arr[rim_mask, 0] = np.clip(arr[rim_mask, 0].astype(np.int32) + 32, 0, 255).astype(np.uint8)
+        arr[rim_mask, 1] = np.clip(arr[rim_mask, 1].astype(np.int32) + 98, 0, 255).astype(np.uint8)
+        arr[rim_mask, 2] = np.clip(arr[rim_mask, 2].astype(np.int32) + 158, 0, 255).astype(np.uint8)
 
     return Image.fromarray(arr, "RGBA")
 
 
 def _draw_mouth_sprite(rx, ry, viseme, mood, skin):
-    """Build tight RGBA crop containing 4-viseme cel-shaded mouth."""
-    pw = max(24, int(rx * 0.95 * SS))
-    ph = max(20, int(ry * 0.55 * SS))
+    """Build tight RGBA crop containing 4 crisp comic phonemes: CLOSED, AH, OH, EE."""
+    pw = max(28, int(rx * 1.05 * SS))
+    ph = max(24, int(ry * 0.62 * SS))
     img = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     cx, cy = pw / 2.0, ph / 2.0
-    mw = rx * 0.32 * SS
-    lw = max(2, int(rx * 0.036 * SS))
-    dark = (46, 12, 16, 255)
-    outline = shade(skin, 0.38) + (255,)
+    mw = rx * 0.34 * SS
+    lw = max(2, int(rx * 0.038 * SS))
+    dark = (42, 10, 14, 255)
+    outline = (22, 12, 12, 255)
 
-    if viseme == "closed":
+    # Alias normalization (supports both canonical AH/OH/EE and wide_open/round_o/slightly_open)
+    key = {
+        "ah": "wide_open",
+        "oh": "round_o",
+        "ee": "slightly_open",
+    }.get(str(viseme).lower(), viseme)
+
+    if key == "closed":
         if mood in ("scared", "sad"):
-            d.arc([cx - mw, cy - ry * 0.06 * SS, cx + mw, cy + ry * 0.14 * SS], 195, 345, fill=outline, width=lw)
+            d.arc([cx - mw, cy - ry * 0.04 * SS, cx + mw, cy + ry * 0.14 * SS], 195, 345, fill=outline, width=lw)
         elif mood == "smile":
             d.arc([cx - mw, cy - ry * 0.12 * SS, cx + mw, cy + ry * 0.08 * SS], 15, 165, fill=outline, width=lw)
         else:
             d.line([(cx - mw * 0.85, cy), (cx, cy + lw * 0.4), (cx + mw * 0.85, cy)], fill=outline, width=lw)
-    elif viseme == "round_o":
-        orx, ory = max(4, mw * 0.48), max(4, ry * 0.12 * SS)
+    elif key == "round_o":
+        # OH shape: rounded pursed lips with interior darkness & slight upper teeth tip
+        orx, ory = max(5, mw * 0.48), max(6, ry * 0.145 * SS)
         d.ellipse([cx - orx, cy - ory, cx + orx, cy + ory], fill=dark, outline=outline, width=lw)
-    else:
-        open_w = mw * (0.95 if viseme == "wide_open" else 0.78)
-        open_h = ry * (0.17 if viseme == "wide_open" else 0.09) * SS
-        d.ellipse([cx - open_w, cy - open_h * 0.65, cx + open_w, cy + open_h * 1.15], fill=dark)
-        # Upper teeth + tongue
+        d.rounded_rectangle([cx - orx * 0.55, cy - ory * 0.78, cx + orx * 0.55, cy - ory * 0.36], radius=2, fill=(240, 234, 224, 255))
+    elif key == "slightly_open":
+        # EE phoneme: tense horizontal grimace/smile showing upper & lower teeth cleanly
+        open_w = mw * 1.02
+        open_h = max(4, ry * 0.082 * SS)
         d.rounded_rectangle(
-            [cx - open_w * 0.7, cy - open_h * 0.55, cx + open_w * 0.7, cy - open_h * 0.05],
-            radius=max(2, int(lw)), fill=(242, 236, 228, 255)
+            [cx - open_w, cy - open_h, cx + open_w, cy + open_h],
+            radius=max(3, int(open_h * 0.65)), fill=(244, 238, 230, 255), outline=outline, width=lw
+        )
+        d.line([(cx - open_w * 0.82, cy), (cx + open_w * 0.82, cy)], fill=shade(skin, 0.48) + (180,), width=max(1, lw // 2))
+    else:
+        # AH phoneme: full drop-jaw oval with upper teeth + curled tongue
+        open_w = mw * 0.96
+        open_h = max(6, ry * 0.18 * SS)
+        d.ellipse([cx - open_w, cy - open_h * 0.68, cx + open_w, cy + open_h * 1.15], fill=dark)
+        d.rounded_rectangle(
+            [cx - open_w * 0.72, cy - open_h * 0.58, cx + open_w * 0.72, cy - open_h * 0.06],
+            radius=max(2, int(lw)), fill=(244, 238, 230, 255)
         )
         d.chord(
-            [cx - open_w * 0.55, cy + open_h * 0.2, cx + open_w * 0.55, cy + open_h * 1.1],
-            180, 360, fill=(182, 72, 88, 255)
+            [cx - open_w * 0.58, cy + open_h * 0.16, cx + open_w * 0.58, cy + open_h * 1.1],
+            180, 360, fill=(186, 74, 90, 255)
         )
-        d.ellipse([cx - open_w, cy - open_h * 0.65, cx + open_w, cy + open_h * 1.15], outline=outline, width=lw)
+        d.ellipse([cx - open_w, cy - open_h * 0.68, cx + open_w, cy + open_h * 1.15], outline=outline, width=lw)
 
-    return img.resize((max(12, pw // SS), max(10, ph // SS)), Image.LANCZOS)
+    return img.resize((max(14, pw // SS), max(12, ph // SS)), Image.LANCZOS)
 
 
-def _draw_arm_sprite(arm_len, thickness, cloth_col, skin_col, is_right=False):
-    """Pre-render articulated upper+lower arm sprite anchored at shoulder pivot."""
-    pad = int(thickness * 1.8)
-    w = int(thickness * 3.8 + pad * 2)
-    h = int((arm_len + thickness * 2.2) + pad)
+def _draw_arm_sprite(arm_len, thickness, cloth_col, skin_col, is_right=False, hold_flashlight=False):
+    """Pre-render articulated upper+lower arm sprite + optional handheld horror flashlight."""
+    pad = int(thickness * 2.2)
+    w = int(thickness * 4.4 + pad * 2)
+    h = int((arm_len + thickness * 2.8) + pad)
     img = Image.new("RGBA", (w * SS, h * SS), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     cx = (w * SS) / 2.0
@@ -210,22 +242,50 @@ def _draw_arm_sprite(arm_len, thickness, cloth_col, skin_col, is_right=False):
     outline = (14, 14, 18, 255)
     lw = max(2, int(tw * 0.14))
 
-    # Sleeve / upper arm
+    # Upper arm sleeve with hoodie cuff fold
     d.rounded_rectangle(
-        [cx - tw * 0.65, tw * 0.2, cx + tw * 0.65, al * 0.56],
+        [cx - tw * 0.68, tw * 0.2, cx + tw * 0.68, al * 0.56],
         radius=max(4, int(tw * 0.5)), fill=cloth_col + (255,), outline=outline, width=lw
     )
-    # Forearm skin
     bend = -tw * 0.35 if is_right else tw * 0.35
     d.rounded_rectangle(
-        [cx + bend - tw * 0.45, al * 0.5, cx + bend + tw * 0.45, al * 0.96],
+        [cx + bend - tw * 0.46, al * 0.48, cx + bend + tw * 0.46, al * 0.96],
         radius=max(4, int(tw * 0.4)), fill=skin_col + (255,), outline=outline, width=lw
     )
-    # Palm
+    hx_p, hy_p = cx + bend, al * 1.02 + tw * 0.2
     d.ellipse(
-        [cx + bend - tw * 0.55, al * 0.92, cx + bend + tw * 0.55, al * 1.08 + tw * 0.4],
+        [hx_p - tw * 0.56, al * 0.90, hx_p + tw * 0.56, al * 1.08 + tw * 0.42],
         fill=skin_col + (255,), outline=outline, width=lw
     )
+    if hold_flashlight:
+        # Cel-shaded tactical torch grip & glowing lens pointing forward
+        tx = hx_p - tw * 0.9
+        ty = hy_p - tw * 0.32
+        d.rounded_rectangle([tx, ty, tx + tw * 1.9, ty + tw * 0.68], radius=max(3, int(tw * 0.2)), fill=(46, 52, 62, 255), outline=outline, width=lw)
+        d.polygon([(tx + tw * 1.75, ty - tw * 0.18), (tx + tw * 2.25, ty - tw * 0.32), (tx + tw * 2.25, ty + tw * 1.0), (tx + tw * 1.75, ty + tw * 0.86)], fill=(70, 78, 92, 255), outline=outline, width=lw)
+        d.ellipse([tx + tw * 2.05, ty - tw * 0.26, tx + tw * 2.38, ty + tw * 0.92], fill=(255, 240, 175, 255), outline=outline, width=max(1, lw // 2))
+    small = img.resize((w, h), Image.LANCZOS)
+    return small, (w // 2, int(tw * 0.5))
+
+
+def _draw_leg_sprite(leg_len, thickness, pant_col=(36, 44, 62)):
+    """Pre-render articulated thigh + knee + calf + sneaker sprite anchored at hip pivot."""
+    pad = int(thickness * 1.6)
+    w = int(thickness * 3.4 + pad * 2)
+    h = int(leg_len + thickness * 2.2 + pad)
+    img = Image.new("RGBA", (w * SS, h * SS), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    cx = (w * SS) / 2.0
+    tw = thickness * SS
+    ll = leg_len * SS
+    outline = (14, 14, 18, 255)
+    lw = max(2, int(tw * 0.14))
+
+    d.rounded_rectangle([cx - tw * 0.62, tw * 0.2, cx + tw * 0.62, ll * 0.52], radius=max(4, int(tw * 0.4)), fill=pant_col + (255,), outline=outline, width=lw)
+    d.rounded_rectangle([cx - tw * 0.52, ll * 0.48, cx + tw * 0.52, ll * 0.94], radius=max(4, int(tw * 0.35)), fill=shade(pant_col, 0.84) + (255,), outline=outline, width=lw)
+    # Sneaker with crisp white sole
+    d.rounded_rectangle([cx - tw * 0.65, ll * 0.90, cx + tw * 0.95, ll * 1.06], radius=max(4, int(tw * 0.25)), fill=(90, 94, 86, 255), outline=outline, width=lw)
+    d.line([(cx - tw * 0.58, ll * 1.02), (cx + tw * 0.88, ll * 1.02)], fill=(235, 236, 232, 255), width=max(2, int(tw * 0.18)))
     small = img.resize((w, h), Image.LANCZOS)
     return small, (w // 2, int(tw * 0.5))
 
@@ -263,10 +323,11 @@ class RiggedCharAssets:
         self.mood = mood
         self.cfg = cfg
 
+        # Modern graphic-novel human proportions: head ~1/4 height, torso ~1/3, articulated legs+shoes ~1/3
         self.hx = cx
-        self.hy = base_y - h * (0.60 if kind in ("mummy", "dadi", "bua", "chudail") else 0.62)
-        self.rx = h * 0.16
-        self.ry = h * 0.205
+        self.hy = base_y - h * 0.74
+        self.rx = h * 0.105
+        self.ry = h * 0.132
         self.skin = SKIN.get(kind, (154, 102, 68))
         if mood == "evil" and kind not in ("ghost_child", "brahmarakshas", "chudail"):
             self.skin = mix(self.skin, (110, 110, 112), 0.45)
@@ -297,31 +358,47 @@ class RiggedCharAssets:
             if cfg.get("rimLighting", True):
                 tcv.line(outer[:8], (138, 198, 255, 165), width=max(3, self.rx * 0.045))
         tcv.rect(self.hx - self.rx * 0.28, self.hy + self.ry * 0.7, self.hx + self.rx * 0.28, self.hy + self.ry * 1.32, shade(self.skin, 0.82))
+        is_full_drape = kind in ("mummy", "dadi", "bua", "chudail", "baba")
+        torso_bot = (base_y - h * 0.04) if is_full_drape else (base_y - h * 0.31)
+        sh_w = self.rx * (1.42 if is_full_drape else 1.16)
+        hip_w = self.rx * (1.60 if is_full_drape else 0.98)
+        sh_y = self.hy + self.ry * 1.24
         pts = (
-            [(self.hx - self.rx * 1.42, self.hy + self.ry * 1.25)]
-            + bez((self.hx - self.rx * 1.42, self.hy + self.ry * 1.25), (self.hx, self.hy + self.ry * 0.98), (self.hx + self.rx * 1.42, self.hy + self.ry * 1.25))
-            + [(self.hx + self.rx * 1.58, base_y + 55), (self.hx - self.rx * 1.58, base_y + 55)]
+            [(self.hx - sh_w * 0.94, sh_y + 10)]
+            + bez((self.hx - sh_w * 0.94, sh_y + 10), (self.hx, self.hy + self.ry * 0.92), (self.hx + sh_w * 0.94, sh_y + 10))
+            + [(self.hx + sh_w, sh_y + 26), (self.hx + hip_w, torso_bot), (self.hx - hip_w, torso_bot), (self.hx - sh_w, sh_y + 26)]
         )
-        tcv.poly(pts, cloth)
+        tcv.poly(pts, cloth, outline=(14, 14, 18), width=max(2, int(self.rx * 0.04)))
         if cfg.get("celShading", True):
             sh_pts = [
-                (self.hx + self.rx * 0.25, self.hy + self.ry * 1.1),
-                (self.hx + self.rx * 1.42, self.hy + self.ry * 1.25),
-                (self.hx + self.rx * 1.58, base_y + 55),
-                (self.hx + self.rx * 0.2, base_y + 55),
+                (self.hx + self.rx * 0.14, self.hy + self.ry * 1.05),
+                (self.hx + sh_w, sh_y + 24),
+                (self.hx + hip_w, torso_bot),
+                (self.hx + self.rx * 0.10, torso_bot),
             ]
-            tcv.poly(sh_pts, shade(cloth, 0.72))
+            tcv.poly(sh_pts, shade(cloth, 0.74))
+        if not is_full_drape:
+            tcv.line([(self.hx, self.hy + self.ry * 1.08), (self.hx, torso_bot - 4)], (18, 22, 30), width=max(2, int(self.rx * 0.032)))
         if cfg.get("rimLighting", True):
-            tcv.line([(self.hx - self.rx * 1.4, self.hy + self.ry * 1.25), (self.hx - self.rx * 1.55, base_y)], (130, 195, 255, 155), width=max(3, self.rx * 0.045))
+            tcv.line([(self.hx - sh_w, sh_y + 26), (self.hx - hip_w, torso_bot)], (118, 198, 255, 160), width=max(3, self.rx * 0.05))
         self.body_img = _crop_layer(tcv.final())
 
-        # 3. Articulated Left/Right Arms (talking hand gestures + walk swing) in Canvas coords (+OX, +OY)
-        arm_len = h * 0.34
-        arm_thick = self.rx * 0.28
-        self.l_arm, self.l_arm_anchor = _draw_arm_sprite(arm_len, arm_thick, cloth, self.skin, is_right=False)
-        self.r_arm, self.r_arm_anchor = _draw_arm_sprite(arm_len, arm_thick, cloth, self.skin, is_right=True)
-        self.l_shoulder = (self.hx + OX - self.rx * 1.26, self.hy + OY + self.ry * 1.24)
-        self.r_shoulder = (self.hx + OX + self.rx * 1.26, self.hy + OY + self.ry * 1.24)
+        # 3. Articulated Legs (Hip->Knee->Ankle->Sneaker) + Arms (Shoulder->Elbow->Wrist + Flashlight)
+        leg_len = h * 0.31
+        leg_thick = self.rx * 0.40
+        pant_col = (28, 36, 52) if kind in ("boy", "papa", "girl") else shade(cloth, 0.72)
+        self.l_leg, self.l_leg_anchor = _draw_leg_sprite(leg_len, leg_thick, pant_col)
+        self.r_leg, self.r_leg_anchor = _draw_leg_sprite(leg_len, leg_thick, pant_col)
+        self.l_hip = (self.hx + OX - self.rx * 0.48, torso_bot + OY - 10)
+        self.r_hip = (self.hx + OX + self.rx * 0.48, torso_bot + OY - 10)
+
+        arm_len = h * 0.31
+        arm_thick = self.rx * 0.33
+        use_torch = bool(cfg.get("flashlightEnabled", True))
+        self.l_arm, self.l_arm_anchor = _draw_arm_sprite(arm_len, arm_thick, cloth, self.skin, is_right=False, hold_flashlight=use_torch)
+        self.r_arm, self.r_arm_anchor = _draw_arm_sprite(arm_len, arm_thick, cloth, self.skin, is_right=True, hold_flashlight=False)
+        self.l_shoulder = (self.hx + OX - sh_w * 0.96, sh_y + OY + 18)
+        self.r_shoulder = (self.hx + OX + sh_w * 0.96, sh_y + OY + 18)
 
         # 4. Cel-shaded Head Sprite (without mouth so 4 visemes composite cleanly!)
         hcv = Canvas()
@@ -331,6 +408,17 @@ class RiggedCharAssets:
             hcv.ellipse(self.hx + side * self.rx * 0.98, self.hy + self.ry * 0.02, self.rx * 0.13, self.ry * 0.15, shade(self.skin, 0.88))
         hcv.ellipse(self.hx, self.hy, self.rx, self.ry, self.skin, outline=(18, 12, 10), width=max(2, self.rx * 0.03))
         hcv.chord(self.hx, self.hy - self.ry * 0.54, self.rx * 1.0, self.ry * 0.48, 180, 360, hair)
+        if kind in ("boy", "ghost_child"):
+            # Messy anime/comic bangs spikes across forehead
+            for sx_off, sw_k, sh_k in ((-0.55, 0.25, 0.34), (-0.15, 0.28, 0.42), (0.28, 0.26, 0.36), (0.62, 0.22, 0.28)):
+                hcv.poly([
+                    (self.hx + (sx_off - sw_k) * self.rx, self.hy - 0.56 * self.ry),
+                    (self.hx + sx_off * self.rx, self.hy - (0.56 - sh_k) * self.ry),
+                    (self.hx + (sx_off + sw_k) * self.rx, self.hy - 0.56 * self.ry),
+                ], hair)
+        if mood == "scared" and kind not in ("chudail", "brahmarakshas", "ghost_child"):
+            # Tense comic sweat drop on temple
+            hcv.ellipse(self.hx - self.rx * 0.68, self.hy - self.ry * 0.14, self.rx * 0.045, self.ry * 0.085, (186, 230, 253))
         if kind == "dadi":
             wrinkles(hcv, self.hx, self.hy, self.rx, self.ry, self.skin)
         if kind in ("mummy", "dadi", "bua", "girl"):
@@ -364,12 +452,18 @@ class RiggedCharAssets:
         else:
             self.head_img = _crop_layer(hcv.final())
 
-        # 5. Blink eyelids patch + Glowing Red/Blue eyes overlay
+        # 5. 3-Frame Eye Blink Layers (OPEN / HALF / CLOSED) + Glowing Red/Blue eyes overlay
+        hcv_half = Canvas()
         bcv = Canvas()
         for side in (-1, 1):
             x = self.hx + side * ex
+            # Half-blink upper drooping eyelid (50% closure)
+            hcv_half.chord(x, ey - eh * 0.15, ew * 1.24, eh * 1.25, 180, 360, self.skin)
+            hcv_half.line([(x - ew * 1.15, ey - eh * 0.05), (x + ew * 1.15, ey - eh * 0.05)], shade(self.skin, 0.40), width=max(2, int(self.rx * 0.04)))
+            # Full closed lid + lash curve
             bcv.ellipse(x, ey, ew * 1.25, eh * 1.25, self.skin)
             bcv.arc(x, ey, ew * 1.05, eh * 0.72, 10, 170, shade(self.skin, 0.42), width=max(2.5, self.rx * 0.04))
+        self.half_blink_img = _crop_layer(hcv_half.final())
         self.blink_img = _crop_layer(bcv.final())
 
         glow_mode = cfg.get("glowEyesMode", "red")
@@ -427,17 +521,33 @@ def _paste_centered(dst, src, center_xy):
     _safe_composite(dst, src, center_xy[0] - src.width / 2.0, center_xy[1] - src.height / 2.0)
 
 
+_ROT_CACHE = {}
+
+
 def _paste_rotated_pivot(dst, sprite, pivot_in_sprite, dst_pivot, angle_deg):
-    if abs(angle_deg) < 0.25:
+    q_ang = round(float(angle_deg) * 2.0) * 0.5  # 0.5-deg cache granularity keeps motion silky & turbo-fast
+    if abs(q_ang) < 0.25:
         _safe_composite(dst, sprite, dst_pivot[0] - pivot_in_sprite[0], dst_pivot[1] - pivot_in_sprite[1])
         return
-    # Pad around pivot so Pillow rotation rotates strictly around pivot_in_sprite!
-    px, py = pivot_in_sprite
-    max_r = int(max(sprite.width, sprite.height) * 1.15)
-    box = Image.new("RGBA", (max_r * 2, max_r * 2), (0, 0, 0, 0))
-    box.paste(sprite, (max_r - px, max_r - py))
-    rot = box.rotate(-angle_deg, resample=Image.BILINEAR)
-    _safe_composite(dst, rot, dst_pivot[0] - max_r, dst_pivot[1] - max_r)
+    key = (id(sprite), q_ang)
+    cached = _ROT_CACHE.get(key)
+    if cached is None:
+        px, py = pivot_in_sprite
+        max_r = int(max(sprite.width, sprite.height) * 1.12)
+        box = Image.new("RGBA", (max_r * 2, max_r * 2), (0, 0, 0, 0))
+        box.paste(sprite, (max_r - px, max_r - py))
+        rot = box.rotate(-q_ang, resample=Image.BILINEAR)
+        bb = rot.getbbox()
+        if bb is None:
+            return
+        cropped = rot.crop(bb)
+        anchor = (max_r - bb[0], max_r - bb[1])
+        if len(_ROT_CACHE) > 256:
+            _ROT_CACHE.clear()
+        _ROT_CACHE[key] = (cropped, anchor)
+    else:
+        cropped, anchor = cached
+    _safe_composite(dst, cropped, dst_pivot[0] - anchor[0], dst_pivot[1] - anchor[1])
 
 
 # ------------------------------------------------------------------ VFX Generators
@@ -500,6 +610,7 @@ def render_modern_preview_frame(st, sh, char_geom_fn):
     base = _build_bg_and_props(st, sh, "back")
     chars = sh.get("chars", [])
     autos = ["left", "right"] if len(chars) == 2 else ["far_left", "center", "far_right"]
+    is_vertical = (str(cfg.get("aspectRatio") or st.get("aspect") or "16:9").strip() == "9:16")
     for i, c in enumerate(chars):
         c = dict(c)
         who = c.get("who")
@@ -509,9 +620,14 @@ def render_modern_preview_frame(st, sh, char_geom_fn):
         if len(chars) > 1 and "pos" not in c and "x" not in c:
             c["pos"] = autos[i] if i < len(autos) else "center"
         x, y, h = char_geom_fn(c, len(chars))
+        if is_vertical:
+            h = min(h, int(FH * 0.68))
+            y = min(y, int(FH * 0.92))
         rig = RiggedCharAssets(c["kind"], x, y, h, c.get("mood", "scared"), cfg, c.get("opts", {}))
         if rig.shadow:
             _paste_cropped(base, rig.shadow)
+        _paste_rotated_pivot(base, rig.l_leg, rig.l_leg_anchor, rig.l_hip, 4)
+        _paste_rotated_pivot(base, rig.r_leg, rig.r_leg_anchor, rig.r_hip, -4)
         _paste_rotated_pivot(base, rig.l_arm, rig.l_arm_anchor, rig.l_shoulder, 14)
         _paste_rotated_pivot(base, rig.r_arm, rig.r_arm_anchor, rig.r_shoulder, -14)
         _paste_cropped(base, rig.body_img)
@@ -554,6 +670,7 @@ def render_modern_shot(job, OverlaysCls, CaptionCls, cam_state_fn, event_time_fn
     autos = ["left", "right"] if len(chars) == 2 else ["far_left", "center", "far_right"]
     rigs = []
     rigs_swap = []
+    is_vertical = (str(cfg.get("aspectRatio") or st.get("aspect") or "16:9").strip() == "9:16")
     for i, c in enumerate(chars):
         c = dict(c)
         who = c.get("who")
@@ -563,6 +680,10 @@ def render_modern_shot(job, OverlaysCls, CaptionCls, cam_state_fn, event_time_fn
         if len(chars) > 1 and "pos" not in c and "x" not in c:
             c["pos"] = autos[i] if i < len(autos) else "center"
         x, y, h = char_geom_fn(c, len(chars))
+        if is_vertical:
+            # Frame full body cleanly inside center 608x1080 vertical Shorts column (head -> hands -> flashlight -> shoes)
+            h = min(h, int(FH * 0.62))
+            y = min(y, int(FH * 0.92))
         mood = c.get("mood", "scared")
         rigs.append(RiggedCharAssets(c["kind"], x, y, h, mood, cfg, c.get("opts", {})))
         if sh.get("swap") and sh["swap"].get("who") in (who, c["kind"]):
@@ -580,20 +701,24 @@ def render_modern_shot(job, OverlaysCls, CaptionCls, cam_state_fn, event_time_fn
     if sh.get("swap"):
         fx.append({"type": "red_flash", "t": swap_t})
 
-    cam = sh.get("cam", "push_in")
-    default_focus = [rigs[0].hx, rigs[0].hy] if rigs else [960, 470]
+    cam = sh.get("cam", "static" if is_vertical else "push_in")
+    default_focus = [rigs[0].hx, rigs[0].base_y - rigs[0].h * 0.44] if rigs else [960, 520]
     focus = sh.get("focus", default_focus)
     fade_in = sh.get("fade_in", p["i"] == 0 or sh.get("trans") == "fade")
     fade_out = sh.get("fade_out", False)
     dust = [(rnd.uniform(0, FW), rnd.uniform(0, FH), rnd.uniform(-6, 6), rnd.uniform(-18, -6)) for _ in range(22)]
 
-    blinks = set()
+    blinks = {}
     if cfg.get("blinking", True):
         bt = rnd.uniform(0.8, 2.0)
         while bt < dur:
-            for j in range(4):
-                blinks.add(int(bt * FPS) + j)
-            bt += rnd.uniform(2.3, 4.4)
+            bf = int(bt * FPS)
+            # Natural 3-state blink sequence: HALF -> CLOSED -> CLOSED -> HALF -> OPEN
+            blinks[bf] = "half"
+            blinks[bf + 1] = "closed"
+            blinks[bf + 2] = "closed"
+            blinks[bf + 3] = "half"
+            bt += rnd.uniform(2.2, 4.0)
 
     flick = [1.0] * (nframes + 3)
     if any(f["type"] == "flicker" for f in fx):
@@ -616,7 +741,7 @@ def render_modern_shot(job, OverlaysCls, CaptionCls, cam_state_fn, event_time_fn
     cmd = [
         "ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
         "-s", "%dx%d" % (FW, FH), "-r", str(FPS), "-i", "-",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-r", str(FPS), path
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "19", "-pix_fmt", "yuv420p", "-r", str(FPS), path
     ]
     enc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     black = Image.new("RGB", (FW, FH), (0, 0, 0))
@@ -644,9 +769,22 @@ def render_modern_shot(job, OverlaysCls, CaptionCls, cam_state_fn, event_time_fn
 
             walk_ang = math.sin(t * 5.2 + idx) * 12.0 if cfg.get("walking", False) else 0.0
             talk_ang = amp * 22.0 if cfg.get("handGestures", True) else 0.0
-            l_ang = 10.0 + walk_ang - talk_ang * (0.65 + 0.35 * math.sin(t * 6.5))
-            r_ang = -10.0 - walk_ang + talk_ang * (0.65 + 0.35 * math.cos(t * 5.9))
+            # Analytical 2-bone IK target oscillation for scared trembling hand / torch sweep
+            ik_dx = math.sin(t * 2.4 + idx) * 28.0 + (trem_dx * 3.5)
+            ik_dy = rig.h * 0.30 + math.cos(t * 3.1) * 14.0
+            l_ik_ang, _ = solve_2bone_ik(-ik_dx, ik_dy, rig.h * 0.18, rig.h * 0.17, bend_sign=-1.0)
+            l_ang = max(-65.0, min(65.0, l_ik_ang * 0.35 + 14.0 + walk_ang - talk_ang * (0.65 + 0.35 * math.sin(t * 6.5))))
+            r_ang = -12.0 - walk_ang + talk_ang * (0.65 + 0.35 * math.cos(t * 5.9))
+            leg_swing = math.sin(t * 5.2 + idx) * 18.0 if cfg.get("walking", False) else (math.sin(t * 18.0) * 1.6 if cfg.get("trembling", True) else 0.0)
 
+            _paste_rotated_pivot(
+                canvas_rgb, rig.l_leg, rig.l_leg_anchor,
+                (rig.l_hip[0] + head_dx * 0.25, rig.l_hip[1] + walk_bob * 0.4), leg_swing
+            )
+            _paste_rotated_pivot(
+                canvas_rgb, rig.r_leg, rig.r_leg_anchor,
+                (rig.r_hip[0] + head_dx * 0.25, rig.r_hip[1] + walk_bob * 0.4), -leg_swing
+            )
             _paste_rotated_pivot(
                 canvas_rgb, rig.l_arm, rig.l_arm_anchor,
                 (rig.l_shoulder[0] + head_dx * 0.3, rig.l_shoulder[1] + body_dy), l_ang
@@ -658,9 +796,11 @@ def render_modern_shot(job, OverlaysCls, CaptionCls, cam_state_fn, event_time_fn
             _paste_cropped(canvas_rgb, rig.body_img, 0, body_dy)
             _paste_cropped(canvas_rgb, rig.head_img, head_dx, head_dy)
 
-            is_blink = fi in blinks and cfg.get("blinking", True)
-            if is_blink:
+            blink_state = blinks.get(fi) if cfg.get("blinking", True) else None
+            if blink_state == "closed":
                 _paste_cropped(canvas_rgb, rig.blink_img, head_dx, head_dy)
+            elif blink_state == "half":
+                _paste_cropped(canvas_rgb, rig.half_blink_img, head_dx, head_dy)
             elif rig.glow_eyes_img and (t >= swap_t or cfg.get("glowEyesMode", "red") in ("red", "blue")):
                 _paste_cropped(canvas_rgb, rig.glow_eyes_img, head_dx, head_dy)
 
@@ -672,7 +812,9 @@ def render_modern_shot(job, OverlaysCls, CaptionCls, cam_state_fn, event_time_fn
 
         _paste_cropped(canvas_rgb, front_crop)
         if flashlight_crop:
-            _paste_cropped(canvas_rgb, flashlight_crop)
+            beam_dx = int(round(math.sin(t * 2.1) * 34.0))
+            beam_dy = int(round(math.cos(t * 2.6) * 18.0))
+            _paste_cropped(canvas_rgb, flashlight_crop, beam_dx, beam_dy)
         if fog_strip:
             fog_shift = int((t * 48) % CW)
             canvas_rgb.paste(fog_strip, (fog_shift - CW, CH - fog_strip.height), fog_strip)
@@ -680,12 +822,14 @@ def render_modern_shot(job, OverlaysCls, CaptionCls, cam_state_fn, event_time_fn
 
         # Cinematic 2D Camera: base cam_state + speaker close-up zoom + pan + scary shake
         s, cx, cy = cam_state_fn(cam, u, focus)
+        if is_vertical:
+            s = min(s, 1.04)
         if cfg.get("autoSpeakerZoom", True):
-            target_z = 0.14 if amp > 0.14 else 0.0
+            target_z = (0.05 if is_vertical else 0.14) if amp > 0.14 else 0.0
             smooth_zoom = smooth_zoom * 0.88 + target_z * 0.12
             s *= (1.0 + smooth_zoom)
-            cx += (focus[0] - cx) * (smooth_zoom * 1.8)
-            cy += (focus[1] - cy) * (smooth_zoom * 1.8)
+            cx += (focus[0] - cx) * (smooth_zoom * 1.4)
+            cy += (focus[1] - cy) * (smooth_zoom * 1.4)
         if cfg.get("cameraPan", True):
             cx += math.sin(t * 0.65) * 18.0
 
