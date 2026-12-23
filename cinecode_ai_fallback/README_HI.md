@@ -1,63 +1,55 @@
-# CineCode-AI मल्टी-प्रोवाइडर फ्री AI फ़ॉलबैक राउटर और ऑफ़लाइन Termux मॉड्यूल
+# CineCode-AI मल्टी-प्रोवाइडर फ़ॉलबैक और ऑफ़लाइन Termux सूट (`v1.0.2`)
 
-यह मॉड्यूल **4GB RAM / 64GB स्टोरेज** वाले Android फ़ोन और Termux के लिए बनाया गया है। इसमें **कोई भी पुराना कोड नहीं बदला गया है** — सभी फ़ाइलें पूरी तरह अलग और प्लग-एंड-प्ले हैं।
+यह पूरा मॉड्यूल **4GB RAM / 64GB स्टोरेज** वाले Android फ़ोन और Termux के लिए बनाया गया है। मुख्य ऐप (`main`, `feature/myraa-integration`, Kotlin/UI) को बिल्कुल लॉक रखा गया है।
 
-## 7-स्तरीय फ़ॉलबैक प्राथमिकता (Priority Order)
-1. **Google AI Studio** (`GEMINI_API_KEY`)
-2. **Groq** (`GROQ_API_KEY`)
-3. **Cerebras** (`CEREBRAS_API_KEY`)
-4. **OpenRouter Free Tier** (`OPENROUTER_API_KEY`)
-5. **GitHub Models** (`GITHUB_TOKEN`)
-6. **Mistral Free Tier** (`MISTRAL_API_KEY`)
-7. **लोकल ऑफ़लाइन बैकअप** (`Termux llama.cpp` सर्वर `http://127.0.0.1:8080`)
+## शामिल सभी 5 मॉड्यूल
+1. **Task A — स्मार्ट कार्य-आधारित AI रूटिंग (`smart_ai_orchestrator.py` + `api_fallback_router.py`):**
+   - `long_script`/`coding` → Google AI Studio पहले, `fast_chat`/`agent_tool` → Groq पहले, `high_volume` → Cerebras पहले
+   - `HTTP 429`, कोटा समाप्ति, टाइमआउट या इंटरनेट बंद होने पर तुरंत अगले प्रोवाइडर या लोकल ऑफ़लाइन `Qwen` पर स्विच
+   - स्टेटस स्ट्रिंग: `Active: Groq`, `Quota Low: Switching...`, `Offline: Qwen 1.5B`, `Cache: Instant (Offline)`
+2. **Task B — ऑफ़लाइन Termux `llama.cpp` + रिज़्यूमेबल डाउनलोड (`offline_termux_setup.sh`, `resumable_download.sh`, `start_ai.sh`, `stop_ai.sh`, `local_ai_client.py`):**
+   - डिफ़ॉल्ट रूप से बिना कोई नया पैकेज इंस्टॉल किए **`curl -C -`** से रिज़्यूमेबल डाउनलोड (और यदि `aria2c` पहले से उपलब्ध हो तो ऑटोमैटिक `aria2c` मल्टी-चंक)
+   - एक कमांड से चालू/बंद: `./start_ai.sh` और `./stop_ai.sh`
+3. **Task C — ऑफ़लाइन FFmpeg वीडियो एडिटिंग एजेंट + ऑटो-RAM मैनेजर (`offline_video_agent.py`):**
+   - JSON कमांड: `probe`, `trim`, `merge`, `attach_voiceover`, `add_bgm`, `normalize_volume`, `extract_audio`
+   - भारी रेंडर से पहले अपने-आप `stop_ai.sh` चलाकर RAM खाली करता है (और `--restart-ai` देने पर बाद में दोबारा शुरू करता है)
+4. **Task D — SQLite + FTS5 दीर्घकालिक मेमोरी व ऑफ़लाइन प्रॉम्प्ट कैश (`offline_memory.py`):**
+   - बिना किसी भारी वेक्टर डेटाबेस के स्थानीय `data/cinecode_memory.db` (~2 MB cache cap)
+   - `save_memory`, `search_memory`, `get_recent_context`, और शून्य-कोटा प्रॉम्प्ट कैश
+5. **Task E — हल्का वेब ब्राउज़िंग, ऑटो-स्क्रॉल व हिंदी/अंग्रेज़ी वॉइस कंट्रोल (`web_browser_agent.py` + `webview_scroll_bridge.js`):**
+   - भारी Chromium के बिना विज्ञापन-रहित साफ़ टेक्स्ट एक्सट्रैक्शन व Android WebView JS ब्रिज (`window.scrollBy`, `extractReadableText`)
+   - वॉइस कमांड: *"नीचे स्क्रॉल करो"*, *"ऊपर जाओ"*, *"रुको"*, *"पढ़ कर सुनाओ"*, *"सबसे नीचे जाओ"*, *"मेमोरी में सेव करो"*
 
-## सेटअप निर्देश
-
-### 1. API कुंजियाँ (Keys) डालें
+## सेटअप और तुरंत उपयोग
 ```bash
 cd cinecode_ai_fallback
 cp .env.example .env
-nano .env
-```
-(जिस प्रोवाइडर की चाबी खाली छोड़ेंगे, राउटर उसे 1 मिलीसेकंड से कम में छोड़कर अगले प्रोवाइडर पर चला जाएगा।)
+chmod +x *.sh
 
-### 2. ऑफ़लाइन AI (Termux ARM64 llama.cpp + GGUF) इंस्टॉल करें
-```bash
-chmod +x offline_termux_setup.sh offline_llm_ctl.sh
-# 1.5B मॉडल (~1.1 GB, बेहतर गुणवत्ता):
+# 1) वर्ज़न व सभी प्रोवाइडर का स्टेटस देखें
+python3 version_manager.py show
+python3 smart_ai_orchestrator.py --status
+
+# 2) कार्य के अनुसार AI से पूछें (ऑफ़लाइन कैश + नेटवर्क जांच सहित)
+python3 smart_ai_orchestrator.py --task fast_chat --prompt "नमस्ते CineCode-AI"
+
+# 3) ऑफ़लाइन वीडियो एडिटिंग (RAM ऑटो-मैनेजमेंट सहित)
+python3 offline_video_agent.py --json '{"action":"probe","input":"video.mp4"}'
+
+# 4) SQLite मेमोरी सहेजें और खोजें
+python3 offline_memory.py save --title "नियम" --content "वीडियो बिना सबटाइटल के 9:16 हो"
+python3 offline_memory.py search "सबटाइटल"
+
+# 5) वेबपेज पढ़ें / वॉइस कमांड जांचें
+python3 web_browser_agent.py voice "नीचे स्क्रॉल करो"
+
+# 6) लोकल ऑफ़लाइन AI सेटअप व कंट्रोल (GGUF: 0.5b या 1.5b)
 ./offline_termux_setup.sh 1.5b
-# या 0.5B मॉडल (~400 MB, बहुत हल्का और तेज़):
-./offline_termux_setup.sh 0.5b
+./start_ai.sh
+./stop_ai.sh
 ```
 
-### 3. ऑफ़लाइन सर्वर चालू/बंद करें (वीडियो एडिटिंग से पहले RAM खाली करने के लिए)
+## स्वचालित जाँच चलाना
 ```bash
-# ऑफ़लाइन AI शुरू करें:
-./offline_llm_ctl.sh start
-
-# FFmpeg वीडियो रेंडरिंग से पहले बंद करके RAM खाली करें:
-./offline_llm_ctl.sh stop
-
-# स्थिति देखें:
-./offline_llm_ctl.sh status
-```
-
-### 4. राउटर टेस्ट और उपयोग
-```bash
-# सभी 7 प्रोवाइडर का स्टेटस देखें:
-python3 api_fallback_router.py --status
-
-# सीधे प्रश्न पूछें:
-python3 api_fallback_router.py --prompt "हिंदी में एक छोटा हॉरर सीन लिखें"
-```
-
-### Python कोड में उपयोग
-```python
-from cinecode_ai_fallback import FallbackRouter
-
-router = FallbackRouter()
-reply = router.chat("यह एक टेस्ट प्रॉम्प्ट है।")
-if reply.ok:
-    print(f"उत्तर दिया: {reply.provider_name} ({reply.model})")
-    print(reply.text)
+python3 -W error::ResourceWarning -m unittest discover -s cinecode_ai_fallback/tests -v
 ```
