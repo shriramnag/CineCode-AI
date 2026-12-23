@@ -162,6 +162,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     /** One Codex page (which one: the dialog's codexPage). */
     CODEX_PAGE({ L.common.codex }, { L.settings.dialog.accountCliUsageLimitsPermissionsMcp }),
     LOCAL({ L.common.onDevice }, { L.settings.dialog.modelsOnThisPhonesGpuChat }),
+    OFFLINE_SUITE({ "Offline AI & Free API Keys" }, { "Force Offline toggle, live badge, and cinecode_ai_fallback/.env keys" }),
     DSH({ L.common.deepseekHarness }, { L.settings.dialog.installProvidersAndKeysMcpServers }),
     /** One DeepSeek Harness page (which one: the dialog's dshPage). */
     DSH_PAGE({ L.common.deepseekHarness }, { L.settings.dialog.installProvidersAndKeysMcpServers }),
@@ -874,6 +875,8 @@ fun SettingsDialog(
 
                     SettingsSection.LOCAL -> ai.antigem.ui.local.LocalAgentSettingsScreen()
 
+                    SettingsSection.OFFLINE_SUITE -> OfflineSuiteSettingsScreen(cardBg = cardBg, cardBorder = cardBorder)
+
                     SettingsSection.PROJECT_CHECKPOINTS -> ai.antigem.ui.checkpoint.ProjectCheckpointsScreen()
 
                     SettingsSection.MCP -> McpSubScreen(
@@ -1421,6 +1424,7 @@ private fun MainSettingsMenu(
                 if (dsh != null && dshOn) agentRow(SettingsSection.DSH, AgentKind.DSH, dshState?.label,
                     if (dshState == ai.antigem.data.agent.dsh.DshState.READY) QuotaGreen else c.warning) else null,
                 if (localOn) row(SettingsSection.LOCAL, Icons.Outlined.Memory, ai.antigem.ui.components.LocalAccent) else null,
+                row(SettingsSection.OFFLINE_SUITE, Icons.Outlined.Tune, c.accentTeal),
                 row(SettingsSection.TEAMS, Icons.Outlined.Groups, c.accentIndigo),
                 row(SettingsSection.JARVIS, Icons.Outlined.RecordVoiceOver, c.accentTeal, if (jarvisOn) L.common.on else L.common.off,
                     if (jarvisOn) QuotaGreen else null)

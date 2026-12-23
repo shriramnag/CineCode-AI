@@ -11,15 +11,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import socket
+import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
 try:
     from .api_fallback_router import (
+        BASE_DIR,
         DEFAULT_CONFIG_PATH,
         DEFAULT_ENV_PATH,
         DEFAULT_LOG_PATH,
@@ -29,6 +34,7 @@ try:
     from .offline_memory import DEFAULT_DB_PATH, OfflineMemory
 except ImportError:
     from api_fallback_router import (
+        BASE_DIR,
         DEFAULT_CONFIG_PATH,
         DEFAULT_ENV_PATH,
         DEFAULT_LOG_PATH,
@@ -36,6 +42,10 @@ except ImportError:
         ProviderAttempt,
     )
     from offline_memory import DEFAULT_DB_PATH, OfflineMemory
+
+DEFAULT_MODE_STATE_PATH = BASE_DIR / "config" / "mode_state.json"
+DEFAULT_START_SCRIPT = BASE_DIR / "start_ai.sh"
+DEFAULT_STOP_SCRIPT = BASE_DIR / "stop_ai.sh"
 
 
 TASK_PRIORITY_MAP: dict[str, list[str]] = {
@@ -61,6 +71,88 @@ def format_local_model_label(model_name: str) -> str:
     return model_name or "Local AI"
 
 
+def format_mode_badge(
+    *,
+    force_offline: bool,
+    online: bool,
+    active_provider_name: str = "",
+    local_model_label: str = "Qwen 0.5B",
+) -> str:
+    """Return UI live status badge like `● Offline: Qwen 0.5B` or `● Online: Groq`."""
+    if force_offline or not online:
+        return f"● Offline: {local_model_label or 'Local AI'}"
+    clean_name = (active_provider_name or "").strip()
+    if clean_name:
+        return f"● Online: {clean_name}"
+    return "● Online: No API Key"
+
+
+def read_mode_state(mode_state_path: Path = DEFAULT_MODE_STATE_PATH) -> dict[str, Any]:
+    """Read persistent `force_offline` toggle safely, defaulting to False."""
+    path = Path(mode_state_path)
+    if not path.is_file():
+        return {"force_offline": False, "updated_at": ""}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {
+                "force_offline": bool(data.get("force_offline", False)),
+                "updated_at": str(data.get("updated_at", "")),
+            }
+    except (OSError, json.JSONDecodeError, ValueError):
+        pass
+    return {"force_offline": False, "updated_at": ""}
+
+
+def write_mode_state(
+    force_offline: bool,
+    mode_state_path: Path = DEFAULT_MODE_STATE_PATH,
+) -> dict[str, Any]:
+    """Atomically persist `force_offline` toggle to `config/mode_state.json`."""
+    path = Path(mode_state_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "force_offline": bool(force_offline),
+        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    fd, tmp_name = tempfile.mkstemp(prefix=".mode_state.tmp.", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(payload, fh, indent=2, ensure_ascii=False)
+            fh.write("\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    return payload
+
+
+def _run_server_script(script_path: Path, timeout_seconds: float = 25.0) -> tuple[bool, str]:
+    path = Path(script_path)
+    if not path.is_file():
+        return False, f"script_not_found: {path}"
+    try:
+        proc = subprocess.run(
+            ["bash", str(path)],
+            cwd=str(path.parent),
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+            shell=False,
+            check=False,
+        )
+        out = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+        return proc.returncode == 0, out[-800:]
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, str(exc)
+
+
 def check_internet_available(host: str = "1.1.1.1", port: int = 443, timeout: float = 1.5) -> bool:
     """Fast TCP socket probe requiring zero HTTP overhead on mobile data."""
     try:
@@ -79,6 +171,7 @@ class OrchestratorResponse:
     provider_name: str = ""
     model: str = ""
     status_text: str = ""
+    badge: str = ""
     cache_hit: bool = False
     offline_mode: bool = False
     latency_ms: int = 0
@@ -96,9 +189,13 @@ class SmartAiOrchestrator:
         env_path: Path = DEFAULT_ENV_PATH,
         log_path: Path | None = DEFAULT_LOG_PATH,
         db_path: Path = DEFAULT_DB_PATH,
+        mode_state_path: Path = DEFAULT_MODE_STATE_PATH,
+        start_script: Path = DEFAULT_START_SCRIPT,
+        stop_script: Path = DEFAULT_STOP_SCRIPT,
         env_override: Mapping[str, str] | None = None,
         online_checker: Callable[[], bool] | None = None,
         on_status: Callable[[str], None] | None = None,
+        server_runner: Callable[[Path], tuple[bool, str]] | None = None,
     ) -> None:
         self.router = FallbackRouter(
             config_path=config_path,
@@ -107,9 +204,73 @@ class SmartAiOrchestrator:
             env_override=env_override,
         )
         self.memory = OfflineMemory(db_path=db_path)
+        self.mode_state_path = Path(mode_state_path)
+        self.start_script = Path(start_script)
+        self.stop_script = Path(stop_script)
         self.online_checker = online_checker or check_internet_available
         self.on_status = on_status
+        self.server_runner = server_runner or _run_server_script
         self.last_status = "Idle"
+
+    def is_force_offline(self) -> bool:
+        return bool(read_mode_state(self.mode_state_path).get("force_offline", False))
+
+    def _active_online_provider_name(self, providers: list[dict[str, Any]]) -> str:
+        for item in providers:
+            if item.get("id") != "local_llamacpp" and item.get("ready"):
+                return str(item.get("name") or item.get("id") or "")
+        return ""
+
+    def get_status_payload(self) -> dict[str, Any]:
+        mode_state = read_mode_state(self.mode_state_path)
+        force_offline = bool(mode_state.get("force_offline", False))
+        online = False
+        try:
+            online = bool(self.online_checker())
+        except Exception:
+            online = False
+        providers = self.router.status_report()
+        local_label = self._local_model_label()
+        active_online = self._active_online_provider_name(providers)
+        badge = format_mode_badge(
+            force_offline=force_offline,
+            online=online,
+            active_provider_name=active_online,
+            local_model_label=local_label,
+        )
+        return {
+            "online": online,
+            "force_offline": force_offline,
+            "mode": "offline" if force_offline else "online",
+            "badge": badge,
+            "status": "Offline: " + local_label if (force_offline or not online) else "Online",
+            "updated_at": str(mode_state.get("updated_at", "")),
+            "memory": self.memory.stats(),
+            "providers": providers,
+        }
+
+    def set_force_offline(self, force_offline: bool, *, manage_server: bool = True) -> dict[str, Any]:
+        state = write_mode_state(force_offline, self.mode_state_path)
+        server_ok = True
+        server_action = "none"
+        server_output = ""
+        if manage_server:
+            if force_offline:
+                server_action = "start_ai"
+                server_ok, server_output = self.server_runner(self.start_script)
+            else:
+                server_action = "stop_ai"
+                server_ok, server_output = self.server_runner(self.stop_script)
+        payload = self.get_status_payload()
+        payload.update(
+            {
+                "ok": server_ok,
+                "force_offline": state["force_offline"],
+                "server_action": server_action,
+                "server_output": server_output,
+            }
+        )
+        return payload
 
     def close(self) -> None:
         self.memory.close()
@@ -187,20 +348,23 @@ class SmartAiOrchestrator:
                     provider_name="Offline SQLite Cache",
                     model=cached["model"],
                     status_text=status,
+                    badge=f"● Offline: Cache ({self._local_model_label()})",
                     cache_hit=True,
                     offline_mode=True,
                     latency_ms=int((time.monotonic() - started) * 1000),
                 )
 
-        # 2. Check mobile data / internet connectivity
+        # 2. Respect Force Offline toggle before checking internet connectivity
+        force_offline = self.is_force_offline()
         online = False
-        try:
-            online = bool(self.online_checker())
-        except Exception:
-            online = False
+        if not force_offline:
+            try:
+                online = bool(self.online_checker())
+            except Exception:
+                online = False
 
         local_label = self._local_model_label()
-        if not online:
+        if force_offline or not online:
             self._emit_status(f"Offline: {local_label}")
         else:
             self._emit_status(f"Routing: {clean_task}")
@@ -208,7 +372,7 @@ class SmartAiOrchestrator:
         # Temporarily swap provider order cleanly without altering FallbackRouter source
         original_providers = self.router.providers
         try:
-            self.router.providers = self._ordered_providers_for_task(clean_task, online=online)
+            self.router.providers = self._ordered_providers_for_task(clean_task, online=(online and not force_offline))
             res = self.router.chat(
                 prompt,
                 system_prompt=effective_system or None,
@@ -224,7 +388,8 @@ class SmartAiOrchestrator:
                 ok=False,
                 task_type=clean_task,
                 status_text=status,
-                offline_mode=not online,
+                badge=f"● Offline: {local_label}",
+                offline_mode=(force_offline or not online),
                 latency_ms=int((time.monotonic() - started) * 1000),
                 attempts=res.attempts,
                 error=res.error,
@@ -237,7 +402,9 @@ class SmartAiOrchestrator:
             )
             if had_online_failures:
                 self._emit_status("Quota Low: Switching...")
-            status = self._emit_status(f"Offline: {format_local_model_label(res.model)}")
+            lbl = format_local_model_label(res.model)
+            status = self._emit_status(f"Offline: {lbl}")
+            badge = f"● Offline: {lbl}"
         else:
             had_real_fail = any(
                 (not a.ok and a.reason not in ("disabled", "missing_api_key"))
@@ -248,6 +415,7 @@ class SmartAiOrchestrator:
                 status = self._emit_status(f"Quota Low: Switching... -> Active: {res.provider_name}")
             else:
                 status = self._emit_status(f"Active: {res.provider_name}")
+            badge = f"● Online: {res.provider_name}"
 
         if save_to_cache:
             self.memory.save_cached_response(
@@ -267,8 +435,9 @@ class SmartAiOrchestrator:
             provider_name=res.provider_name,
             model=res.model,
             status_text=status,
+            badge=badge,
             cache_hit=False,
-            offline_mode=(not online or res.provider_id == "local_llamacpp"),
+            offline_mode=(force_offline or not online or res.provider_id == "local_llamacpp"),
             latency_ms=int((time.monotonic() - started) * 1000),
             attempts=res.attempts,
         )
@@ -283,23 +452,17 @@ def main() -> int:
     parser.add_argument("--with-memory", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--status", action="store_true")
+    parser.add_argument("--mode", choices=["offline", "online", "status"], help="Switch Force Offline mode or print mode status")
+    parser.add_argument("--no-server", action="store_true", help="Update mode_state.json without running start_ai.sh / stop_ai.sh")
     args = parser.parse_args()
 
     with SmartAiOrchestrator() as orch:
-        if args.status:
-            online = check_internet_available()
-            print(
-                json.dumps(
-                    {
-                        "online": online,
-                        "status": f"Online" if online else f"Offline: {orch._local_model_label()}",
-                        "memory": orch.memory.stats(),
-                        "providers": orch.router.status_report(),
-                    },
-                    indent=2,
-                    ensure_ascii=False,
-                )
-            )
+        if args.mode in ("offline", "online"):
+            payload = orch.set_force_offline(args.mode == "offline", manage_server=not args.no_server)
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+            return 0 if payload.get("ok", True) else 2
+        if args.mode == "status" or args.status:
+            print(json.dumps(orch.get_status_payload(), indent=2, ensure_ascii=False))
             return 0
         if not args.prompt:
             parser.print_help()
@@ -317,6 +480,7 @@ def main() -> int:
                     {
                         "ok": res.ok,
                         "status_text": res.status_text,
+                        "badge": res.badge,
                         "cache_hit": res.cache_hit,
                         "offline_mode": res.offline_mode,
                         "provider_id": res.provider_id,
@@ -330,10 +494,10 @@ def main() -> int:
                 )
             )
         elif res.ok:
-            print(f"[{res.status_text} | {res.latency_ms}ms]")
+            print(f"[{res.badge or res.status_text} | {res.latency_ms}ms]")
             print(res.text)
         else:
-            print(f"[{res.status_text}] {res.error}", file=sys.stderr)
+            print(f"[{res.badge or res.status_text}] {res.error}", file=sys.stderr)
         return 0 if res.ok else 2
 
 

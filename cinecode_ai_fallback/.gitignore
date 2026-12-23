@@ -1,6 +1,7 @@
 # Secrets & user configuration
 .env
 config/providers.local.json
+config/mode_state.json
 
 # Offline models, persistent SQLite DB & compiled ARM64 binaries
 models/*.gguf
