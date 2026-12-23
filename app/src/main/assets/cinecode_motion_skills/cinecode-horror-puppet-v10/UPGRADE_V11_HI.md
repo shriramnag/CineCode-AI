@@ -44,3 +44,27 @@ python3 -W error::ResourceWarning -m unittest discover -s app/src/main/assets/ci
 ```
 
 *(सलाह: `4GB RAM` मोबाइल पर लोकल भारी वॉइस-क्लोनिंग मॉडल फोन को धीमा या बंद कर सकता है। इसलिए `KikiVoice.ai` में `"Shriram original voice"` प्रोफ़ाइल से `.mp3` बनाकर सीधे ऊपर दी गई कमांड में देना सबसे तेज़ और सुरक्षित तरीका है।)*
+
+## पूरी कहानी की लंबी MP3 से तेज़ वीडियो बनाना (`Turbo Story Renderer`)
+
+लंबी कहानी (`1` मिनट से `10` मिनट या उससे ज़्यादा की MP3) के लिए नया `horror_story_mp3_v11.py` और `run_story_mp3_v11.sh` जोड़ा गया है:
+- **बहुत कम रैम:** ऑडियो को `1-1` सेकंड के छोटे हिस्सों में पढ़ता है, इसलिए लंबी MP3 पर भी फोन की `4GB RAM` नहीं भरती।
+- **तेज़ रेंडरिंग:** विगनेट एक बार बैकग्राउंड में बेक होता है और टॉर्च की चमक/कोहरा `1/4` रिज़ॉल्यूशन पर ब्लर होकर लगती है।
+- **ऑटो कैमरा शॉट्स:** हर `5` सेकंड में अपने-आप वाइड हवेली शॉट, मीडियम शॉट और चेहरे का क्लोज़-अप शॉट बदलता है (तेज़ आवाज़ पर हल्का कैमरा शेक)।
+- **वैकल्पिक बैकग्राउंड म्यूज़िक (`BGM`):** धीमी आवाज़ (`0.14`) में डरावना म्यूज़िक जोड़ने की सुविधा।
+- **लाइव प्रोग्रेस:** हर `10%` पर प्रगति और बचा हुआ समय (`ETA`) दिखाता है।
+
+1. **पहले तेज़ ड्राफ़्ट जांच (`720x1280`, `15 fps`):**
+```bash
+bash app/src/main/assets/cinecode_motion_skills/cinecode-horror-puppet-v10/scripts/run_story_mp3_v11.sh /sdcard/Download/poori_kahani.mp3 young_man /sdcard/Download/story_draft.mp4 "" draft
+```
+
+2. **फ़ाइनल `YouTube Shorts` वीडियो (`1080x1920`, `18 fps`, बिना सबटाइटल + बैकग्राउंड म्यूज़िक):**
+```bash
+bash app/src/main/assets/cinecode_motion_skills/cinecode-horror-puppet-v10/scripts/run_story_mp3_v11.sh /sdcard/Download/poori_kahani.mp3 young_man /sdcard/Download/story_final.mp4 /sdcard/Download/horror_bgm.mp3 hd
+```
+
+3. **केवल शुरुआती `10` सेकंड का तुरंत टेस्ट करने के लिए:**
+```bash
+python3 app/src/main/assets/cinecode_motion_skills/cinecode-horror-puppet-v10/scripts/horror_story_mp3_v11.py --audio /sdcard/Download/poori_kahani.mp3 --out test_10s.mp4 --max-seconds 10
+```
