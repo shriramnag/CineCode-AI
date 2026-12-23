@@ -195,25 +195,20 @@ class DownloaderScriptTests(unittest.TestCase):
             curl_path = shutil.which("curl")
             assert curl_path is not None
             os.symlink(curl_path, fake_bin / "curl")
+            # Symlink coreutils needed by resumable_download.sh so PATH stays isolated from any system aria2c
+            for util in ("dirname", "basename", "mkdir"):
+                util_path = shutil.which(util)
+                if util_path:
+                    os.symlink(util_path, fake_bin / util)
 
-            # Without aria2c on PATH -> defaults to curl -C -
-            env_curl = dict(os.environ, PATH=f"{fake_bin}:/data/user/0/ai.antigem/files/usr/bin")
-            # Guarantee aria2c isn't found in fake_bin only by running via bash path
+            # Without aria2c on PATH -> MUST default to curl -C - even on hosts where aria2c is installed globally
             res1 = subprocess.run(
                 [shutil.which("bash") or "bash", str(script), "--dry-run", "https://example.com/model.gguf", str(Path(tmp) / "m.gguf")],
                 env={"PATH": str(fake_bin)},
                 capture_output=True,
                 text=True,
-                check=False,
+                check=True,
             )
-            # Some coreutils (dirname/basename/mkdir) need system PATH; fall back cleanly when aria2c absent
-            if res1.returncode != 0:
-                res1 = subprocess.run(
-                    ["bash", str(script), "--dry-run", "https://example.com/model.gguf", str(Path(tmp) / "m.gguf")],
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                )
             self.assertIn("ENGINE=curl", res1.stdout)
             self.assertIn("-C -", res1.stdout)
 
