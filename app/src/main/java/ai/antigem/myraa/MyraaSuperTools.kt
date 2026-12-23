@@ -511,8 +511,18 @@ object MyraaSuperTools {
             "adb_shell" -> {
                 val cmd = command?.trim().orEmpty()
                 if (cmd.isEmpty()) return@withContext JSONObject().put("ok", false).put("error", "Provide shell command.")
-                if (MyraaDevTools.classifyShellCommand(cmd) == MyraaDevTools.ShellRisk.MUTATING && !confirmed) {
-                    return@withContext JSONObject().put("ok", false).put("needsConfirmation", true).put("command", cmd).put("error", "Device shell command requires confirmation (confirmed=true).")
+                val guardDecision = MyraaActionSafetyGuard.evaluateStep(
+                    MyraaActionSafetyGuard.PlannedStep(action = "adb_shell", textOrCommand = cmd),
+                    confirmed = confirmed
+                )
+                if ((MyraaDevTools.classifyShellCommand(cmd) == MyraaDevTools.ShellRisk.MUTATING || !guardDecision.allowed) && !confirmed) {
+                    return@withContext JSONObject()
+                        .put("ok", false)
+                        .put("needsConfirmation", true)
+                        .put("command", cmd)
+                        .put("safetyCost", guardDecision.cost.key)
+                        .put("hindiPrompt", guardDecision.hindiPrompt)
+                        .put("error", "Device shell command requires confirmation (confirmed=true).")
                 }
                 val res = DeviceAccess.shell(cmd, seconds = 20)
                 JSONObject().put("ok", res.exitCode == 0).put("exitCode", res.exitCode).put("output", res.output.take(3200))
@@ -588,8 +598,18 @@ object MyraaSuperTools {
                 if (cmd.isEmpty() || h.isEmpty() || u.isEmpty()) {
                     return@withContext JSONObject().put("ok", false).put("error", "Provide host, user, and command for SSH execution.")
                 }
-                if (MyraaDevTools.classifyShellCommand(cmd) == MyraaDevTools.ShellRisk.MUTATING && !confirmed) {
-                    return@withContext JSONObject().put("ok", false).put("needsConfirmation", true).put("command", cmd).put("error", "Remote SSH command requires confirmation (confirmed=true).")
+                val guardDecision = MyraaActionSafetyGuard.evaluateStep(
+                    MyraaActionSafetyGuard.PlannedStep(action = "run_ssh", textOrCommand = cmd),
+                    confirmed = confirmed
+                )
+                if ((MyraaDevTools.classifyShellCommand(cmd) == MyraaDevTools.ShellRisk.MUTATING || !guardDecision.allowed) && !confirmed) {
+                    return@withContext JSONObject()
+                        .put("ok", false)
+                        .put("needsConfirmation", true)
+                        .put("command", cmd)
+                        .put("safetyCost", guardDecision.cost.key)
+                        .put("hindiPrompt", guardDecision.hindiPrompt)
+                        .put("error", "Remote SSH command requires confirmation (confirmed=true).")
                 }
                 val res = SshSessionManager.executeCommand(cmd, h, port, u, password.orEmpty())
                 JSONObject().apply {
@@ -623,6 +643,36 @@ object MyraaSuperTools {
                     put("sshTabs", tabs)
                 }
             }
+        }
+    }
+
+    /** Evaluates UI clicks, messages, payments, or commands under Ask-First safety rules before execution. */
+    fun checkActionSafetyJson(
+        action: String,
+        targetLabel: String? = null,
+        textOrCommand: String? = null,
+        declaredEffect: String? = null,
+        confirmed: Boolean = false
+    ): JSONObject {
+        val declared = MyraaActionSafetyGuard.ActionCost.fromKey(declaredEffect)
+            ?: MyraaActionSafetyGuard.ActionCost.NONE
+        val decision = MyraaActionSafetyGuard.evaluateStep(
+            MyraaActionSafetyGuard.PlannedStep(
+                action = action,
+                targetLabel = targetLabel,
+                textOrCommand = textOrCommand,
+                declaredCost = declared
+            ),
+            confirmed = confirmed
+        )
+        return JSONObject().apply {
+            put("ok", decision.allowed)
+            put("allowed", decision.allowed)
+            put("cost", decision.cost.key)
+            put("needsConfirmation", decision.needsConfirmation)
+            put("promptInjectionSuspected", decision.promptInjectionSuspected)
+            put("reason", decision.reason)
+            put("hindiPrompt", decision.hindiPrompt)
         }
     }
 }
