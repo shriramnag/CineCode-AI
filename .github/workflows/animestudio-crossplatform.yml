@@ -6,6 +6,9 @@ name: AnimeStudio Cross-Platform Build (Android Web + Desktop)
 #   2. Desktop native Tauri v2 installers for Windows x64, macOS arm64/x64, and Linux x64
 
 on:
+  push:
+    branches:
+      - build/animestudio-crossplatform
   workflow_dispatch:
     inputs:
       build_target:
@@ -21,7 +24,7 @@ on:
 jobs:
   build-android-web:
     name: Build Android WebView Bundle
-    if: ${{ inputs.build_target == 'both' || inputs.build_target == 'android-web-only' }}
+    if: ${{ github.event_name == 'push' || inputs.build_target == 'both' || inputs.build_target == 'android-web-only' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -69,7 +72,7 @@ jobs:
 
   build-desktop:
     name: Build Desktop (${{ matrix.name }})
-    if: ${{ inputs.build_target == 'both' || inputs.build_target == 'desktop-only' }}
+    if: ${{ github.event_name == 'push' || inputs.build_target == 'both' || inputs.build_target == 'desktop-only' }}
     strategy:
       fail-fast: false
       matrix:
