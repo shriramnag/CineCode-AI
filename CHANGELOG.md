@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.19 (beta) · 2026-12-24
+
+1. merge: integrate Indian Mythology Puppet Studio (#14 style picker + playbook)
+2. merge: integrate mahapauranik-flow-plugin, rebranded prompt packs & 13-option style picker
+3. fix(ci-test): isolate PATH with coreutils symlinks in curl-default downloader test
+4. fix(ci-gate): parse binary AXML minSdk/targetSdk directly and broaden aapt2 regex
+5. merge: fix agyHubUrl Flow read in ChatScreen
+6. merge: integrate verified Option 1 Hybrid AI graphic-novel horror pipeline
+
 ## 2.0.9-beta.18 (beta) · 2026-12-24
 
 1. merge: integrate mahapauranik-flow-plugin, rebranded prompt packs & 13-option style picker
