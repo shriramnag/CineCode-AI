@@ -7,12 +7,14 @@ description: "@MahaPauranik 3D Mythological CGI Studio powered by Google Flow (O
 
 यह प्लगइन और स्किल भारतीय पौराणिक कथाओं (`@MahaPauranik`) के लिए **शुरुआत से अंत तक सिनेमाई वीडियो निर्माण** करता है — `4GB RAM / 64GB` मोबाइल और कम `Google Flow` क्रेडिट खर्च को ध्यान में रखकर।
 
-## ५ मूल मास्टर संदर्भ (`references/`)
+## ७ मूल मास्टर संदर्भ (`references/`)
 1. `references/01-topic-finder.md` — `10` अनसुने व भव्य पौराणिक विषय खोजने का मास्टर प्रॉम्प्ट।
 2. `references/02-hindi-script-master.md` — `7`-भाग भावनात्मक, शुद्ध देवनागरी, ह्यूमन-टच हिंदी स्क्रिप्ट राइटर (संख्याएँ शब्दों में)।
 3. `references/03-3d-cgi-10s-beats-master.md` — `Unreal Engine 5` 3D CGI, फिक्स रंग-कोड (`#26292C`, `#C59B43`, `#E6B85C`, `#FF6B1A`, `#E6DDD0`, `#2C333B`, `#1C2621`) और कंसिस्टेंसी बाइबिल।
 4. `references/04-bgm-mantra-sfx-master.md` — देवता के अनुसार शुद्ध मंत्र और `5` म्यूज़िकल मूड्स + `AI` म्यूज़िक प्रॉम्प्ट।
 5. `references/05-all-in-one-production-master.md` — एक साथ पूरा प्रोडक्शन पैकेज।
+6. `references/06-character-sheet-master.md` — `16:9` तीन-पैनल (`Front / Back / Chest-Up`) भारतीय पौराणिक कैरेक्टर रेफरेंस शीट जनरेटर।
+7. `references/07-tts-emotion-tags-master.md` — `CineCode-AI / KikiVoice.ai` के लिए भावनात्मक व डिलीवरी `TTS` टैगिंग फ़ॉर्मेटर।
 
 ## अनिवार्य `Google Flow` एजेंट नियम
 1. **हमेशा `360p` क्रेडिट-सेवर लॉक:** डिफ़ॉल्ट मॉडल `Omni 1.1 Flash`, रिज़ॉल्यूशन `360p`, क्लिप लंबाई `10s` (`7` क्रेडिट/क्लिप — `720p` से आधे से भी कम)। हर बैच से पहले `dry_run=true` और `max_credits` सीमा जांचें।
