@@ -7,15 +7,15 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341204,
-    "version_name": "2.0.9-beta.17",
+    "version_code": 341205,
+    "version_name": "2.0.9-beta.18",
     "changelog": [
+      "merge: integrate mahapauranik-flow-plugin, rebranded prompt packs & 13-option style picker",
       "fix(ci-test): isolate PATH with coreutils symlinks in curl-default downloader test",
       "fix(ci-gate): parse binary AXML minSdk/targetSdk directly and broaden aapt2 regex",
       "merge: fix agyHubUrl Flow read in ChatScreen",
       "merge: integrate verified Option 1 Hybrid AI graphic-novel horror pipeline",
-      "merge: update verified ModernHorrorPluginTest on feature/myraa-integration",
-      "feat(unified-chat,myraa): integrate verified 5-year creator/boss lock & unified AI chat router"
+      "merge: update verified ModernHorrorPluginTest on feature/myraa-integration"
     ]
   }
 }
