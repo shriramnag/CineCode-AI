@@ -7,15 +7,15 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341205,
-    "version_name": "2.0.9-beta.18",
+    "version_code": 341206,
+    "version_name": "2.0.9-beta.19",
     "changelog": [
+      "merge: integrate Indian Mythology Puppet Studio (#14 style picker + playbook)",
       "merge: integrate mahapauranik-flow-plugin, rebranded prompt packs & 13-option style picker",
       "fix(ci-test): isolate PATH with coreutils symlinks in curl-default downloader test",
       "fix(ci-gate): parse binary AXML minSdk/targetSdk directly and broaden aapt2 regex",
       "merge: fix agyHubUrl Flow read in ChatScreen",
-      "merge: integrate verified Option 1 Hybrid AI graphic-novel horror pipeline",
-      "merge: update verified ModernHorrorPluginTest on feature/myraa-integration"
+      "merge: integrate verified Option 1 Hybrid AI graphic-novel horror pipeline"
     ]
   }
 }
