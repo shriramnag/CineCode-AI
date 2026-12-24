@@ -152,9 +152,12 @@ class TestMahaPauranikFlowEngine(unittest.TestCase):
             stats = mp.assemble_minimal_cut_video(
                 [c1, c2], out, target_size=(540, 960), fps=24, fade_sec=0.35,
                 narration_audio=vo, bgm_audio=bgm, bgm_volume=0.14,
+                ducking=True, normalize_lufs=True, fit_vo_tempo=True,
             )
             self.assertTrue(out.exists())
             self.assertFalse(stats["subtitles_burned"])
+            self.assertTrue(stats["ducking"])
+            self.assertEqual(stats["loudnorm_lufs"], -14)
             v_probe = subprocess.run(
                 ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(out)],
                 check=True, capture_output=True, text=True,
@@ -165,6 +168,47 @@ class TestMahaPauranikFlowEngine(unittest.TestCase):
             )
             self.assertEqual(v_probe.stdout.strip(), "540,960")
             self.assertEqual(a_probe.stdout.strip(), "aac")
+
+            qa = mp.run_pre_upload_qa(out, run_flash_check=True)
+            self.assertTrue(qa["has_video"])
+            self.assertTrue(qa["has_audio"])
+            self.assertEqual(qa["black_segments"], [])
+            self.assertTrue(qa["ok"])
+
+    def test_six_pro_upgrades(self):
+        # 1. Hook 720p hybrid credit math (short_60s: 1*15 + 5*7 = 50 credits)
+        plan = mp.build_production_plan(
+            topic="महादेव और भस्मासुर",
+            script_lines=[
+                "हर वरदान के पीछे एक शर्त होती है।",
+                "अर्जुन: मैं सत्य की राह पर चलूँगा।",
+                "भस्मासुर: तीनों लोक मेरे हैं।",
+                "नारद: नारायण, नारायण।",
+                "देवी: शक्ति सदा धर्म की रक्षा करती है।",
+            ],
+            preset_id="short_60s",
+            hero_names=("अर्जुन",),
+            hook_720p=True,
+        )
+        self.assertEqual(plan["credit_estimate"]["estimated_credits"], 50)
+        self.assertEqual(plan["beats"][0]["flow_request"]["resolution"], "720p")
+        self.assertEqual(plan["beats"][1]["flow_request"]["resolution"], "360p")
+
+        # 2. Multi-character voice profile mapping
+        roles = [b["voice_profile"]["role"] for b in plan["beats"][:5]]
+        self.assertEqual(roles, ["narrator", "hero", "villain", "sage", "female_divine"])
+
+        # 3. Auto YouTube Chapters for 10m long video
+        chaps = mp.generate_youtube_chapters(600)
+        self.assertEqual(len(chaps), 7)
+        self.assertEqual(chaps[0]["timestamp"], "00:00")
+        seo = mp.generate_youtube_seo_pack("महादेव और भस्मासुर", "10m", mp.map_deity_mantra("महादेव"))
+        self.assertIn("अध्याय (Chapters):", seo["description_hi"])
+
+        # 4. Safe non-robotic dialogue atempo clamp
+        self.assertEqual(mp.compute_safe_atempo(12.0, 10.0), 1.10)
+        self.assertEqual(mp.compute_safe_atempo(7.0, 10.0), 0.90)
+        self.assertAlmostEqual(mp.compute_safe_atempo(10.5, 10.0), 1.05, places=3)
 
 
 if __name__ == "__main__":

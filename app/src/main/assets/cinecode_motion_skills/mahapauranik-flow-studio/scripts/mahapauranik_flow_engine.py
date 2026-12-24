@@ -110,6 +110,25 @@ PG13_SOFTEN_MAP: Tuple[Tuple[str, str], ...] = (
     (r"\bweapon\w*\b", "radiant divine energy staff"),
 )
 
+VOICE_PROFILES: Dict[str, Dict[str, Any]] = {
+    "narrator": {"label_hi": "सूत्रधार (Shriram मूल आवाज़)", "profile": "Shriram original voice (KikiVoice.ai)", "pitch_semitones": 0.0, "rate": 0.96, "reverb": "subtle_hall"},
+    "hero": {"label_hi": "नायक / हीरो", "profile": "Hero clear resonant Hindi male", "pitch_semitones": 0.5, "rate": 1.00, "reverb": "clean"},
+    "villain": {"label_hi": "असुर / खलनायक", "profile": "Deep commanding mythic antagonist", "pitch_semitones": -2.5, "rate": 0.92, "reverb": "cavern_low"},
+    "deity": {"label_hi": "देव / महाशक्ति", "profile": "Calm serene divine resonant voice", "pitch_semitones": -1.0, "rate": 0.90, "reverb": "celestial_hall"},
+    "sage": {"label_hi": "ऋषि / गुरु", "profile": "Warm wise elder Hindi voice", "pitch_semitones": -0.5, "rate": 0.91, "reverb": "soft_temple"},
+    "female_divine": {"label_hi": "देवी / नारी पात्र", "profile": "Graceful emotional devotional female voice", "pitch_semitones": 1.5, "rate": 0.95, "reverb": "soft_temple"},
+}
+
+CHAPTER_STAGES_HI: Tuple[str, ...] = (
+    "रहस्यमयी शुरुआत और हुक",
+    "उत्पत्ति और अहंकार की आग",
+    "कठोर तपस्या और वरदान",
+    "अत्याचार और तीनों लोकों में संकट",
+    "दिव्य आगमन और समाधान",
+    "महायुद्ध और बुद्धि से विजय",
+    "आध्यात्मिक संदेश और जयकारा",
+)
+
 
 # ---------------------------------------------------------------------------
 # Credit calculator & Duration Preset Lookup
@@ -119,6 +138,7 @@ def estimate_flow_credits(
     clip_duration: int = 10,
     resolution: str = DEFAULT_RESOLUTION,
     preview_clips: Optional[int] = None,
+    hook_720p: bool = False,
 ) -> Dict[str, Any]:
     if preset_id not in DURATION_PRESETS:
         raise ValueError(f"Unknown duration preset '{preset_id}' (choices: {tuple(DURATION_PRESETS.keys())})")
@@ -133,7 +153,8 @@ def estimate_flow_credits(
     if preview_clips is not None:
         clip_count = max(1, min(clip_count, int(preview_clips)))
     cost_per_clip = CREDIT_COSTS_360P[clip_duration] if resolution == "360p" else CREDIT_COSTS_720P[clip_duration]
-    total_credits = clip_count * cost_per_clip
+    hook_cost = CREDIT_COSTS_720P[clip_duration] if (hook_720p and resolution == "360p") else cost_per_clip
+    total_credits = hook_cost + max(0, clip_count - 1) * cost_per_clip
     return {
         "preset_id": preset_id,
         "label_hi": spec["label_hi"],
@@ -141,9 +162,11 @@ def estimate_flow_credits(
         "target_size": list(spec["target_size"]),
         "model": DEFAULT_MODEL,
         "resolution": resolution,
+        "hook_720p": bool(hook_720p),
         "clip_duration_sec": clip_duration,
         "clip_count": clip_count,
         "cost_per_clip": cost_per_clip,
+        "hook_clip_cost": hook_cost,
         "estimated_credits": total_credits,
     }
 
@@ -238,17 +261,64 @@ def map_deity_mantra(text: str) -> Dict[str, str]:
     return {"deity_key": "vishnu", **DEITY_MANTRAS["vishnu"]}
 
 
+def assign_voice_profile(speaker: str, hero_names: Sequence[str]) -> Dict[str, Any]:
+    sp = speaker.strip().lower()
+    if not sp or sp in ("सूत्रधार", "नेरेशन", "वर्णन", "कथाकार"):
+        return {"role": "narrator", **VOICE_PROFILES["narrator"]}
+    if is_hero_speaker(speaker, hero_names):
+        return {"role": "hero", **VOICE_PROFILES["hero"]}
+    if any(k in sp for k in ("असुर", "भस्मासुर", "रावण", "महिषासुर", "हिरण्य", "दानव", "राक्षस", "कंस")):
+        return {"role": "villain", **VOICE_PROFILES["villain"]}
+    if any(k in sp for k in ("देवी", "दुर्गा", "काली", "पार्वती", "लक्ष्मी", "सीता", "माँ")):
+        return {"role": "female_divine", **VOICE_PROFILES["female_divine"]}
+    if any(k in sp for k in ("ऋषि", "नारद", "मुनि", "गुरु", "वसिष्ठ", "विश्वामित्र", "ब्राह्मण")):
+        return {"role": "sage", **VOICE_PROFILES["sage"]}
+    if any(k in sp for k in ("महादेव", "शिव", "विष्णु", "ब्रह्मा", "नारायण", "कृष्ण", "इंद्र", "गणेश", "हनुमान")):
+        return {"role": "deity", **VOICE_PROFILES["deity"]}
+    return {"role": "hero", **VOICE_PROFILES["hero"]}
+
+
+def _fmt_mmss(seconds: float) -> str:
+    sec = max(0, int(round(seconds)))
+    h, rem = divmod(sec, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h:02d}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
+
+
+def generate_youtube_chapters(total_seconds: int) -> List[Dict[str, str]]:
+    """Build clean YouTube chapter timestamps across the 7 classical story stages."""
+    dur = max(30, int(total_seconds))
+    n = 4 if dur <= 90 else len(CHAPTER_STAGES_HI)
+    chapters: List[Dict[str, str]] = []
+    for i in range(n):
+        ts = int(round(dur * i / float(n)))
+        title = CHAPTER_STAGES_HI[i if n == len(CHAPTER_STAGES_HI) else min(len(CHAPTER_STAGES_HI) - 1, i * 2)]
+        chapters.append({"timestamp": _fmt_mmss(ts), "title_hi": title})
+    return chapters
+
+
+def compute_safe_atempo(audio_dur: float, target_dur: float, min_rate: float = 0.90, max_rate: float = 1.10) -> float:
+    """Return natural non-robotic FFmpeg atempo multiplier clamped to [0.90, 1.10]."""
+    if audio_dur <= 0.05 or target_dur <= 0.05:
+        return 1.0
+    return round(max(min_rate, min(max_rate, audio_dur / target_dur)), 4)
+
+
 def generate_youtube_seo_pack(topic: str, preset_id: str, deity_info: Dict[str, str]) -> Dict[str, Any]:
     is_short = preset_id == "short_60s"
     tag = "#Shorts" if is_short else "#MahaPauranik"
+    chapters = generate_youtube_chapters(int(DURATION_PRESETS.get(preset_id, {"seconds": 60})["seconds"]))
+    chap_block = "" if is_short else "\n\nअध्याय (Chapters):\n" + "\n".join(f"{c['timestamp']} {c['title_hi']}" for c in chapters)
     return {
         "channel": "@MahaPauranik",
         "title_hi": f"{topic} | अनसुनी पौराणिक कथा | {deity_info['label_hi']} {tag}",
         "description_hi": (
             f"{topic} की यह भव्य और अनसुनी पौराणिक कथा सुनें {deity_info['label_hi']} की दिव्य कृपा के साथ।\n"
-            f"मंत्र: {deity_info['mantra']}\n\n"
+            f"मंत्र: {deity_info['mantra']}"
+            f"{chap_block}\n\n"
             f"चैनल: @MahaPauranik"
         ),
+        "chapters": chapters,
         "hashtags": ["#MahaPauranik", "#SanatanDharma", "#PauranikKatha", "#HindiStory", tag],
         "thumbnail_prompt": (
             f"{MASTER_STYLE_LOCK}. High-contrast dramatic vertical/wide mythological thumbnail depicting {topic}, "
@@ -346,12 +416,16 @@ def build_production_plan(
     lipsync_preference: str = "flow_native",
     clip_duration: int = 10,
     resolution: str = DEFAULT_RESOLUTION,
+    hook_720p: bool = False,
     max_credits: Optional[int] = None,
     preview_clips: Optional[int] = None,
     character_bible: Optional[Dict[str, str]] = None,
     environment_bible: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
-    credit_info = estimate_flow_credits(preset_id, clip_duration=clip_duration, resolution=resolution, preview_clips=preview_clips)
+    credit_info = estimate_flow_credits(
+        preset_id, clip_duration=clip_duration, resolution=resolution,
+        preview_clips=preview_clips, hook_720p=hook_720p,
+    )
     if max_credits is not None:
         enforce_credit_cap(credit_info["estimated_credits"], max_credits)
 
@@ -406,6 +480,7 @@ def build_production_plan(
             "beat_index": beat_idx,
             "filename": out_name,
             "speaker": speaker,
+            "voice_profile": assign_voice_profile(speaker or "", hero_names),
             "spoken_text_hi": spoken,
             "audio_mode": audio_mode,
             "lipsync_engine": (
@@ -419,12 +494,12 @@ def build_production_plan(
             "mood_label_hi": mood["label_hi"],
             "flow_request": {
                 "model": DEFAULT_MODEL,
-                "resolution": resolution,
+                "resolution": "720p" if (hook_720p and beat_idx == 1 and resolution == "360p") else resolution,
                 "aspect_ratio": aspect,
                 "duration": clip_duration,
                 "count": 1,
                 "dry_run": True,
-                "max_credits": credit_info["cost_per_clip"],
+                "max_credits": credit_info["hook_clip_cost"] if beat_idx == 1 else credit_info["cost_per_clip"],
                 "chain_previous_last_frame": beat_idx > 1,
                 "prompt": prompt,
             },
@@ -471,8 +546,11 @@ def assemble_minimal_cut_video(
     bgm_audio: Optional[Path] = None,
     bgm_volume: float = 0.16,
     mythic_grade: bool = True,
+    ducking: bool = True,
+    normalize_lufs: bool = True,
+    fit_vo_tempo: bool = False,
 ) -> Dict[str, Any]:
-    """Join downloaded 360p Flow clips with minimal smooth xfade cuts, free upscale & audio ducking."""
+    """Join downloaded 360p Flow clips with minimal smooth xfade cuts, free upscale, ducking & -14 LUFS."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg is not available on PATH")
@@ -488,7 +566,6 @@ def assemble_minimal_cut_video(
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # Free local upscale (lanczos) + gentle sharpen + golden mythic color grade (NO subtitles!)
     grade = ",eq=saturation=1.08:contrast=1.08,colorbalance=rh=0.04:gh=0.02:bs=-0.02" if mythic_grade else ""
     vf_base = f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},unsharp=3:3:0.35:3:3:0.0,fps={fps},format=yuv420p{grade}"
 
@@ -527,17 +604,33 @@ def assemble_minimal_cut_video(
         v_out = f"[{cur_label}]"
         total_dur = offset
 
-    # Audio mixing with clean ducking priority: KikiVoice narration > Flow clips > BGM
+    # Real sidechaincompress ducking + safe atempo fit + YouTube -14 LUFS loudness normalization
+    atempo_used = 1.0
+    lufs_chain = ",loudnorm=I=-14:TP=-1.5:LRA=11" if normalize_lufs else ""
     map_audio: List[str]
-    if vo_idx is not None and bgm_idx is not None:
-        filters.append(f"[{vo_idx}:a]volume=1.0[vo]")
-        filters.append(f"[{bgm_idx}:a]volume={bgm_volume:.3f}[bg]")
-        filters.append("[vo][bg]amix=inputs=2:duration=first:dropout_transition=2[aout]")
-        map_audio = ["-map", "[aout]", "-c:a", "aac", "-b:a", "128k"]
-    elif vo_idx is not None:
-        map_audio = ["-map", f"{vo_idx}:a:0", "-c:a", "aac", "-b:a", "128k"]
+    if vo_idx is not None:
+        vo_chain = f"[{vo_idx}:a]volume=1.0"
+        if fit_vo_tempo and narration_audio is not None:
+            vo_dur = _probe_duration(Path(narration_audio))
+            atempo_used = compute_safe_atempo(vo_dur, total_dur)
+            if abs(atempo_used - 1.0) >= 0.01:
+                vo_chain += f",atempo={atempo_used:.4f}"
+        if bgm_idx is not None and ducking:
+            filters.append(f"{vo_chain},asplit=2[vo_sc][vo_mix]")
+            filters.append(f"[{bgm_idx}:a]volume={bgm_volume:.3f}[bg_pre]")
+            filters.append("[bg_pre][vo_sc]sidechaincompress=threshold=0.03:ratio=6:attack=40:release=350[bg_duck]")
+            filters.append(f"[vo_mix][bg_duck]amix=inputs=2:duration=first:dropout_transition=2{lufs_chain}[aout]")
+            map_audio = ["-map", "[aout]", "-c:a", "aac", "-b:a", "128k"]
+        elif bgm_idx is not None:
+            filters.append(f"{vo_chain}[vo]")
+            filters.append(f"[{bgm_idx}:a]volume={bgm_volume:.3f}[bg]")
+            filters.append(f"[vo][bg]amix=inputs=2:duration=first:dropout_transition=2{lufs_chain}[aout]")
+            map_audio = ["-map", "[aout]", "-c:a", "aac", "-b:a", "128k"]
+        else:
+            filters.append(f"{vo_chain}{lufs_chain}[aout]")
+            map_audio = ["-map", "[aout]", "-c:a", "aac", "-b:a", "128k"]
     elif bgm_idx is not None:
-        filters.append(f"[{bgm_idx}:a]volume={bgm_volume:.3f}[aout]")
+        filters.append(f"[{bgm_idx}:a]volume={bgm_volume:.3f}{lufs_chain}[aout]")
         map_audio = ["-map", "[aout]", "-c:a", "aac", "-b:a", "128k"]
     else:
         map_audio = ["-an"]
@@ -558,7 +651,53 @@ def assemble_minimal_cut_video(
         "target_size": [w, h],
         "duration": round(total_dur, 3),
         "fade_sec": fade_sec,
+        "atempo_used": atempo_used,
+        "ducking": bool(vo_idx is not None and bgm_idx is not None and ducking),
+        "loudnorm_lufs": -14 if normalize_lufs and (vo_idx is not None or bgm_idx is not None) else None,
         "subtitles_burned": False,
+    }
+
+
+def run_pre_upload_qa(video_path: Path, run_flash_check: bool = True) -> Dict[str, Any]:
+    """Run automated QA: streams, duration, black-frame detection & optional flash_check.py."""
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        raise RuntimeError("ffmpeg/ffprobe required for pre-upload QA")
+    vp = Path(video_path)
+    if not vp.exists():
+        raise FileNotFoundError(f"Video not found: {vp}")
+
+    probe = subprocess.run(
+        [ffprobe, "-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height:format=duration,size", "-of", "json", str(vp)],
+        check=True, capture_output=True, text=True,
+    )
+    meta = json.loads(probe.stdout)
+    streams = meta.get("streams", [])
+    has_video = any(s.get("codec_type") == "video" for s in streams)
+    has_audio = any(s.get("codec_type") == "audio" for s in streams)
+    dur = float(meta.get("format", {}).get("duration", 0.0))
+
+    # Detect unwanted black gaps (>0.4s)
+    bd = subprocess.run(
+        [ffmpeg, "-hide_banner", "-i", str(vp), "-vf", "blackdetect=d=0.4:pic_th=0.98", "-an", "-f", "null", "-"],
+        capture_output=True, text=True, check=False,
+    )
+    black_hits = re.findall(r"black_start:([0-9.]+)\s+black_end:([0-9.]+)", bd.stderr)
+
+    flash_report: Optional[str] = None
+    flash_script = Path(__file__).resolve().parents[2] / "cinematic-still-to-film" / "scripts" / "flash_check.py"
+    if run_flash_check and flash_script.exists():
+        fc = subprocess.run(["python3", str(flash_script), str(vp)], capture_output=True, text=True, check=False)
+        flash_report = (fc.stdout or fc.stderr).strip().splitlines()[-1] if (fc.stdout or fc.stderr).strip() else "ok"
+
+    return {
+        "ok": bool(has_video and dur > 0.1 and len(black_hits) == 0),
+        "has_video": has_video,
+        "has_audio": has_audio,
+        "duration": round(dur, 3),
+        "black_segments": black_hits,
+        "flash_check": flash_report,
     }
 
 
@@ -571,6 +710,7 @@ def _parse_args() -> argparse.Namespace:
     p_plan.add_argument("--script", type=Path, help="Optional Hindi script txt file (one beat per line)")
     p_plan.add_argument("--duration", default="short_60s", choices=sorted(DURATION_PRESETS.keys()))
     p_plan.add_argument("--lipsync", default="flow_native", choices=("flow_native", "kikivoice_lipsync"))
+    p_plan.add_argument("--hook-720p", action="store_true", help="Upgrade only opening 10s hook clip to 720p (+8 credits)")
     p_plan.add_argument("--max-credits", type=int, default=1050)
     p_plan.add_argument("--preview-clips", type=int, default=None)
     p_plan.add_argument("--out", required=True, type=Path)
@@ -580,7 +720,12 @@ def _parse_args() -> argparse.Namespace:
     p_asm.add_argument("--duration", default="short_60s", choices=sorted(DURATION_PRESETS.keys()))
     p_asm.add_argument("--vo", type=Path, default=None)
     p_asm.add_argument("--bgm", type=Path, default=None)
+    p_asm.add_argument("--fit-vo", action="store_true")
+    p_asm.add_argument("--qa", action="store_true")
     p_asm.add_argument("--out", required=True, type=Path)
+
+    p_qa = sub.add_parser("qa", help="Run pre-upload QA (black frames, streams, flash_check)")
+    p_qa.add_argument("--video", required=True, type=Path)
     return ap.parse_args()
 
 
@@ -590,8 +735,8 @@ if __name__ == "__main__":
         lines = args.script.read_text(encoding="utf-8").splitlines() if args.script and args.script.exists() else [args.topic]
         plan = build_production_plan(
             topic=args.topic, script_lines=lines, preset_id=args.duration,
-            lipsync_preference=args.lipsync, max_credits=args.max_credits,
-            preview_clips=args.preview_clips,
+            lipsync_preference=args.lipsync, hook_720p=args.hook_720p,
+            max_credits=args.max_credits, preview_clips=args.preview_clips,
         )
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -599,5 +744,9 @@ if __name__ == "__main__":
     elif args.cmd == "assemble":
         clips = sorted(args.clips_dir.glob("*.mp4"))
         tsize = tuple(DURATION_PRESETS[args.duration]["target_size"])
-        res = assemble_minimal_cut_video(clips, args.out, target_size=tsize, narration_audio=args.vo, bgm_audio=args.bgm)
+        res = assemble_minimal_cut_video(clips, args.out, target_size=tsize, narration_audio=args.vo, bgm_audio=args.bgm, fit_vo_tempo=args.fit_vo)
+        if args.qa:
+            res["qa"] = run_pre_upload_qa(args.out)
         print(f"ASSEMBLE_OK: {res}")
+    elif args.cmd == "qa":
+        print(f"QA_OK: {run_pre_upload_qa(args.video)}")
