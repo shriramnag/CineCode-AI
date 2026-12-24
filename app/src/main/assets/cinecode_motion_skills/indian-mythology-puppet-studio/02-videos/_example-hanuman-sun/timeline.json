@@ -1,0 +1,14 @@
+{ "fps": 30, "duration": 14.0,
+  "sfx": [
+    {"t":0,"name":"tanpura","gain":-24,"loop":true},
+    {"t":0,"name":"wind","gain":-34,"loop":true},
+    {"t":0.2,"name":"conch","gain":-18},
+    {"t":1.2,"name":"clack","gain":-16},
+    {"t":4.9,"name":"whoosh","gain":-16},
+    {"t":5.4,"name":"flap","gain":-17},
+    {"t":6.9,"name":"whoosh","gain":-14},
+    {"t":9.1,"name":"thunder","gain":-15},
+    {"t":9.6,"name":"mace","gain":-12},
+    {"t":9.6,"name":"glow","gain":-20},
+    {"t":11.8,"name":"bell","gain":-18}
+  ] }

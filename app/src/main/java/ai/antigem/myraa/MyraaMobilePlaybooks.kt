@@ -141,6 +141,13 @@ object MyraaMobilePlaybooks {
             triggers = listOf("mahapauranik", "mahapuran", "pauranik", "mythology", "mythological", "katha", "महापुराण", "महापौराणिक", "पौराणिक", "महादेव", "गणेश", "विष्णु", "भक्ति कथा", "360p flow"),
             summary = "5 मास्टर प्रॉम्प्ट, Omni 1.1 Flash 360p क्रेडिट-सेवर लॉक, हीरो-ओनली अवतार, हाइब्रिड KikiVoice नेरेशन + संवाद लिप-सिंक, ऑटो-रिट्राई (PG-13), चेकपॉइंट रिज़्यूम, अवधि प्रीसेट (Short/5m/10m/15m/20m/30m) और मिनिमल-कट FFmpeg एडिटिंग।",
             workflowSteps = "1) पहले mahapauranik-flow-studio/SKILL.md व references/01..05 मास्टर प्रॉम्प्ट पढ़ें 2) scripts/mahapauranik_flow_engine.py plan से हमेशा Omni 1.1 Flash 360p dry_run प्लान व क्रेडिट जांचें 3) नेरेशन में KikiVoice.ai और संवाद में native Flow या HF lip-sync चुनें 4) assemble से स्मूथ xfade, लोकल अपस्केल और मंत्र/BGM डकिंग जोड़ें (बिना सबटाइटल)।"
+        ),
+        MobilePlaybook(
+            id = "indian-mythology-puppet-studio",
+            title = "भारतीय पौराणिक शैडो-पपेट स्टूडियो (Tholu Bommalata · @MahaPauranik)",
+            triggers = listOf("mythology puppet", "shadow puppet", "tholu bommalata", "hanuman puppet", "ramayana puppet", "mahabharata puppet", "पौराणिक पपेट", "शैडो पपेट", "हनुमान और सूरज", "तोलु बोम्मलाटा", "कठपुतली पौराणिक"),
+            summary = "पारंपरिक आंध्र/कर्नाटक बैकलिट शैडो-पपेट एनीमेशन (Tholu Bommalata), 20 प्रोसीजरल पौराणिक SFX (शंख, डमरू, ढोलक, तानपूरा, घंटी, गदा, गरज), गोल्डन क्लॉथ टेक्सचर जनरेटर और हनुमान-सूरज उदाहरण।",
+            workflowSteps = "1) पहले indian-mythology-puppet-studio/SKILL.md व CINECODE.md पढ़ें 2) 4GB RAM फ़ोन पर हल्के Python/NumPy/Pillow टूल (00-setup/tools/make_textures.py व make_sfx_puppet.py) और FFmpeg उपयोग करें 3) डिफ़ॉल्ट रूप से बिना सबटाइटल साफ़ फ़्रेम व श्रीराम क्लोन आवाज़ (KikiVoice.ai) रखें 4) उदाहरण देखने के लिए 02-videos/_example-hanuman-sun/ देखें।"
         )
     )
 
