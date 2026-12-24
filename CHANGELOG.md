@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.18 (beta) · 2026-12-24
+
+1. merge: integrate mahapauranik-flow-plugin, rebranded prompt packs & 13-option style picker
+2. fix(ci-test): isolate PATH with coreutils symlinks in curl-default downloader test
+3. fix(ci-gate): parse binary AXML minSdk/targetSdk directly and broaden aapt2 regex
+4. merge: fix agyHubUrl Flow read in ChatScreen
+5. merge: integrate verified Option 1 Hybrid AI graphic-novel horror pipeline
+6. merge: update verified ModernHorrorPluginTest on feature/myraa-integration
+
 ## 2.0.9-beta.17 (beta) · 2026-12-23
 
 1. fix(ci-test): isolate PATH with coreutils symlinks in curl-default downloader test
@@ -289,7 +298,7 @@ documentation as one text file, for AI tools: [llms-full.txt](https://antigem.gi
 
 1. CineCode-AI clean build: unmodified AntiGem 2.0.5 code with CineCode-AI app name, logo, and ai.cinecod package ID
 
-## 2.0.5 · 2026-12-23
+## 2.0.5 · 2026-12-24
 
 1. CineCode-AI v2.0.5 built on AntiGem 2.0.5 core (package ai.cinecod, native Termux relocation, CineCode-AI branding and logo)
 
