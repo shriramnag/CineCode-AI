@@ -1,0 +1,51 @@
+/* CineCode-AI Android WebView Mobile-Responsive Overlay for animeStudio */
+@media (max-width: 960px) {
+  html,
+  body,
+  #root {
+    width: 100vw;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  button,
+  [role="button"],
+  select,
+  input[type="range"] {
+    min-height: 40px;
+  }
+
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+
+  svg {
+    max-width: 100%;
+    height: auto;
+  }
+
+  .cinecode-mobile-export-bar {
+    position: fixed;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    z-index: 9999;
+    display: flex;
+    gap: 8px;
+  }
+
+  .cinecode-mobile-export-bar button {
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 999px;
+    padding: 8px 14px;
+    background: rgba(30, 36, 56, 0.92);
+    color: #f8fafc;
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  }
+}

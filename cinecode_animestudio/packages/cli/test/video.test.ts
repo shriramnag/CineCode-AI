@@ -1,0 +1,230 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Resvg } from "@resvg/resvg-js";
+import { frameToSVG } from "@anime-studio/core";
+import { describe, expect, it } from "vitest";
+import { SAMPLE_RATE, ffmpegArgs, loadEvaluable, mixAudio, renderVideo, svgFontFamilies, videoFormat, writeWav } from "../src";
+import { Rasterizer, guardOpacity } from "../src/raster";
+
+const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
+const sprout = join(__dirname, "../../../skills/animestudio-characters/examples/sprout.toon.json");
+
+/** A tiny scene: one character, a sparkle, an optional sound map and script lines. */
+function tinyScene(dir: string, extra: { audio?: Record<string, string>; script?: unknown[]; background?: string } = {}) {
+  const file = join(dir, "tiny.scene.json");
+  writeFileSync(
+    file,
+    JSON.stringify({
+      format: "toon-scene",
+      version: 1,
+      width: 320,
+      height: 240,
+      fps: 10,
+      duration: 1,
+      background: extra.background ?? "#ffeecc",
+      characters: { sprout },
+      audio: extra.audio,
+      actors: [{ id: "s", character: "sprout", x: 160, y: 230 }],
+      script: [{ at: 0, actor: "s", action: "play", clip: "idle", loop: true, layer: -1 }, { at: 0.2, action: "fx", type: "sparkle", actor: "s" }, ...(extra.script ?? [])],
+    }),
+  );
+  return file;
+}
+
+/** A sine tone as a WAV file (stereo, 48 kHz). */
+function tone(path: string, seconds: number, hz = 440, amp = 0.5) {
+  const n = Math.round(seconds * SAMPLE_RATE);
+  const s = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) s[2 * i] = s[2 * i + 1] = amp * Math.sin((2 * Math.PI * hz * i) / SAMPLE_RATE);
+  writeWav(path, s);
+  return path;
+}
+
+/** RMS of the left channel over [a, b) seconds. */
+function rms(samples: Float32Array, a: number, b: number) {
+  let sum = 0;
+  const i0 = Math.round(a * SAMPLE_RATE);
+  const i1 = Math.round(b * SAMPLE_RATE);
+  for (let i = i0; i < i1; i++) sum += samples[2 * i] ** 2;
+  return Math.sqrt(sum / (i1 - i0));
+}
+
+describe("video export helpers", () => {
+  it("picks the format from the extension and builds ffmpeg arguments", () => {
+    expect(videoFormat("a.mp4")).toBe("mp4");
+    expect(videoFormat("out/frames")).toBe("png");
+    expect(videoFormat("a.MOV")).toBe("mov");
+    expect(() => videoFormat("a.avi")).toThrow(/unknown video format/);
+    const webm = ffmpegArgs({ format: "webm", width: 4, height: 2, fps: 30, out: "o.webm", transparent: true, wav: "m.wav" });
+    expect(webm.join(" ")).toContain("-pix_fmt yuva420p");
+    expect(webm.join(" ")).toContain("-c:a libopus");
+    expect(ffmpegArgs({ format: "gif", width: 4, height: 2, fps: 30, out: "o.gif", wav: "m.wav" })).not.toContain("m.wav");
+  });
+
+  it("finds the font families an SVG names", () => {
+    expect(svgFontFamilies(`<text font-family="'Arial Black', Impact, sans-serif">x</text><g style="font-family: Georgia; fill:red"/>`)).toEqual(["Arial Black", "Impact", "sans-serif", "Georgia"]);
+  });
+
+  it("survives shapes with opacity entirely outside the frame (a resvg panic otherwise)", () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><g opacity="0.5"><circle cx="-500" cy="-500" r="5"/></g><circle cx="900" cy="50" r="4" opacity="0.3"/><circle cx="50" cy="50" r="20" opacity="0.5"/></svg>`;
+    const px = new Rasterizer({ width: 100, height: 100 }).rgba(svg);
+    expect(px[(50 * 100 + 50) * 4 + 3]).toBe(128);
+    expect(px[3]).toBe(0);
+  });
+
+  it("leaves unpadded a faded group holding a blurred shape (padding it panics resvg)", () => {
+    // An effect fading in (the aura): an opacity group with a blurred shape inside.
+    const blurred = `<defs><filter id="s" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="18"/></filter></defs><path d="M-30 -10 L0 -60 L30 -10 Z" fill="#f80" filter="url(#s)"/><path d="M-20 -10 L0 -40 L20 -10 Z" fill="#fc0" opacity="0.4"/>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><g transform="matrix(1.5 0 0 1.5 100 90)"><g opacity="0.5">${blurred}</g></g><g opacity="0.5"><circle cx="20" cy="20" r="5"/></g></svg>`;
+    const guarded = guardOpacity(svg);
+    expect(guarded).toContain(`<g opacity="0.5"><defs>`);
+    expect(guarded).toContain(`fill="#fc0" fill-opacity="0.4"/>`); // nor anything inside it (a plain shape folds its opacity)
+    expect(guarded).toContain(`<g opacity="0.5"><rect x="-1000000"`); // a group without a filter is still padded
+    const px = new Rasterizer({ width: 200, height: 100 }).rgba(svg);
+    expect(px[(60 * 200 + 100) * 4 + 3]).toBeGreaterThan(0);
+  });
+
+  it("leaves unpadded a faded group holding a faded text (padding it panics resvg)", () => {
+    // A doodle drawn at 80 %: a group with opacity, and a text inside with its own.
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><g transform="translate(100 60)"><g opacity="0.8"><text x="0" y="16" text-anchor="middle" font-family="sans-serif" font-size="40" fill="#333" opacity="0.8">{ }</text></g></g><g opacity="0.5"><circle cx="20" cy="20" r="5"/></g></svg>`;
+    const guarded = guardOpacity(svg);
+    expect(guarded).toContain(`<g opacity="0.8"><text`);
+    expect(guarded).toContain(`<g opacity="0.5"><rect x="-1000000"`);
+    const px = new Rasterizer({ width: 200, height: 100 }).rgba(svg);
+    expect(px[(20 * 200 + 20) * 4 + 3]).toBeGreaterThan(0);
+  });
+
+  it("survives a faded shape outside the frame under a filter (an impact frame over a set: a resvg panic otherwise)", () => {
+    const f = `<filter id="f" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0 0 0 1 0"/></filter>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs>${f}</defs><g filter="url(#f)"><rect x="-50" y="-50" width="300" height="300" fill="#36c"/><rect x="900" y="20" width="12" height="16" fill="#fc0" opacity="0.7"/><rect x="40" y="40" width="20" height="20" fill="#fff" opacity="0.5"/><circle cx="5" cy="5" r="3" stroke="#000" opacity="0.5"/></g></svg>`;
+    const guarded = guardOpacity(svg);
+    expect(guarded).toContain(`<rect x="900" y="20" width="12" height="16" fill="#fc0" fill-opacity="0.7"/>`);
+    expect(guarded).toContain(`stroke="#000" opacity="0.5"/>`); // a stroked shape keeps its opacity
+    const px = new Rasterizer({ width: 100, height: 100 }).rgba(svg);
+    // The white square at half opacity over the grey of #36c: lighter than the background.
+    expect(px[(50 * 100 + 50) * 4]).toBeGreaterThan(px[(80 * 100 + 80) * 4] + 40);
+  });
+
+  it("survives clipped or masked shapes entirely outside the frame, and keeps clip coordinates", () => {
+    const clip = `<clipPath id="c"><rect x="0" y="0" width="10" height="10"/></clipPath>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs>${clip}<mask id="m"><rect x="-500" y="-500" width="20" height="20" fill="#fff"/></mask></defs>
+      <path d="M300 300 h20 v20 h-20 Z" clip-path="url(#c)"/><g clip-path="url(#c)" transform="translate(400 0)"><circle cx="5" cy="5" r="5"/></g>
+      <rect x="-500" y="-500" width="20" height="20" mask="url(#m)"/>
+      <rect x="0" y="0" width="40" height="40" fill="#f00" transform="translate(40 40)" clip-path="url(#c)"/></svg>`;
+    expect(guardOpacity(svg)).toContain(`<g transform="translate(40 40)" clip-path="url(#c)">`);
+    const px = new Rasterizer({ width: 100, height: 100 }).rgba(svg);
+    // The clip is in the shape's own coordinates (after its transform): 40..50 is red, 50..80 is not.
+    expect([px[(45 * 100 + 45) * 4], px[(45 * 100 + 45) * 4 + 3]]).toEqual([255, 255]);
+    expect(px[(60 * 100 + 60) * 4 + 3]).toBe(0);
+    // Bounding-box clips are left alone.
+    const bbox = svg.replace(`<clipPath id="c">`, `<clipPath id="c" clipPathUnits="objectBoundingBox">`);
+    expect(guardOpacity(bbox)).not.toContain(`<g transform="translate(40 40)" clip-path`);
+  });
+
+  it("leaves a blended shape as it is (wrapped and padded, it isolated the blend and panicked resvg)", () => {
+    // Cel shading's crescent: a faded, masked rect multiplied over the actor.
+    const mask = `<mask id="m" maskUnits="userSpaceOnUse" x="0" y="20" width="60" height="70"><rect x="0" y="20" width="60" height="70" fill="#fff"/></mask>`;
+    const crescent = `<rect x="0" y="20" width="60" height="70" fill="#2A2152" opacity="0.5" mask="url(#m)" style="mix-blend-mode:multiply"/>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><rect width="200" height="100" fill="#ffffff"/><defs>${mask}</defs><g>${crescent}</g><g opacity="0.5" mask="url(#m)"><rect x="100" y="20" width="60" height="70" style="mix-blend-mode:screen"/></g></svg>`;
+    const guarded = guardOpacity(svg);
+    expect(guarded).toContain(crescent);
+    expect(guarded).toContain(`<g opacity="0.5" mask="url(#m)"><rect x="100"`); // a group holding a blend: no pad
+    const px = new Rasterizer({ width: 200, height: 100 }).rgba(svg);
+    // Multiplied over white at half opacity: halfway between white and the shade's colour.
+    expect(px[(50 * 200 + 30) * 4]).toBeGreaterThan(130);
+    expect(px[(50 * 200 + 30) * 4]).toBeLessThan(160);
+  });
+
+  it("renders a character under cel shading (a resvg panic on every frame before)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "toon-shade-"));
+    const file = tinyScene(dir);
+    const doc = JSON.parse(readFileSync(file, "utf8"));
+    doc.lighting = { lights: [{ id: "key", type: "directional", angle: 100, glow: 0 }], shading: { light: "key" } };
+    writeFileSync(file, JSON.stringify(doc));
+    const ev = await loadEvaluable(file);
+    const svg = frameToSVG(ev.frameAtTime(0.5));
+    expect(svg).toContain("mix-blend-mode:multiply");
+    const px = new Rasterizer({ width: 320, height: 240 }).rgba(svg);
+    expect(px.length).toBe(320 * 240 * 4);
+  });
+
+  it("renders a glowing prop wholly outside the frame (a resvg panic before)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "toon-glow-"));
+    const file = join(dir, "glow.scene.json");
+    const prop = (id: string, x: number) => ({ id, art: `<rect x="-40" y="-8" width="80" height="16" fill="#ccc"/>`, x, y: 500, filter: { glow: { radius: 4, color: "#fff3c2", strength: 0.5 } } });
+    writeFileSync(file, JSON.stringify({ format: "toon-scene", version: 1, width: 1920, height: 1080, fps: 10, duration: 1, background: "#000", characters: {}, actors: [], props: [prop("far", 3900), prop("near", 900)] }));
+    const ev = await loadEvaluable(file);
+    const svg = frameToSVG(ev.frameAtTime(0));
+    const px = new Rasterizer({ width: 480, height: 270 }).rgba(svg);
+    expect(px[(125 * 480 + 225) * 4]).toBeGreaterThan(150); // the near one is drawn
+  });
+
+  it("rasterises a frame as a still would (resvg, the same size, straight alpha)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "toon-video-"));
+    const ev = await loadEvaluable(tinyScene(dir));
+    const svg = frameToSVG({ ...ev.frameAtTime(0.5), background: undefined });
+    const r = new Rasterizer({ width: 640, height: 480 });
+    const px = r.rgba(svg);
+    expect(px.length).toBe(640 * 480 * 4);
+    expect(px[3]).toBe(0); // a transparent corner
+    const ref = new Resvg(svg, { fitTo: { mode: "width", value: 640 }, font: { loadSystemFonts: false } }).render().pixels;
+    expect(Buffer.compare(px, ref)).toBe(0);
+  });
+});
+
+describe.skipIf(!hasFfmpeg)("audio mix (ffmpeg decodes the files)", () => {
+  it("places, loops, stops, fades and ducks sounds", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "toon-mix-"));
+    const bed = tone(join(dir, "bed.wav"), 0.5, 220, 0.5); // loops 8×
+    const voice = tone(join(dir, "voice.wav"), 1, 880, 0.5);
+    const mix = await mixAudio(
+      [
+        { src: bed, start: 0, volume: 1, loop: true, maxDuration: 4, fadeOut: 0.5, duck: 0.2 },
+        { src: voice, start: 1.5, volume: 1, kind: "speech", length: 1 },
+      ],
+      5,
+    );
+    expect(mix.length).toBe(5 * SAMPLE_RATE * 2);
+    const sine = 0.5 / Math.SQRT2;
+    expect(rms(mix, 0.2, 1.2)).toBeCloseTo(sine, 2); // the bed alone, looping past its 0.5 s file
+    expect(rms(mix, 4.1, 5)).toBe(0); // stopped at 4 s
+    expect(rms(mix, 3.75, 3.95)).toBeLessThan(sine * 0.5); // fading out
+    // While the voice speaks, the bed is at 20 %: total RMS = sqrt(voice² + (0.2·bed)²).
+    expect(rms(mix, 1.8, 2.3)).toBeCloseTo(Math.hypot(sine, 0.2 * sine), 2);
+  });
+});
+
+describe.skipIf(!hasFfmpeg)("renderVideo", () => {
+  it("writes an mp4 with every frame and the audio track", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "toon-mp4-"));
+    tone(join(dir, "pop.wav"), 0.3);
+    const file = tinyScene(dir, { audio: { pop: "pop.wav" }, script: [{ at: 0.4, action: "sound", audio: "pop" }] });
+    const out = join(dir, "tiny.mp4");
+    const r = await renderVideo(file, { out, workers: 2 });
+    expect(r).toMatchObject({ format: "mp4", frames: 10, width: 320, height: 240, audio: true });
+    const probe = execFileSync("ffprobe", ["-v", "error", "-count_frames", "-show_entries", "stream=codec_type,nb_read_frames", "-of", "csv=p=0", out], { encoding: "utf8" });
+    expect(probe).toContain("video,10");
+    expect(probe).toContain("audio");
+  }, 60000);
+
+  it("writes PNG frames in order, resized, and the same frame as a still", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "toon-png-"));
+    const file = tinyScene(dir);
+    const out = join(dir, "frames");
+    const r = await renderVideo(file, { out, width: 160, from: 0.5, workers: 3 });
+    expect(r).toMatchObject({ format: "png", frames: 5, width: 160, height: 120, audio: false });
+    expect(readdirSync(out).sort()).toEqual(["00000.png", "00001.png", "00002.png", "00003.png", "00004.png"]);
+    const ev = await loadEvaluable(file);
+    const still = new Rasterizer({ width: 160, height: 120 }).png(frameToSVG(ev.frameAtTime(0.7)));
+    expect(Buffer.compare(readFileSync(join(out, "00002.png")), still)).toBe(0);
+  }, 60000);
+
+  it("fails clearly on a missing audio file before rendering", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "toon-bad-"));
+    const file = tinyScene(dir, { audio: { x: "missing.wav" }, script: [{ at: 0, action: "sound", audio: "x" }] });
+    await expect(renderVideo(file, { out: join(dir, "x.mp4") })).rejects.toThrow(/missing\.wav/);
+    expect(existsSync(join(dir, "x.mp4"))).toBe(false);
+  });
+});

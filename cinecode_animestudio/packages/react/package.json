@@ -1,0 +1,60 @@
+{
+  "name": "@anime-studio/react",
+  "version": "0.6.2",
+  "description": "React renderer for animeStudio characters and scenes.",
+  "keywords": [
+    "animation",
+    "cartoon",
+    "2d-animation",
+    "svg",
+    "character-animation",
+    "animestudio",
+    "react"
+  ],
+  "license": "MIT",
+  "author": "Dener Fernandes (https://github.com/denerFernandes)",
+  "homepage": "https://github.com/denerFernandes/animeStudio/tree/master/packages/react#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/denerFernandes/animeStudio.git",
+    "directory": "packages/react"
+  },
+  "bugs": {
+    "url": "https://github.com/denerFernandes/animeStudio/issues"
+  },
+  "type": "module",
+  "main": "./src/index.tsx",
+  "types": "./src/index.tsx",
+  "exports": {
+    ".": "./src/index.tsx"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
+  },
+  "dependencies": {
+    "@anime-studio/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "react": "19.3.1"
+  }
+}

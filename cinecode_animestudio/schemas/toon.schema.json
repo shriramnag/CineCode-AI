@@ -1,0 +1,3240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "toon"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "name": {
+      "type": "string"
+    },
+    "meta": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {}
+    },
+    "palette": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "defs": {
+      "type": "string"
+    },
+    "art": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "skeleton": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "parent": {
+            "type": "string"
+          },
+          "from": {
+            "description": "Setup form: joint position in setup space",
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "to": {
+            "description": "Setup form: tip position in setup space",
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "x": {
+            "description": "Local form: x in parent space",
+            "type": "number"
+          },
+          "y": {
+            "description": "Local form: y in parent space",
+            "type": "number"
+          },
+          "rotation": {
+            "description": "Local form: rotation in degrees relative to parent",
+            "type": "number"
+          },
+          "length": {
+            "type": "number",
+            "minimum": 0
+          },
+          "scaleX": {
+            "type": "number"
+          },
+          "scaleY": {
+            "type": "number"
+          },
+          "mass": {
+            "description": "Physics mass (default 1)",
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "rotation": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              }
+            },
+            "additionalProperties": false
+          },
+          "inheritRotation": {
+            "type": "boolean"
+          },
+          "inheritScale": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false,
+        "description": "A bone, in setup form (from/to) or local form (x/y/rotation/length)"
+      }
+    },
+    "parts": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "z": {
+                "type": "number"
+              },
+              "opacity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "visible": {
+                "type": "boolean"
+              },
+              "visibleWhen": {
+                "type": "object",
+                "properties": {
+                  "part": {
+                    "type": "string"
+                  },
+                  "variant": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "and": {
+                    "description": "A second switch condition that must hold too",
+                    "type": "object",
+                    "properties": {
+                      "part": {
+                        "type": "string"
+                      },
+                      "variant": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "part",
+                      "variant"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "part",
+                  "variant"
+                ],
+                "additionalProperties": false,
+                "description": "Only show this part while another switch part shows one of these variants"
+              },
+              "type": {
+                "type": "string",
+                "const": "rigid"
+              },
+              "bone": {
+                "type": "string"
+              },
+              "art": {
+                "type": "string",
+                "description": "Art id from `art`, or inline SVG markup (a string starting with '<')"
+              },
+              "space": {
+                "type": "string",
+                "enum": [
+                  "setup",
+                  "bone"
+                ],
+                "description": "Coordinate space of the art (default: setup)"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "bone",
+              "art"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "z": {
+                "type": "number"
+              },
+              "opacity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "visible": {
+                "type": "boolean"
+              },
+              "visibleWhen": {
+                "type": "object",
+                "properties": {
+                  "part": {
+                    "type": "string"
+                  },
+                  "variant": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "and": {
+                    "description": "A second switch condition that must hold too",
+                    "type": "object",
+                    "properties": {
+                      "part": {
+                        "type": "string"
+                      },
+                      "variant": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "part",
+                      "variant"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "part",
+                  "variant"
+                ],
+                "additionalProperties": false,
+                "description": "Only show this part while another switch part shows one of these variants"
+              },
+              "type": {
+                "type": "string",
+                "const": "switch"
+              },
+              "bone": {
+                "type": "string"
+              },
+              "variants": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "description": "Art id from `art`, or inline SVG markup (a string starting with '<')"
+                },
+                "description": "Variant name → art (use '' for an empty variant)"
+              },
+              "default": {
+                "type": "string"
+              },
+              "space": {
+                "type": "string",
+                "enum": [
+                  "setup",
+                  "bone"
+                ],
+                "description": "Coordinate space of the art (default: setup)"
+              },
+              "alt": {
+                "description": "Other drawings of the variants while another switch part shows a given variant (a hand mirrored in the views it is seen from the other side); the first that holds is used",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "when": {
+                      "type": "object",
+                      "properties": {
+                        "part": {
+                          "type": "string"
+                        },
+                        "variant": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "part",
+                        "variant"
+                      ],
+                      "additionalProperties": false,
+                      "description": "While this other switch part shows one of these variants"
+                    },
+                    "variants": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "string",
+                        "description": "Art id from `art`, or inline SVG markup (a string starting with '<')"
+                      },
+                      "description": "Variant name → the art drawn instead (variants left out keep their own)"
+                    }
+                  },
+                  "required": [
+                    "when",
+                    "variants"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "bone",
+              "variants",
+              "default"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "z": {
+                "type": "number"
+              },
+              "opacity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "visible": {
+                "type": "boolean"
+              },
+              "visibleWhen": {
+                "type": "object",
+                "properties": {
+                  "part": {
+                    "type": "string"
+                  },
+                  "variant": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "and": {
+                    "description": "A second switch condition that must hold too",
+                    "type": "object",
+                    "properties": {
+                      "part": {
+                        "type": "string"
+                      },
+                      "variant": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "part",
+                      "variant"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "part",
+                  "variant"
+                ],
+                "additionalProperties": false,
+                "description": "Only show this part while another switch part shows one of these variants"
+              },
+              "fill": {
+                "type": "string"
+              },
+              "stroke": {
+                "type": "string"
+              },
+              "strokeWidth": {
+                "type": "number"
+              },
+              "attrs": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "type": {
+                "type": "string",
+                "const": "skinned"
+              },
+              "path": {
+                "type": "string",
+                "description": "SVG path data in setup space"
+              },
+              "bones": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "weights": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              },
+              "falloff": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "path",
+              "bones"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "z": {
+                "type": "number"
+              },
+              "opacity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "visible": {
+                "type": "boolean"
+              },
+              "visibleWhen": {
+                "type": "object",
+                "properties": {
+                  "part": {
+                    "type": "string"
+                  },
+                  "variant": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "and": {
+                    "description": "A second switch condition that must hold too",
+                    "type": "object",
+                    "properties": {
+                      "part": {
+                        "type": "string"
+                      },
+                      "variant": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "part",
+                      "variant"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "part",
+                  "variant"
+                ],
+                "additionalProperties": false,
+                "description": "Only show this part while another switch part shows one of these variants"
+              },
+              "fill": {
+                "type": "string"
+              },
+              "stroke": {
+                "type": "string"
+              },
+              "strokeWidth": {
+                "type": "number"
+              },
+              "attrs": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "type": {
+                "type": "string",
+                "const": "hose"
+              },
+              "bones": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "width": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                ]
+              },
+              "cap": {
+                "type": "string",
+                "enum": [
+                  "round",
+                  "butt"
+                ]
+              },
+              "smooth": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "bones",
+              "width"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "z": {
+                "type": "number"
+              },
+              "opacity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "visible": {
+                "type": "boolean"
+              },
+              "visibleWhen": {
+                "type": "object",
+                "properties": {
+                  "part": {
+                    "type": "string"
+                  },
+                  "variant": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "and": {
+                    "description": "A second switch condition that must hold too",
+                    "type": "object",
+                    "properties": {
+                      "part": {
+                        "type": "string"
+                      },
+                      "variant": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "part",
+                      "variant"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "part",
+                  "variant"
+                ],
+                "additionalProperties": false,
+                "description": "Only show this part while another switch part shows one of these variants"
+              },
+              "fill": {
+                "type": "string"
+              },
+              "stroke": {
+                "type": "string"
+              },
+              "strokeWidth": {
+                "type": "number"
+              },
+              "attrs": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "type": {
+                "type": "string",
+                "const": "hull"
+              },
+              "points": {
+                "minItems": 2,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "bone": {
+                      "type": "string"
+                    },
+                    "at": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "description": "Setup space"
+                    },
+                    "r": {
+                      "type": "number",
+                      "minimum": 0,
+                      "description": "Radius around the point"
+                    }
+                  },
+                  "required": [
+                    "bone",
+                    "at",
+                    "r"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "points"
+            ],
+            "additionalProperties": false,
+            "description": "A soft shape stretched over points of the skeleton (the rounded convex hull of circles): a skirt over the waist and the knees, a cape, a belly"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "z": {
+                "type": "number"
+              },
+              "opacity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "visible": {
+                "type": "boolean"
+              },
+              "visibleWhen": {
+                "type": "object",
+                "properties": {
+                  "part": {
+                    "type": "string"
+                  },
+                  "variant": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "and": {
+                    "description": "A second switch condition that must hold too",
+                    "type": "object",
+                    "properties": {
+                      "part": {
+                        "type": "string"
+                      },
+                      "variant": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "part",
+                      "variant"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "part",
+                  "variant"
+                ],
+                "additionalProperties": false,
+                "description": "Only show this part while another switch part shows one of these variants"
+              },
+              "type": {
+                "type": "string",
+                "const": "solid"
+              },
+              "step": {
+                "description": "Grid size of the drawing in character units (default 2)",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "bodies": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "fill": {
+                      "description": "No fill: an occluder (hides the bodies behind it, draws nothing)",
+                      "type": "string"
+                    },
+                    "shade": {
+                      "description": "Colour of the side turned away from the light",
+                      "type": "string"
+                    },
+                    "stroke": {
+                      "type": "string"
+                    },
+                    "strokeWidth": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "blend": {
+                      "description": "Smooth union of the shapes over this distance",
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "seamless": {
+                      "description": "No outline where it meets an occluder: cloth continuing the drawing under it (a dress's skirt out of the torso)",
+                      "type": "boolean"
+                    },
+                    "over": {
+                      "description": "An occluder drawn over the shapes marked `under` by this much (rig units), whatever their depth: a cartoon head over its shoulders; other shapes keep their true depth",
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "join": {
+                      "description": "Materials this body flows into: no outline where its surface meets a body (or occluder) sharing one of them at the same depth — a limb growing out of the torso, a thigh out of the hips, with no seam — while one passing in front of the other is still outlined",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "margin": {
+                      "description": "An occluder: also hides what is behind it this far (rig units) past its edge in the picture (the drawing it stands for is a little larger than its volume: no sliver of a far limb along its outline)",
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "open": {
+                      "description": "Where the outline is left open: the end of a limb another drawing goes on from (a hand out of a bare forearm) — closed, it is a line across the wrist wherever the hand is drawn under the arm. Where the body passes more than three times `r` in front of the point, its line stays",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "bone": {
+                            "type": "string",
+                            "description": "A bone of the rig3d"
+                          },
+                          "t": {
+                            "description": "Along the 3D bone: 0 = its joint (default), 1 = its tip",
+                            "type": "number"
+                          },
+                          "at": {
+                            "description": "Offset [x, y, z] in body space (rest pose), turned with the bone",
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "items": false,
+                            "minItems": 3,
+                            "maxItems": 3
+                          },
+                          "r": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "description": "No outline within this far of the point in the picture (rig units)"
+                          },
+                          "on": {
+                            "description": "The opening is centred on this point of a 2D bone's drawing instead (the heel of the hand that goes on from the forearm): it turns with a hand bent at the wrist, the end keeping its line on the outside of the bend",
+                            "type": "object",
+                            "properties": {
+                              "bone": {
+                                "type": "string",
+                                "description": "A bone of the skeleton (2D)"
+                              },
+                              "at": {
+                                "type": "array",
+                                "prefixItems": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ],
+                                "items": false,
+                                "minItems": 2,
+                                "maxItems": 2,
+                                "description": "A point of its drawing (setup space)"
+                              }
+                            },
+                            "required": [
+                              "bone",
+                              "at"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "bone",
+                          "r"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "shapes": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "from": {
+                            "type": "object",
+                            "properties": {
+                              "bone": {
+                                "type": "string",
+                                "description": "A bone of the rig3d"
+                              },
+                              "t": {
+                                "description": "Along the 3D bone: 0 = its joint (default), 1 = its tip",
+                                "type": "number"
+                              },
+                              "at": {
+                                "description": "Offset [x, y, z] in body space (rest pose), turned with the bone",
+                                "type": "array",
+                                "prefixItems": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ],
+                                "items": false,
+                                "minItems": 3,
+                                "maxItems": 3
+                              }
+                            },
+                            "required": [
+                              "bone"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "to": {
+                            "description": "The other end of a cone (none: a sphere)",
+                            "type": "object",
+                            "properties": {
+                              "bone": {
+                                "type": "string",
+                                "description": "A bone of the rig3d"
+                              },
+                              "t": {
+                                "description": "Along the 3D bone: 0 = its joint (default), 1 = its tip",
+                                "type": "number"
+                              },
+                              "at": {
+                                "description": "Offset [x, y, z] in body space (rest pose), turned with the bone",
+                                "type": "array",
+                                "prefixItems": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ],
+                                "items": false,
+                                "minItems": 3,
+                                "maxItems": 3
+                              }
+                            },
+                            "required": [
+                              "bone"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "r": {
+                            "description": "Radius, or [at from, at to]",
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              {
+                                "type": "array",
+                                "prefixItems": [
+                                  {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  {
+                                    "type": "number",
+                                    "minimum": 0
+                                  }
+                                ],
+                                "items": false,
+                                "minItems": 2,
+                                "maxItems": 2
+                              }
+                            ]
+                          },
+                          "box": {
+                            "description": "A box of these half sizes [x, y, z] centred on `from`, turned with its bone",
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              },
+                              {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              },
+                              {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              }
+                            ],
+                            "items": false,
+                            "minItems": 3,
+                            "maxItems": 3
+                          },
+                          "ellipsoid": {
+                            "description": "An ellipsoid of these radii [x, y, z] centred on `from`, turned with its bone",
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              },
+                              {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              },
+                              {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              }
+                            ],
+                            "items": false,
+                            "minItems": 3,
+                            "maxItems": 3
+                          },
+                          "round": {
+                            "description": "Rounding of a box's edges",
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "under": {
+                            "description": "Drawn under the occluders with `over` wherever they cover it, whatever its depth (a shoulder under its head)",
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "from"
+                        ],
+                        "additionalProperties": false,
+                        "description": "A cone between two points of the skeleton (a sphere without `to`), a rounded box or an ellipsoid"
+                      }
+                    }
+                  },
+                  "required": [
+                    "shapes"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "bodies"
+            ],
+            "additionalProperties": false,
+            "description": "Volumes on the bones of a 2.5D rig (rig3d), drawn each frame from the view: cel shaded, composited per pixel by depth (legs, a lap, a skirt)"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "z": {
+                "type": "number"
+              },
+              "opacity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "visible": {
+                "type": "boolean"
+              },
+              "visibleWhen": {
+                "type": "object",
+                "properties": {
+                  "part": {
+                    "type": "string"
+                  },
+                  "variant": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "and": {
+                    "description": "A second switch condition that must hold too",
+                    "type": "object",
+                    "properties": {
+                      "part": {
+                        "type": "string"
+                      },
+                      "variant": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "part",
+                      "variant"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "part",
+                  "variant"
+                ],
+                "additionalProperties": false,
+                "description": "Only show this part while another switch part shows one of these variants"
+              },
+              "fill": {
+                "type": "string"
+              },
+              "stroke": {
+                "type": "string"
+              },
+              "strokeWidth": {
+                "type": "number"
+              },
+              "attrs": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                }
+              },
+              "type": {
+                "type": "string",
+                "const": "morph"
+              },
+              "bone": {
+                "type": "string"
+              },
+              "base": {
+                "type": "string"
+              },
+              "shapes": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "clip": {
+                "description": "Another morph part whose current shape clips this one (teeth and tongue inside the mouth)",
+                "type": "string"
+              },
+              "space": {
+                "type": "string",
+                "enum": [
+                  "setup",
+                  "bone"
+                ],
+                "description": "Coordinate space of the art (default: setup)"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "bone",
+              "base",
+              "shapes"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "anchors": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "bone": {
+            "type": "string"
+          },
+          "at": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "Setup space"
+          },
+          "turn": {
+            "description": "How much a prop held at this anchor turns with the bone (0 = stays upright, 1 = turns with the hand)",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "bone",
+          "at"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "ik": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "bones": {
+            "minItems": 2,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bend": {
+            "anyOf": [
+              {
+                "type": "number",
+                "const": 1
+              },
+              {
+                "type": "number",
+                "const": -1
+              }
+            ]
+          },
+          "mix": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "zigzag": {
+            "description": "A three-bone chain folding as a zigzag (a quadruped's hind leg: thigh, gaskin, cannon): the last bone turns with the first, so the two joints open and close together; `bend` is the side the first joint folds to",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "bones"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "physics": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "spring"
+              },
+              "bones": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "stiffness": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "damping": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "gravity": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "[x, y]"
+              },
+              "inertia": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "mix": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "type",
+              "bones"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "jiggle"
+              },
+              "bone": {
+                "type": "string"
+              },
+              "stiffness": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "damping": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "translate": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "squash": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "mix": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "type",
+              "bone"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "colliders": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "bone": {
+            "type": "string"
+          },
+          "radius": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "bone",
+          "radius"
+        ],
+        "additionalProperties": false,
+        "description": "Capsule along the bone (a circle for zero-length bones) that rigid bodies collide with"
+      }
+    },
+    "controls": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "viseme"
+              },
+              "part": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ],
+                "description": "Switch part (mouth variants) or morph part (mouth shapes, smooth blending); a list drives several mouths at once (e.g. one per view)"
+              },
+              "map": {
+                "description": "Viseme → variant name",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "type",
+              "part"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "aim"
+              },
+              "targets": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "bone": {
+                      "type": "string"
+                    },
+                    "weight": {
+                      "type": "number"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "rotate",
+                        "translate"
+                      ]
+                    },
+                    "forward": {
+                      "type": "number"
+                    },
+                    "maxAngle": {
+                      "type": "number"
+                    },
+                    "radius": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "bone"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "type",
+              "targets"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "pose"
+              },
+              "poses": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "items": false,
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "description": "[x, y]"
+                      },
+                      {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "number"
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "override": {
+                "description": "Numbers set their channels instead of adding to them (a later control placing points a former one also moved)",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "type",
+              "poses"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "behaviors": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "blink"
+              },
+              "id": {
+                "type": "string"
+              },
+              "part": {
+                "type": "string"
+              },
+              "open": {
+                "type": "string"
+              },
+              "closed": {
+                "type": "string"
+              },
+              "interval": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "duration": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "part",
+              "open",
+              "closed"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "breathe"
+              },
+              "id": {
+                "type": "string"
+              },
+              "bone": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "number"
+              },
+              "period": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "bone"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "sway"
+              },
+              "id": {
+                "type": "string"
+              },
+              "bone": {
+                "type": "string"
+              },
+              "angle": {
+                "type": "number"
+              },
+              "period": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "bone"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "clips": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "duration": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "loop": {
+            "type": "boolean"
+          },
+          "stride": {
+            "description": "Travel distance per cycle for locomotion clips",
+            "type": "number",
+            "minimum": 0
+          },
+          "clear": {
+            "description": "2.5D rigs: the engine keeps this clip's arms clear of the face in the picture (the picture-space face clearance). Off by default: a clip is authored motion, its arms are left where it puts them",
+            "type": "boolean"
+          },
+          "stepped": {
+            "description": "Pose to pose without in-betweens: every key is held until the next one snaps in (as if each had `ease: \"hold\"`; a key's own ease is ignored). Limited animation, blocking",
+            "type": "boolean"
+          },
+          "tracks": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "items": false,
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "description": "[x, y]"
+                          },
+                          {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "number"
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "items": false,
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "description": "[x, y]"
+                          },
+                          {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "number"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "linear",
+                              "step",
+                              "hold",
+                              "easeIn",
+                              "easeOut",
+                              "easeInOut",
+                              "sineIn",
+                              "sineOut",
+                              "sineInOut",
+                              "backIn",
+                              "backOut",
+                              "backInOut",
+                              "elasticOut",
+                              "bounceOut"
+                            ]
+                          },
+                          {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "items": false,
+                            "minItems": 4,
+                            "maxItems": 4
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "spring": {
+                                "type": "object",
+                                "properties": {
+                                  "damping": {
+                                    "description": "ζ (default 0.5): 1 arrives without overshoot, lower overshoots and bounces, higher creeps in",
+                                    "type": "number",
+                                    "minimum": 0.05,
+                                    "maximum": 4
+                                  },
+                                  "response": {
+                                    "description": "r (default 0): 0 eases out of the start, > 1 overshoots at once, < 0 first goes the other way (anticipation)",
+                                    "type": "number",
+                                    "minimum": -3,
+                                    "maximum": 3
+                                  }
+                                },
+                                "additionalProperties": false,
+                                "description": "A second-order spring settling by the end of the segment"
+                              }
+                            },
+                            "required": [
+                              "spring"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ],
+                        "description": "Easing name, cubic-bezier [x1, y1, x2, y2], or { spring: { damping, response } }. Shapes the segment arriving at this key; \"hold\" instead holds this key's value until the next key (which snaps in), the key itself reached by the default spline"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "t": {
+                        "type": "number"
+                      },
+                      "v": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "items": false,
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "description": "[x, y]"
+                          },
+                          {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "number"
+                            }
+                          }
+                        ]
+                      },
+                      "ease": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "linear",
+                              "step",
+                              "hold",
+                              "easeIn",
+                              "easeOut",
+                              "easeInOut",
+                              "sineIn",
+                              "sineOut",
+                              "sineInOut",
+                              "backIn",
+                              "backOut",
+                              "backInOut",
+                              "elasticOut",
+                              "bounceOut"
+                            ]
+                          },
+                          {
+                            "type": "array",
+                            "prefixItems": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "number"
+                              }
+                            ],
+                            "items": false,
+                            "minItems": 4,
+                            "maxItems": 4
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "spring": {
+                                "type": "object",
+                                "properties": {
+                                  "damping": {
+                                    "description": "ζ (default 0.5): 1 arrives without overshoot, lower overshoots and bounces, higher creeps in",
+                                    "type": "number",
+                                    "minimum": 0.05,
+                                    "maximum": 4
+                                  },
+                                  "response": {
+                                    "description": "r (default 0): 0 eases out of the start, > 1 overshoots at once, < 0 first goes the other way (anticipation)",
+                                    "type": "number",
+                                    "minimum": -3,
+                                    "maximum": 3
+                                  }
+                                },
+                                "additionalProperties": false,
+                                "description": "A second-order spring settling by the end of the segment"
+                              }
+                            },
+                            "required": [
+                              "spring"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ],
+                        "description": "Easing name, cubic-bezier [x1, y1, x2, y2], or { spring: { damping, response } }. Shapes the segment arriving at this key; \"hold\" instead holds this key's value until the next key (which snaps in), the key itself reached by the default spline"
+                      }
+                    },
+                    "required": [
+                      "t",
+                      "v"
+                    ],
+                    "additionalProperties": false
+                  }
+                ],
+                "description": "[time, value] | [time, value, ease] | { t, v, ease }"
+              }
+            },
+            "description": "Channel path → keyframes sorted by time"
+          }
+        },
+        "required": [
+          "duration",
+          "tracks"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "deformers": {
+      "description": "Deformers bending the drawings of whole parts (lattice, bend, bulge, squash, curve)",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "parts": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Parts whose drawings it deforms (any type, all their SVG shapes); several deformers on one part apply in document order"
+              },
+              "bone": {
+                "type": "string",
+                "description": "The bone the deformer's frame follows: its geometry is given in setup space and moves with this bone"
+              },
+              "mix": {
+                "description": "How much of the deformation is applied (default 1); channel `deformers.<id>.mix`",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "subdivide": {
+                "description": "Longest curve segment (setup units) left unsplit before deforming; smaller follows the deformation more closely (default: from the deformer's size)",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "type": {
+                "type": "string",
+                "const": "lattice"
+              },
+              "box": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                ],
+                "items": false,
+                "minItems": 4,
+                "maxItems": 4,
+                "description": "The lattice's rest rectangle [x, y, width, height] in setup space"
+              },
+              "cols": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 8,
+                "description": "Control points across (2–8)"
+              },
+              "rows": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 8,
+                "description": "Control points down (2–8)"
+              },
+              "interpolation": {
+                "description": "bezier (default): one smooth Bernstein patch (free-form deformation); linear: bilinear per cell",
+                "type": "string",
+                "enum": [
+                  "bezier",
+                  "linear"
+                ]
+              },
+              "bind": {
+                "description": "Control point index (row-major: row × cols + col) → a bone it moves with instead of `bone`",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "parts",
+              "bone",
+              "type",
+              "box",
+              "cols",
+              "rows"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "parts": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Parts whose drawings it deforms (any type, all their SVG shapes); several deformers on one part apply in document order"
+              },
+              "bone": {
+                "type": "string",
+                "description": "The bone the deformer's frame follows: its geometry is given in setup space and moves with this bone"
+              },
+              "mix": {
+                "description": "How much of the deformation is applied (default 1); channel `deformers.<id>.mix`",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "subdivide": {
+                "description": "Longest curve segment (setup units) left unsplit before deforming; smaller follows the deformation more closely (default: from the deformer's size)",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "type": {
+                "type": "string",
+                "const": "bend"
+              },
+              "from": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "Start of the bend axis (setup space): points before it do not move"
+              },
+              "to": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "End of the bend axis: the art along from→to curls into a circular arc; points past it follow the end rigidly"
+              },
+              "angle": {
+                "description": "Rest bend angle in degrees across the whole axis (default 0; + bends clockwise on screen); channel `deformers.<id>.angle`",
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "parts",
+              "bone",
+              "type",
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "parts": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Parts whose drawings it deforms (any type, all their SVG shapes); several deformers on one part apply in document order"
+              },
+              "bone": {
+                "type": "string",
+                "description": "The bone the deformer's frame follows: its geometry is given in setup space and moves with this bone"
+              },
+              "mix": {
+                "description": "How much of the deformation is applied (default 1); channel `deformers.<id>.mix`",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "subdivide": {
+                "description": "Longest curve segment (setup units) left unsplit before deforming; smaller follows the deformation more closely (default: from the deformer's size)",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "type": {
+                "type": "string",
+                "const": "bulge"
+              },
+              "center": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "Centre (setup space)"
+              },
+              "radius": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "Radius of influence"
+              },
+              "amount": {
+                "description": "Rest amount (default 0): > 0 swells, < 0 pinches; kept in (-0.95, 1.2) where it never folds; channel `deformers.<id>.amount`",
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "parts",
+              "bone",
+              "type",
+              "center",
+              "radius"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "parts": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Parts whose drawings it deforms (any type, all their SVG shapes); several deformers on one part apply in document order"
+              },
+              "bone": {
+                "type": "string",
+                "description": "The bone the deformer's frame follows: its geometry is given in setup space and moves with this bone"
+              },
+              "mix": {
+                "description": "How much of the deformation is applied (default 1); channel `deformers.<id>.mix`",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "subdivide": {
+                "description": "Longest curve segment (setup units) left unsplit before deforming; smaller follows the deformation more closely (default: from the deformer's size)",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "type": {
+                "type": "string",
+                "const": "squash"
+              },
+              "from": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "The fixed base of the axis (setup space), e.g. the feet"
+              },
+              "to": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "The top of the axis, e.g. the top of the head"
+              },
+              "amount": {
+                "description": "Rest amount (default 0): the art is stretched ×(1+amount) along the axis and ×1/(1+amount) across (volume kept); < 0 squashes; channel `deformers.<id>.amount`",
+                "type": "number"
+              },
+              "taper": {
+                "description": "Rest taper (default 0): the width grows by this fraction from base to top (< 0 narrows the top); channel `deformers.<id>.taper`",
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "parts",
+              "bone",
+              "type",
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "parts": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Parts whose drawings it deforms (any type, all their SVG shapes); several deformers on one part apply in document order"
+              },
+              "bone": {
+                "type": "string",
+                "description": "The bone the deformer's frame follows: its geometry is given in setup space and moves with this bone"
+              },
+              "mix": {
+                "description": "How much of the deformation is applied (default 1); channel `deformers.<id>.mix`",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "subdivide": {
+                "description": "Longest curve segment (setup units) left unsplit before deforming; smaller follows the deformation more closely (default: from the deformer's size)",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "type": {
+                "type": "string",
+                "const": "curve"
+              },
+              "points": {
+                "minItems": 2,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "description": "Rest position (setup space)"
+                    },
+                    "bone": {
+                      "description": "A bone this point moves with (default: the deformer's bone)",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "at"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "The spine: a smooth curve through these points; the art follows it as it moves (offsets per point: channels `deformers.<id>.points.<i>.x|y`)"
+              }
+            },
+            "required": [
+              "id",
+              "parts",
+              "bone",
+              "type",
+              "points"
+            ],
+            "additionalProperties": false
+          }
+        ],
+        "description": "A deformer bending the drawings of whole parts: a free-form lattice, a bend, a bulge/pinch, a squash/taper or a curve along a spline"
+      }
+    },
+    "drivers": {
+      "description": "Driven keys: a driver channel mapped through a curve onto a target channel (correctives), applied in order",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "driver": {
+            "type": "string",
+            "description": "What drives it: a character channel (bones.<id>.rotation, controls.<id> with a number, parts.<id>.morph.<shape>, deformers.<id>.<channel>) or the weight of a pose of a pose control (controls.<id>.<pose>)"
+          },
+          "target": {
+            "type": "string",
+            "description": "The numeric channel it adds to: bones.<id>.<prop>, parts.<id>.morph.<shape>, deformers.<id>.<channel>, ik.<id>.x|y"
+          },
+          "map": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "description": "[x, y]"
+                        },
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "number"
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "description": "[x, y]"
+                        },
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "number"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "linear",
+                            "step",
+                            "hold",
+                            "easeIn",
+                            "easeOut",
+                            "easeInOut",
+                            "sineIn",
+                            "sineOut",
+                            "sineInOut",
+                            "backIn",
+                            "backOut",
+                            "backInOut",
+                            "elasticOut",
+                            "bounceOut"
+                          ]
+                        },
+                        {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 4,
+                          "maxItems": 4
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "spring": {
+                              "type": "object",
+                              "properties": {
+                                "damping": {
+                                  "description": "ζ (default 0.5): 1 arrives without overshoot, lower overshoots and bounces, higher creeps in",
+                                  "type": "number",
+                                  "minimum": 0.05,
+                                  "maximum": 4
+                                },
+                                "response": {
+                                  "description": "r (default 0): 0 eases out of the start, > 1 overshoots at once, < 0 first goes the other way (anticipation)",
+                                  "type": "number",
+                                  "minimum": -3,
+                                  "maximum": 3
+                                }
+                              },
+                              "additionalProperties": false,
+                              "description": "A second-order spring settling by the end of the segment"
+                            }
+                          },
+                          "required": [
+                            "spring"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ],
+                      "description": "Easing name, cubic-bezier [x1, y1, x2, y2], or { spring: { damping, response } }. Shapes the segment arriving at this key; \"hold\" instead holds this key's value until the next key (which snaps in), the key itself reached by the default spline"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "t": {
+                      "type": "number"
+                    },
+                    "v": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "description": "[x, y]"
+                        },
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "number"
+                          }
+                        }
+                      ]
+                    },
+                    "ease": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "linear",
+                            "step",
+                            "hold",
+                            "easeIn",
+                            "easeOut",
+                            "easeInOut",
+                            "sineIn",
+                            "sineOut",
+                            "sineInOut",
+                            "backIn",
+                            "backOut",
+                            "backInOut",
+                            "elasticOut",
+                            "bounceOut"
+                          ]
+                        },
+                        {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 4,
+                          "maxItems": 4
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "spring": {
+                              "type": "object",
+                              "properties": {
+                                "damping": {
+                                  "description": "ζ (default 0.5): 1 arrives without overshoot, lower overshoots and bounces, higher creeps in",
+                                  "type": "number",
+                                  "minimum": 0.05,
+                                  "maximum": 4
+                                },
+                                "response": {
+                                  "description": "r (default 0): 0 eases out of the start, > 1 overshoots at once, < 0 first goes the other way (anticipation)",
+                                  "type": "number",
+                                  "minimum": -3,
+                                  "maximum": 3
+                                }
+                              },
+                              "additionalProperties": false,
+                              "description": "A second-order spring settling by the end of the segment"
+                            }
+                          },
+                          "required": [
+                            "spring"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ],
+                      "description": "Easing name, cubic-bezier [x1, y1, x2, y2], or { spring: { damping, response } }. Shapes the segment arriving at this key; \"hold\" instead holds this key's value until the next key (which snaps in), the key itself reached by the default spline"
+                    }
+                  },
+                  "required": [
+                    "t",
+                    "v"
+                  ],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "[time, value] | [time, value, ease] | { t, v, ease }"
+            },
+            "description": "The curve from the driver's value to the amount added: keys [input, output] or [input, output, ease] (smooth between keys like a track, held past the ends)"
+          }
+        },
+        "required": [
+          "driver",
+          "target",
+          "map"
+        ],
+        "additionalProperties": false,
+        "description": "A driven key (smart-bone style): the driver's value, mapped through a curve, is added to the target after the pose is solved"
+      }
+    },
+    "rig3d": {
+      "description": "A 2.5D rig: its bones posed in 3D (rotations about the body's sideways axis, plus `turn` and `spread`) and projected for the current view each frame",
+      "type": "object",
+      "properties": {
+        "bones": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "to": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Bones posed in 3D: rest joint and tip in body space (the front view: x right, y down, z towards the viewer)"
+        },
+        "views": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "Each view of the `view` control → the yaw (degrees) its drawings were made at"
+        },
+        "pitch": {
+          "description": "How far above the drawings are seen from (degrees, default 0)",
+          "type": "number"
+        },
+        "chains": {
+          "description": "Limbs drawn in front of or behind the body by their depth",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "bones": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "limb": {
+                "description": "false: not a limb — the bones only rank the parts by depth (no foreshortening, no face clearance): a far arm's drawing ranked by its upper arm",
+                "type": "boolean"
+              },
+              "tip": {
+                "description": "Ranked by the depth of the last bone's tip (a hand), not the bones' middles",
+                "type": "boolean"
+              },
+              "margin": {
+                "description": "How much nearer or farther than the body to move (default 25)",
+                "type": "number",
+                "minimum": 0
+              },
+              "behind": {
+                "description": "A solid part: drawn behind the body when the last bone's tip is hidden by that solid's occluders (a hand behind the hips)",
+                "type": "string"
+              }
+            },
+            "required": [
+              "bones",
+              "parts"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "front": {
+          "description": "Part before which a limb nearer than the body is drawn",
+          "type": "string"
+        },
+        "back": {
+          "description": "Part after which a limb farther than the body is drawn",
+          "type": "string"
+        },
+        "body": {
+          "description": "Bones whose depth is the body's (default body, neck)",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "foreshorten": {
+          "description": "Bones drawn as a volume (not limbs) whose drawing still shortens along the bone as the projection shortens it — a torso leaning towards the viewer — never widening: what hangs from it (the shoulders, the neck) stays on the drawing",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "keepOut": {
+          "description": "Ellipsoids on bones (offset from the joint, body space; radii) a reached hand never goes into: the torso, the head",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "bone": {
+                "type": "string"
+              },
+              "at": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "radii": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              }
+            },
+            "required": [
+              "bone",
+              "at",
+              "radii"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "torso": {
+          "description": "The torso as drawn (ellipsoids on bones, like keepOut) for the torso clearance: a far arm never lies along its outline in the picture",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "bone": {
+                "type": "string"
+              },
+              "at": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "radii": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              }
+            },
+            "required": [
+              "bone",
+              "at",
+              "radii"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "torsoGap": {
+          "description": "The torso clearance: an arm's half width (rig units)",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "points": {
+          "description": "Named points on the 3D bones (the mouth, the chest): where the director's 3D reaches go",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "bone": {
+                "type": "string"
+              },
+              "at": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "Offset from the bone's rest joint, body space"
+              }
+            },
+            "required": [
+              "bone",
+              "at"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "bones",
+        "views"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "name",
+    "skeleton",
+    "parts"
+  ],
+  "additionalProperties": false
+}

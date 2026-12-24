@@ -1,0 +1,1017 @@
+/*
+ * The editor's components. Every rule is scoped under `.editor` (the root of both workspaces) so an
+ * app embedding them keeps its own styles; the colours are the variables of `theme.css` (the
+ * browser editor) or of the embedding app (the desktop app maps them onto its own tokens).
+ */
+
+.editor button,
+.editor select,
+.editor input,
+.editor textarea {
+  font: inherit;
+  color: var(--ink);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+.editor button {
+  cursor: pointer;
+}
+
+.editor button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.editor button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.editor button.icon {
+  border: none;
+  background: none;
+  padding: 0 4px;
+  color: var(--muted);
+}
+
+.editor .mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.editor {
+  display: grid;
+  grid-template-columns: 220px 1fr 300px;
+  grid-template-rows: 44px 1fr;
+  height: 100vh;
+}
+
+.editor .toolbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+.editor .brand {
+  margin-right: 8px;
+}
+
+.editor .sep {
+  width: 1px;
+  height: 22px;
+  background: var(--line);
+  margin: 0 4px;
+}
+
+.editor .spacer {
+  flex: 1;
+}
+
+.editor .file {
+  color: var(--muted);
+}
+
+.editor .segmented {
+  display: flex;
+}
+
+.editor .segmented button {
+  border-radius: 0;
+}
+
+.editor .segmented button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.editor .segmented button:last-child {
+  border-radius: 0 6px 6px 0;
+  border-left: none;
+}
+
+.editor .segmented button.on {
+  background: var(--ink);
+  color: var(--panel);
+}
+
+.editor .check {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.editor aside {
+  background: var(--panel);
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.editor .left {
+  border-right: 1px solid var(--line);
+}
+
+.editor .right {
+  border-left: 1px solid var(--line);
+}
+
+.editor .center {
+  display: grid;
+  grid-template-rows: 1fr minmax(180px, 34%);
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.editor .stage {
+  position: relative;
+  min-height: 0;
+  background: var(--stage);
+}
+
+.editor .viewport {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  user-select: none;
+}
+
+.editor .viewport .ground {
+  stroke: var(--muted);
+  opacity: 0.4;
+}
+
+.editor .viewport .origin {
+  stroke: var(--accent);
+  fill: none;
+}
+
+.editor .viewport .onion {
+  opacity: 0.22;
+  pointer-events: none;
+}
+
+.editor .viewport .onion-0 {
+  filter: hue-rotate(180deg);
+}
+
+.editor .viewport .part {
+  cursor: pointer;
+}
+
+.editor .viewport .selected-part {
+  filter: drop-shadow(0 0 3px var(--select)) drop-shadow(0 0 1px var(--select));
+}
+
+.editor .viewport .bone-line {
+  stroke: var(--bone);
+  stroke-linecap: round;
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.editor .viewport .hit {
+  stroke: transparent;
+  cursor: grab;
+}
+
+.editor .viewport .joint {
+  fill: #fff;
+  stroke: var(--bone);
+  cursor: grab;
+}
+
+.editor .viewport .tip {
+  fill: var(--bone);
+  stroke: #fff;
+  cursor: crosshair;
+}
+
+.editor .viewport .bone.selected .bone-line {
+  stroke: var(--select);
+  opacity: 1;
+}
+
+.editor .viewport .bone.selected .joint {
+  stroke: var(--select);
+}
+
+.editor .viewport .ik-handle {
+  fill: rgb(255 138 0 / 0.25);
+  stroke: var(--select);
+  cursor: move;
+}
+
+.editor .stage-hint {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.editor .error {
+  color: var(--error);
+  font-size: 12px;
+}
+
+/* Outliner */
+.editor .outliner section {
+  border-bottom: 1px solid var(--line);
+}
+
+.editor .outliner header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px 4px;
+}
+
+.editor .outliner h3,
+.editor .inspector h3 {
+  margin: 0;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.editor .outliner .buttons {
+  display: flex;
+  gap: 4px;
+}
+
+.editor .outliner .buttons button {
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+.editor .list {
+  padding: 4px 0 8px;
+}
+
+.editor .item {
+  padding: 3px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.editor .item:hover {
+  background: var(--panel-2);
+}
+
+.editor .item.selected {
+  background: color-mix(in srgb, var(--select) 18%, transparent);
+}
+
+.editor .glyph {
+  color: var(--muted);
+  display: inline-block;
+  width: 10px;
+}
+
+.editor .badge {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+/* Inspector */
+.editor .inspector {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.editor .field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.editor .field > span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.editor .field input,
+.editor .field select,
+.editor .field textarea {
+  width: 100%;
+}
+
+.editor .grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.editor .palette {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+}
+
+.editor .palette label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.editor .palette input[type="color"] {
+  width: 28px;
+  height: 22px;
+  padding: 0;
+}
+
+.editor .hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.editor .validation {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  font-size: 12px;
+}
+
+.editor .validation h4 {
+  margin: 0 0 4px;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.editor .validation.ok span {
+  color: #2e7d32;
+}
+
+.editor .validation .error {
+  color: var(--error);
+}
+
+.editor .validation .warning {
+  color: var(--warn);
+}
+
+/* Timeline */
+.editor .timeline {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+
+.editor .timeline-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.editor .timeline-header label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.editor .timeline-header .time {
+  font-variant-numeric: tabular-nums;
+  min-width: 110px;
+}
+
+.editor .timeline-body {
+  position: relative;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  padding-right: 16px;
+}
+
+.editor .ruler {
+  position: sticky;
+  top: 0;
+  height: 22px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+  z-index: 2;
+  cursor: ew-resize;
+}
+
+.editor .ruler-lane {
+  position: relative;
+  height: 100%;
+}
+
+.editor .tick {
+  position: absolute;
+  top: 12px;
+  height: 10px;
+  border-left: 1px solid var(--line);
+  font-size: 10px;
+  color: var(--muted);
+  padding-left: 2px;
+  line-height: 0;
+}
+
+.editor .tick.major {
+  top: 4px;
+  height: 18px;
+  border-left-color: var(--muted);
+  line-height: 10px;
+}
+
+.editor .row {
+  display: flex;
+  height: 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.editor .row-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  flex: none;
+  border-right: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.editor .row-label .channel {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.editor .row-label .value {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.editor .row-label select {
+  width: 100%;
+  padding: 1px 4px;
+}
+
+.editor .lane {
+  position: relative;
+  flex: none;
+}
+
+.editor .hint-lane {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 24px;
+  padding-left: 8px;
+}
+
+.editor .key {
+  position: absolute;
+  top: 6px;
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
+  background: var(--key);
+  transform: rotate(45deg);
+  border: 1px solid #fff;
+  cursor: ew-resize;
+}
+
+.editor .key.selected {
+  background: var(--select);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--select) 40%, transparent);
+}
+
+.editor .playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.editor .empty {
+  padding: 16px;
+  color: var(--muted);
+}
+
+/* Curve editor */
+.editor .curves {
+  display: flex;
+  align-items: flex-start;
+}
+
+.editor .curves-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-right: 1px solid var(--line);
+  align-self: stretch;
+}
+
+.editor .curves-side select {
+  width: 100%;
+}
+
+.editor .segmented.small button {
+  padding: 1px 10px;
+}
+
+.editor .curve-plot {
+  flex: none;
+  display: block;
+  background: var(--panel-2);
+  user-select: none;
+  touch-action: none;
+}
+
+.editor .curve-plot .grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.editor .curve-plot .grid.major {
+  stroke: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+
+.editor .curve-plot .grid.zero {
+  stroke: var(--muted);
+  stroke-dasharray: 3 3;
+}
+
+.editor .curve-plot .axis {
+  fill: var(--muted);
+  font-size: 10px;
+}
+
+.editor .curve-plot .curve {
+  fill: none;
+  stroke: var(--key);
+  stroke-width: 2;
+}
+
+.editor .curve-plot .curve-key {
+  fill: var(--key);
+  stroke: #fff;
+  stroke-width: 1;
+  cursor: move;
+}
+
+.editor .curve-plot .curve-key.selected {
+  fill: var(--select);
+}
+
+.editor .curve-plot .handles line {
+  stroke: var(--select);
+  stroke-width: 1;
+}
+
+.editor .curve-plot .handles circle {
+  fill: #fff;
+  stroke: var(--select);
+  stroke-width: 2;
+  cursor: grab;
+}
+
+/* Pose library */
+.editor .poses .pose {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+}
+
+.editor .poses .pose .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.editor .poses .pose .name:hover {
+  text-decoration: underline;
+}
+
+.editor .poses .note {
+  padding: 2px 10px 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Scene workspace */
+.editor .scene-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 24px;
+}
+
+.editor .scene-frame {
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.18);
+  background: #fff;
+}
+
+.editor .scene-timeline .timeline-body {
+  overflow: auto;
+}
+
+.editor .scene-content {
+  position: relative;
+  min-height: 100%;
+}
+
+.editor .scene-timeline .ruler {
+  box-sizing: content-box;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel);
+}
+
+.editor .scene-row {
+  height: 30px;
+}
+
+.editor .scene-row .row-label {
+  align-items: flex-start;
+  padding-top: 5px;
+}
+
+.editor .scene-row .row-label .channel {
+  flex: 1;
+  min-width: 0;
+}
+
+.editor .scene-row.current .row-label {
+  background: color-mix(in srgb, var(--select) 12%, transparent);
+}
+
+.editor .scene-row .row-label {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.editor .scene-row .add-action {
+  width: 34px;
+  flex: none;
+  padding: 0 2px;
+}
+
+.editor .row-kind {
+  margin-top: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+  background: var(--muted);
+}
+
+.editor .row-kind.camera {
+  background: #2e9e6a;
+}
+
+.editor .row-kind.actor {
+  background: var(--key);
+}
+
+.editor .row-kind.prop {
+  background: #b07a2a;
+}
+
+.editor .row-kind.audio {
+  background: #1f8fbf;
+}
+
+.editor .block {
+  position: absolute;
+  top: 4px;
+  height: 22px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--key) 22%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--key) 60%, transparent);
+  overflow: visible;
+  cursor: grab;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 20px;
+}
+
+.editor .block.instant {
+  border-left-width: 3px;
+}
+
+.editor .block .block-label {
+  position: relative;
+  padding: 0 5px;
+  pointer-events: none;
+}
+
+.editor .block .wave {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.editor .block .block-label {
+  text-shadow: 0 0 2px var(--panel), 0 0 2px var(--panel);
+}
+
+.editor .block .wave path {
+  fill: color-mix(in srgb, #1f8fbf 45%, transparent);
+}
+
+.editor .scene-row.camera .block {
+  background: color-mix(in srgb, #2e9e6a 20%, var(--panel));
+  border-color: color-mix(in srgb, #2e9e6a 60%, transparent);
+}
+
+.editor .scene-row.audio .block,
+.editor .block.say {
+  background: color-mix(in srgb, #1f8fbf 14%, var(--panel));
+  border-color: color-mix(in srgb, #1f8fbf 55%, transparent);
+}
+
+.editor .scene-row.prop .block {
+  background: color-mix(in srgb, #b07a2a 20%, var(--panel));
+  border-color: color-mix(in srgb, #b07a2a 60%, transparent);
+}
+
+.editor .block.selected {
+  border-color: var(--select);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--select) 45%, transparent);
+  z-index: 1;
+}
+
+.editor .block.invalid {
+  border-color: var(--error);
+  box-shadow: 0 0 0 1px var(--error);
+}
+
+.editor .inspector details summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.editor .inspector details textarea {
+  width: 100%;
+}
+
+.editor .inspector .field > span .icon {
+  float: right;
+}
+
+.editor .add-field,
+.editor .buttons-row {
+  display: flex;
+  gap: 6px;
+}
+
+.editor .add-field input {
+  flex: 1;
+  min-width: 0;
+}
+
+.editor .validation .clickable {
+  cursor: pointer;
+}
+
+.editor .validation .clickable:hover {
+  text-decoration: underline;
+}
+
+.editor .item.error {
+  color: var(--error);
+  white-space: normal;
+}
+
+/* Scene stage: tools, overlay, guides */
+.editor .scene-stage {
+  padding-top: 40px;
+}
+
+.editor .scene-frame {
+  position: relative;
+}
+
+.editor .stage-tools {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 2;
+  font-size: 12px;
+}
+
+.editor .stage-tools > button.on {
+  background: color-mix(in srgb, var(--select) 18%, var(--panel));
+  border-color: color-mix(in srgb, var(--select) 60%, transparent);
+}
+
+.editor .stage-tools .stage-item {
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.editor .stage-tools .stage-item strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.editor .stage-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  pointer-events: none;
+}
+
+.editor .stage-overlay.active {
+  pointer-events: auto;
+  cursor: default;
+}
+
+.editor .stage-overlay.active.tool-camera {
+  cursor: move;
+}
+
+.editor .stage-overlay rect {
+  vector-effect: non-scaling-stroke;
+}
+
+.editor .stage-hover {
+  stroke: color-mix(in srgb, var(--select) 55%, transparent);
+  stroke-dasharray: 4 3;
+}
+
+.editor .stage-selection rect {
+  stroke: var(--select);
+  stroke-width: 1.5;
+}
+
+.editor .stage-overlay .stage-handle {
+  fill: var(--panel);
+  stroke: var(--select);
+  stroke-width: 1.5;
+  cursor: nwse-resize;
+}
+
+.editor .stage-camera > rect:not(.stage-handle):not(.stage-camera-shade) {
+  stroke: #2e9e6a;
+  stroke-width: 2;
+}
+
+.editor .stage-camera .stage-camera-shade {
+  fill: rgb(46 158 106 / 0.06);
+}
+
+.editor .stage-camera.rig > rect:not(.stage-camera-shade) {
+  stroke-dasharray: 6 4;
+}
+
+.editor .stage-camera text {
+  fill: #8fe3b8;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  paint-order: stroke;
+  stroke: rgb(0 0 0 / 0.55);
+  stroke-width: 3px;
+  dominant-baseline: auto;
+}
+
+.editor .stage-camera .stage-handle {
+  stroke: #2e9e6a;
+}
+
+.editor .stage-camera-actual {
+  stroke: rgb(255 255 255 / 0.65);
+  stroke-dasharray: 3 3;
+}
+
+.editor .stage-guides rect {
+  stroke: rgb(255 255 255 / 0.7);
+  stroke-dasharray: 6 4;
+}
+
+.editor .stage-guides .guide-safe rect {
+  stroke: rgb(255 214 102 / 0.75);
+}
+
+.editor .stage-guides .guide-safe.title rect {
+  stroke-dasharray: 2 4;
+}
+
+.editor .stage-guides text {
+  fill: rgb(255 255 255 / 0.85);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Outliner rows of the scene workspace */
+.editor .outliner .item {
+  position: relative;
+}
+
+.editor .outliner .item .row-remove {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0 5px;
+  line-height: 16px;
+  height: 18px;
+  opacity: 0;
+}
+
+.editor .outliner .item:hover .row-remove,
+.editor .outliner .item .row-remove:focus-visible {
+  opacity: 1;
+}
+
+.editor .outliner button.item.fix {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.editor .outliner button.item.fix:hover {
+  text-decoration: underline;
+}
+
+/* Dopesheet: block resize handle */
+.editor .block .block-resize {
+  position: absolute;
+  top: 0;
+  right: -1px;
+  width: 7px;
+  height: 100%;
+  cursor: ew-resize;
+  border-radius: 0 5px 5px 0;
+}
+
+.editor .block .block-resize:hover,
+.editor .block.selected .block-resize {
+  background: color-mix(in srgb, var(--select) 35%, transparent);
+}
+
+.editor .inspector .grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.editor .inspector h4 {
+  margin: 10px 0 4px;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.editor .inspector .item-title {
+  margin: 4px 0 8px;
+}

@@ -148,6 +148,13 @@ object MyraaMobilePlaybooks {
             triggers = listOf("mythology puppet", "shadow puppet", "tholu bommalata", "hanuman puppet", "ramayana puppet", "mahabharata puppet", "पौराणिक पपेट", "शैडो पपेट", "हनुमान और सूरज", "तोलु बोम्मलाटा", "कठपुतली पौराणिक"),
             summary = "पारंपरिक आंध्र/कर्नाटक बैकलिट शैडो-पपेट एनीमेशन (Tholu Bommalata), 20 प्रोसीजरल पौराणिक SFX (शंख, डमरू, ढोलक, तानपूरा, घंटी, गदा, गरज), गोल्डन क्लॉथ टेक्सचर जनरेटर और हनुमान-सूरज उदाहरण।",
             workflowSteps = "1) पहले indian-mythology-puppet-studio/SKILL.md व CINECODE.md पढ़ें 2) 4GB RAM फ़ोन पर हल्के Python/NumPy/Pillow टूल (00-setup/tools/make_textures.py व make_sfx_puppet.py) और FFmpeg उपयोग करें 3) डिफ़ॉल्ट रूप से बिना सबटाइटल साफ़ फ़्रेम व श्रीराम क्लोन आवाज़ (KikiVoice.ai) रखें 4) उदाहरण देखने के लिए 02-videos/_example-hanuman-sun/ देखें।"
+        ),
+        MobilePlaybook(
+            id = "cinecode-animestudio-studio",
+            title = "AnimeStudio 2D/2.5D कार्टून व एनीमे इंजन (Android + Desktop)",
+            triggers = listOf("animestudio", "anime studio", "toon.json", "scene.json", "ik rig", "svg cartoon", "एनीमे स्टूडियो", "कार्टून रिग", "डेस्कटॉप एनीमेशन", "toon rig"),
+            summary = "MIT लाइसेंस प्राप्त animeStudio v0.6.2 (denerFernandes/animeStudio): IK व फ़िज़िक्स रिग वाले कार्टून/एनीमे पात्र, JSON सीन, लिप-सिंक, SVG/PSD/Lottie इम्पोर्ट और Android WebView + Desktop Tauri v2 समर्थन।",
+            workflowSteps = "1) पहले cinecode-animestudio-studio/animestudio/SKILL.md व संबंधित सब-स्किल (characters/animation/sets/script) पढ़ें 2) Android पर बिना Rust के WebView memory-host + android_webview_bridge/web-svg-export.js उपयोग करें 3) Desktop इंस्टॉलर (.exe/.dmg/.AppImage) के लिए .github/workflows/animestudio-crossplatform.yml चलाएं 4) साफ़ फ़्रेम (बिना सबटाइटल) व श्रीराम क्लोन आवाज़ नियम बनाए रखें।"
         )
     )
 
