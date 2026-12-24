@@ -1,0 +1,139 @@
+name: AnimeStudio Cross-Platform Build (Android Web + Desktop)
+
+# Manual build workflow (does NOT slow down normal Android APK pushes).
+# Builds:
+#   1. Android WebView static bundle (`cinecode-animestudio-android-webview`) with touch CSS + PNG exporter
+#   2. Desktop native Tauri v2 installers for Windows x64, macOS arm64/x64, and Linux x64
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_target:
+        description: "Choose what to build"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - both
+          - android-web-only
+          - desktop-only
+
+jobs:
+  build-android-web:
+    name: Build Android WebView Bundle
+    if: ${{ inputs.build_target == 'both' || inputs.build_target == 'android-web-only' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "9.8.0"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: cinecode_animestudio/pnpm-lock.yaml
+
+      - name: Install workspace dependencies
+        working-directory: cinecode_animestudio
+        run: pnpm install --frozen-lockfile
+
+      - name: Build static web bundle for Android WebView (relative asset base)
+        working-directory: cinecode_animestudio/apps/desktop
+        run: pnpm vite build --base=./
+
+      - name: Inject CineCode-AI Android mobile bridge CSS and SVG exporter
+        working-directory: cinecode_animestudio
+        run: |
+          mkdir -p apps/desktop/dist/cinecode_bridge
+          cp android_webview_bridge/mobile-responsive.css apps/desktop/dist/cinecode_bridge/
+          cp android_webview_bridge/web-svg-export.js apps/desktop/dist/cinecode_bridge/
+          node -e '
+            const fs = require("fs");
+            const p = "apps/desktop/dist/index.html";
+            let html = fs.readFileSync(p, "utf8");
+            html = html.replace("</head>", "  <link rel=\"stylesheet\" href=\"./cinecode_bridge/mobile-responsive.css\" />\n  </head>");
+            html = html.replace("</body>", "  <script src=\"./cinecode_bridge/web-svg-export.js\"></script>\n  </body>");
+            fs.writeFileSync(p, html);
+          '
+
+      - name: Upload Android WebView bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinecode-animestudio-android-webview
+          path: cinecode_animestudio/apps/desktop/dist
+          retention-days: 30
+
+  build-desktop:
+    name: Build Desktop (${{ matrix.name }})
+    if: ${{ inputs.build_target == 'both' || inputs.build_target == 'desktop-only' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: ""
+          - name: Linux x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            args: ""
+          - name: macOS arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          - name: macOS x64
+            os: macos-latest
+            target: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux system packages (WebKitGTK, AppIndicator, rsvg)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential file libssl-dev libwebkit2gtk-4.1-dev \
+            libappindicator3-dev librsvg2-dev patchelf xdg-utils
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "9.8.0"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: cinecode_animestudio/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: cinecode_animestudio/apps/desktop/src-tauri -> target
+          key: ${{ matrix.target }}
+
+      - name: Install workspace dependencies
+        working-directory: cinecode_animestudio
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Tauri v2 Desktop installer
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: cinecode_animestudio/apps/desktop
+          tauriScript: pnpm tauri
+          args: ${{ matrix.args }}
+          uploadWorkflowArtifacts: true
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: false
+          retryAttempts: 1

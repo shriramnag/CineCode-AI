@@ -254,6 +254,21 @@ SKILLS: tuple[SkillSpec, ...] = (
         ),
         invariants="Authentic Tholu Bommalata pierced leather shadow-puppet silhouettes, warm saffron/gold backlit cloth glow, respectful Hindu iconography, clean frames with zero burned subtitles.",
     ),
+    SkillSpec(
+        id="cinecode_animestudio",
+        label_hi="AnimeStudio 2D/2.5D कार्टून व IK रिग इंजन (Android+Desktop)",
+        description_hi="विवरण से IK/फ़िज़िक्स रिग वाले कार्टून/एनीमे पात्र (toon.json), JSON सीन, SVG/PSD इम्पोर्ट और लिप-सिंक।",
+        asset_skill_path="cinecode-animestudio-studio/animestudio/SKILL.md",
+        default_bpm=118,
+        shot_grade="sat=1.06,contrast=1.08,rh=0.02,bm=0.01",
+        moves=(
+            "Clean 2D vector establishing shot with layered parallax background sets",
+            "Deterministic IK walk-cycle pan tracking cartoon character smoothly",
+            "Expressive close-up reaction cut synced to viseme lip-sync cues",
+            "Crisp anime-style kinetic action hold with secondary hair/cloth physics",
+        ),
+        invariants="Deterministic pure SVG rigs (pose = f(document, time)), consistent character DNA in toon.json, zero burned subtitles, MIT upstream attribution preserved.",
+    ),
 )
 
 SKILL_BY_ID: dict[str, SkillSpec] = {s.id: s for s in SKILLS}

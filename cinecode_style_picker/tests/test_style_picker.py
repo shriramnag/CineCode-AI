@@ -23,7 +23,7 @@ from style_picker_engine import (
 
 
 class StylePickerTests(unittest.TestCase):
-    def test_lists_all_fourteen_skills(self) -> None:
+    def test_lists_all_fifteen_skills(self) -> None:
         ids = {s["id"] for s in list_skills()}
         self.assertEqual(
             ids,
@@ -42,6 +42,7 @@ class StylePickerTests(unittest.TestCase):
                 "horror_folklore_studio",
                 "animation_16_styles",
                 "indian_mythology_puppet",
+                "cinecode_animestudio",
             },
         )
 
@@ -119,6 +120,7 @@ class StylePickerTests(unittest.TestCase):
         self.assertIn("महापौराणिक", html_txt)
         self.assertIn("सिनेमैटिक शॉट डायरेक्टर", html_txt)
         self.assertIn("भारतीय पौराणिक शैडो-पपेट", html_txt)
+        self.assertIn("AnimeStudio 2D/2.5D", html_txt)
         # Validate CLI list output parses as JSON
         out = subprocess.run(
             [sys.executable, str(MODULE_DIR / "style_picker_engine.py"), "list"],
@@ -126,7 +128,7 @@ class StylePickerTests(unittest.TestCase):
             text=True,
             check=True,
         )
-        self.assertEqual(len(json.loads(out.stdout)), 14)
+        self.assertEqual(len(json.loads(out.stdout)), 15)
 
 
 if __name__ == "__main__":

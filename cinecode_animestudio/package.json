@@ -1,0 +1,56 @@
+{
+  "name": "animestudio",
+  "private": true,
+  "version": "0.6.2",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "tsx scripts/build.ts",
+    "test": "vitest run",
+    "bench": "tsx scripts/bench.ts",
+    "bench:check": "tsx scripts/check-bench.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/editor/tsconfig.json --noEmit && tsc -p apps/desktop/tsconfig.json --noEmit",
+    "schemas": "tsx packages/cli/src/bin.ts schema --out schemas",
+    "examples": "tsx examples/build.ts",
+    "promo": "tsx examples/promo/render.ts video",
+    "whats-new": "tsx examples/whats-new-0.3/build.ts video",
+    "whats-new:0.4": "tsx examples/whats-new-0.4/build.ts video",
+    "promo:0.4": "tsx examples/promo-0.4/build.ts video",
+    "story:0.5": "tsx examples/story-0.5/build.ts video",
+    "test:visual:update": "UPDATE_GOLDEN=1 vitest run packages/cli/test/visual.test.ts",
+    "docs": "tsx scripts/docs.ts"
+  },
+  "devDependencies": {
+    "@anime-studio/core": "workspace:*",
+    "@anime-studio/kit": "workspace:*",
+    "@anime-studio/lipsync": "workspace:*",
+    "@anime-studio/rigid": "workspace:*",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "react": "19.3.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "@anime-studio/director": "workspace:*",
+    "@anime-studio/import-svg": "workspace:*",
+    "@anime-studio/cli": "workspace:*",
+    "@anime-studio/import-psd": "workspace:*",
+    "@anime-studio/lottie": "workspace:*",
+    "typedoc": "^0.28.20",
+    "typescript-for-typedoc": "npm:typescript@~6.0.3"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@9.8.0",
+  "pnpm": {
+    "overrides": {
+      "ws@<8.23.0": "^8.23.1"
+    },
+    "peerDependencyRules": {
+      "allowedVersions": {
+        "typedoc>typescript": "7"
+      }
+    }
+  }
+}

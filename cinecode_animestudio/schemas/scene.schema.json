@@ -1,0 +1,4755 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "type": "string",
+      "const": "toon-scene"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "width": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "height": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "fps": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "duration": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "clock": {
+      "description": "What the scene's time 0 is on the clock of the film it is a part of (seconds, default 0): the characters' behaviours (blinks, breathing, sway) run on that clock, so a film cut into several scenes keeps them going across its cuts instead of starting them again in every scene",
+      "type": "number"
+    },
+    "background": {
+      "type": "string"
+    },
+    "characters": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Character id → path/URL of a .toon.json"
+    },
+    "audio": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "lipsync": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "world": {
+      "type": "object",
+      "properties": {
+        "gravity": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "items": false,
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "[x, y]"
+        },
+        "ground": {
+          "type": "number"
+        },
+        "walls": {
+          "type": "boolean"
+        },
+        "rate": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "surfaces": {
+          "description": "Walkable ground lines (branches, hills, floors)",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string",
+                "description": "SVG path of the walkable top edge in scene space, drawn left to right"
+              }
+            },
+            "required": [
+              "id",
+              "path"
+            ],
+            "additionalProperties": false,
+            "description": "A ground line: actors/props with `ground` stand on it; rigid bodies collide with it"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "camera": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "zoom": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "rotation": {
+          "type": "number"
+        },
+        "handheld": {
+          "type": "number",
+          "minimum": 0
+        },
+        "dolly": {
+          "type": "number"
+        },
+        "focus": {
+          "type": [
+            "number",
+            "string"
+          ]
+        },
+        "blur": {
+          "type": "number",
+          "minimum": 0
+        },
+        "focusRange": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "motionBlur": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "bounds": {
+          "description": "[minX, minY, maxX, maxY]: the view never shows outside this scene area",
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "items": false,
+          "minItems": 4,
+          "maxItems": 4
+        }
+      },
+      "additionalProperties": false
+    },
+    "lighting": {
+      "type": "object",
+      "properties": {
+        "ambient": {
+          "description": "Darkness laid over the whole scene (multiply); point lights cut through it",
+          "type": "object",
+          "properties": {
+            "color": {
+              "type": "string",
+              "description": "CSS color; hex colors (#rgb / #rrggbb) interpolate smoothly when animated"
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "lights": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "point",
+                  "directional"
+                ]
+              },
+              "x": {
+                "description": "point: scene x",
+                "type": "number"
+              },
+              "y": {
+                "description": "point: scene y",
+                "type": "number"
+              },
+              "angle": {
+                "description": "directional: direction the light travels, degrees (90 = from above)",
+                "type": "number"
+              },
+              "color": {
+                "type": "string",
+                "description": "CSS color; hex colors (#rgb / #rrggbb) interpolate smoothly when animated"
+              },
+              "intensity": {
+                "type": "number",
+                "minimum": 0
+              },
+              "radius": {
+                "description": "point: reach of the light in px",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "glow": {
+                "description": "point: strength of the visible additive glow (0 = invisible light)",
+                "type": "number",
+                "minimum": 0
+              },
+              "parallax": {
+                "type": "number"
+              },
+              "flicker": {
+                "description": "A light that flickers by itself (a TV on, a candle, a fire): deterministic, by time",
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "How much of the intensity it loses at most"
+                  },
+                  "speed": {
+                    "description": "Changes per second (default 6)",
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "required": [
+                  "amount"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "type"
+            ],
+            "additionalProperties": false,
+            "description": "A light. Point lights glow and open the ambient darkness; the key light shades characters"
+          }
+        },
+        "shading": {
+          "description": "Automatic cel shading on actors: shadow on the side away from the key light, rim light on the lit side",
+          "type": "object",
+          "properties": {
+            "light": {
+              "description": "Key light id (default: first light)",
+              "type": "string"
+            },
+            "color": {
+              "type": "string",
+              "description": "CSS color; hex colors (#rgb / #rrggbb) interpolate smoothly when animated"
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "rim": {
+              "type": "string",
+              "description": "CSS color; hex colors (#rgb / #rrggbb) interpolate smoothly when animated"
+            },
+            "rimOpacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "offset": {
+              "description": "Size of the shadow/rim crescents in scene px",
+              "type": "number",
+              "minimum": 0
+            },
+            "inset": {
+              "description": "Keep shading this many scene px inside the silhouette edge, so outlines stay crisp (default 3.5)",
+              "type": "number",
+              "minimum": 0
+            },
+            "crowd": {
+              "description": "With more lit actors than this on screen, only the shadow crescent is drawn (no rim light): half the cost in crowd shots",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "minHeight": {
+              "description": "Actors shorter than this on screen (px) get no shading (default 90: too small to see it)",
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "grade": {
+          "description": "Full-frame color grading",
+          "type": "object",
+          "properties": {
+            "color": {
+              "type": "string",
+              "description": "CSS color; hex colors (#rgb / #rrggbb) interpolate smoothly when animated"
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "blend": {
+              "type": "string",
+              "enum": [
+                "normal",
+                "multiply",
+                "screen",
+                "overlay",
+                "soft-light",
+                "color",
+                "color-dodge"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "vignette": {
+          "type": "object",
+          "properties": {
+            "color": {
+              "type": "string",
+              "description": "CSS color; hex colors (#rgb / #rrggbb) interpolate smoothly when animated"
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "description": "Scene lighting: lights, ambient darkness, character cel shading, grading and vignette"
+    },
+    "animation": {
+      "type": "object",
+      "properties": {
+        "twos": {
+          "description": "Frames per drawing of the characters: `true` = 2 (classic \"on twos\"), a number 1..4 (1 = on ones, default)",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            }
+          ]
+        },
+        "holds": {
+          "description": "Moving holds 0..1 (default 0): a held pose never stands still, every actor drifts subtly",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "smear": {
+          "description": "Smears 0..1 (default 0: off): a fast move is drawn stretched along its path (the whole actor, a swinging limb, a held or flying prop) instead of blurred",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "arcs": {
+          "description": "Arcs 0..1 (default 0: off): a hand or foot blending to or from a `reach` travels along an arc (bulging away from the chain's root, up to 0.3 × the distance at 1) instead of a straight line",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "boil": {
+          "description": "Line boil 0..1 (default 0: off): the outlines of every actor and prop wobble slightly, redrawn every two frames (or with each drawing on twos/threes), up to ~2.4 px on screen at 1; layers stay still",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "additionalProperties": false,
+      "description": "Cartoon timing: characters on twos (the camera, layers and free props stay smooth), moving holds, smears, arcs and line boil"
+    },
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "art": {
+            "type": "string"
+          },
+          "tile": {
+            "description": "Tile the art endlessly along x and/or y, over whatever part the frame shows (a looping pan background)",
+            "type": "object",
+            "properties": {
+              "x": {
+                "description": "Repeat the art every this many art px horizontally (draw one period from x = 0)",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "y": {
+                "description": "Repeat the art every this many art px vertically (draw one period from y = 0)",
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "additionalProperties": false
+          },
+          "scroll": {
+            "description": "Scroll speed of the art, art px per second (a number: along x): it slides by itself (hold-and-slide; with `tile`, an endless run-cycle background). Change it with the `scroll` action",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "[x, y]"
+              }
+            ]
+          },
+          "blend": {
+            "description": "Blend mode (CSS mix-blend-mode) with what is drawn under it: multiply for a shadow plate, screen for light",
+            "type": "string",
+            "enum": [
+              "normal",
+              "multiply",
+              "screen",
+              "overlay",
+              "darken",
+              "lighten",
+              "color-dodge",
+              "color-burn",
+              "hard-light",
+              "soft-light",
+              "difference",
+              "exclusion",
+              "hue",
+              "saturation",
+              "color",
+              "luminosity"
+            ]
+          },
+          "filter": {
+            "description": "Filter presets, applied to the item's drawing",
+            "type": "object",
+            "properties": {
+              "blur": {
+                "description": "Gaussian blur, px (in the item's own units: it scales with the item and the camera) — a blurred background plate",
+                "type": "number",
+                "minimum": 0
+              },
+              "glow": {
+                "description": "A soft halo around the drawing (a number: its radius, px) — a beam, a magic glow",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "radius": {
+                        "description": "px (default 12)",
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "color": {
+                        "description": "Halo colour (default #fff6b0)",
+                        "type": "string"
+                      },
+                      "strength": {
+                        "description": "Halo opacity 0..1 (default 0.9)",
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "brightness": {
+                "description": "Brightness factor (1 = as drawn)",
+                "type": "number",
+                "minimum": 0
+              },
+              "saturate": {
+                "description": "Saturation factor (1 = as drawn, 0 = grey)",
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          },
+          "clip": {
+            "description": "Clip: only the part of the item inside these shapes is drawn (a character seen through a window, an inset)",
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "Shapes (path, rect, circle, ellipse, polygon) outside which the item is not drawn, in scene space"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "art": {
+                    "type": "string",
+                    "description": "Shapes (path, rect, circle, ellipse, polygon) outside which the item is not drawn (SVG markup)"
+                  },
+                  "space": {
+                    "description": "\"scene\" (default: scene coordinates, moved by the camera with the item's parallax — a window in the set), \"screen\" (fixed to the frame — an inset), \"local\" (the item's own art coordinates: moves with it)",
+                    "type": "string",
+                    "enum": [
+                      "scene",
+                      "screen",
+                      "local"
+                    ]
+                  }
+                },
+                "required": [
+                  "art"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "mask": {
+            "description": "Mask: like clip, with soft edges (gradients)",
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A luminance mask: white shows the item, black hides it, greys and gradients fade it, in scene space"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "art": {
+                    "type": "string",
+                    "description": "A luminance mask: white shows the item, black hides it, greys and gradients fade it (SVG markup)"
+                  },
+                  "space": {
+                    "description": "\"scene\" (default: scene coordinates, moved by the camera with the item's parallax — a window in the set), \"screen\" (fixed to the frame — an inset), \"local\" (the item's own art coordinates: moves with it)",
+                    "type": "string",
+                    "enum": [
+                      "scene",
+                      "screen",
+                      "local"
+                    ]
+                  }
+                },
+                "required": [
+                  "art"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "rotation": {
+            "type": "number"
+          },
+          "scale": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "[x, y]"
+              }
+            ]
+          },
+          "z": {
+            "type": "number"
+          },
+          "parallax": {
+            "type": "number"
+          },
+          "opacity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "id",
+          "art"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "actors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "character": {
+            "type": "string"
+          },
+          "shading": {
+            "description": "Receive automatic cel shading from scene lighting (default true)",
+            "type": "boolean"
+          },
+          "ground": {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "type": "string"
+              },
+              "offset": {
+                "description": "How far the feet sink into the surface (px, default 0)",
+                "type": "number"
+              },
+              "feet": {
+                "description": "IK chain ids of the feet, adapted to the slope",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "surface"
+            ],
+            "additionalProperties": false,
+            "description": "Stand on a surface: y follows the ground at the current x"
+          },
+          "flip": {
+            "type": "boolean"
+          },
+          "palette": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "seed": {
+            "type": [
+              "number",
+              "string"
+            ]
+          },
+          "twos": {
+            "description": "Frames per drawing for this actor, overriding the scene's `animation.twos` (`false` / 1 = smooth: a clock, a car)",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              }
+            ]
+          },
+          "footLock": {
+            "description": "Hold planted feet where they were put down (default true): a foot flat on the floor under a standing body does not slide while the clip and the actor's travel disagree. `false`: the clip's feet as they are",
+            "type": "boolean"
+          },
+          "holds": {
+            "description": "Moving-hold drift for this actor, overriding the scene's `animation.holds` (0: a clock, a parked car, furniture)",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "blend": {
+            "description": "Blend mode (CSS mix-blend-mode) with what is drawn under it: multiply for a shadow plate, screen for light",
+            "type": "string",
+            "enum": [
+              "normal",
+              "multiply",
+              "screen",
+              "overlay",
+              "darken",
+              "lighten",
+              "color-dodge",
+              "color-burn",
+              "hard-light",
+              "soft-light",
+              "difference",
+              "exclusion",
+              "hue",
+              "saturation",
+              "color",
+              "luminosity"
+            ]
+          },
+          "filter": {
+            "description": "Filter presets, applied to the item's drawing",
+            "type": "object",
+            "properties": {
+              "blur": {
+                "description": "Gaussian blur, px (in the item's own units: it scales with the item and the camera) — a blurred background plate",
+                "type": "number",
+                "minimum": 0
+              },
+              "glow": {
+                "description": "A soft halo around the drawing (a number: its radius, px) — a beam, a magic glow",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "radius": {
+                        "description": "px (default 12)",
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "color": {
+                        "description": "Halo colour (default #fff6b0)",
+                        "type": "string"
+                      },
+                      "strength": {
+                        "description": "Halo opacity 0..1 (default 0.9)",
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "brightness": {
+                "description": "Brightness factor (1 = as drawn)",
+                "type": "number",
+                "minimum": 0
+              },
+              "saturate": {
+                "description": "Saturation factor (1 = as drawn, 0 = grey)",
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          },
+          "clip": {
+            "description": "Clip: only the part of the item inside these shapes is drawn (a character seen through a window, an inset)",
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "Shapes (path, rect, circle, ellipse, polygon) outside which the item is not drawn, in scene space"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "art": {
+                    "type": "string",
+                    "description": "Shapes (path, rect, circle, ellipse, polygon) outside which the item is not drawn (SVG markup)"
+                  },
+                  "space": {
+                    "description": "\"scene\" (default: scene coordinates, moved by the camera with the item's parallax — a window in the set), \"screen\" (fixed to the frame — an inset), \"local\" (the item's own art coordinates: moves with it)",
+                    "type": "string",
+                    "enum": [
+                      "scene",
+                      "screen",
+                      "local"
+                    ]
+                  }
+                },
+                "required": [
+                  "art"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "mask": {
+            "description": "Mask: like clip, with soft edges (gradients)",
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A luminance mask: white shows the item, black hides it, greys and gradients fade it, in scene space"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "art": {
+                    "type": "string",
+                    "description": "A luminance mask: white shows the item, black hides it, greys and gradients fade it (SVG markup)"
+                  },
+                  "space": {
+                    "description": "\"scene\" (default: scene coordinates, moved by the camera with the item's parallax — a window in the set), \"screen\" (fixed to the frame — an inset), \"local\" (the item's own art coordinates: moves with it)",
+                    "type": "string",
+                    "enum": [
+                      "scene",
+                      "screen",
+                      "local"
+                    ]
+                  }
+                },
+                "required": [
+                  "art"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "rotation": {
+            "type": "number"
+          },
+          "scale": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "[x, y]"
+              }
+            ]
+          },
+          "z": {
+            "type": "number"
+          },
+          "parallax": {
+            "type": "number"
+          },
+          "opacity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "id",
+          "character"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "props": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "art": {
+            "type": "string"
+          },
+          "back": {
+            "description": "The prop's other side (a phone's case behind its screen), drawn as seen from behind: shown instead of `art` while a grab's `fit` with `face` turns the front (`art`) away from the camera",
+            "type": "string"
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "dynamic",
+                  "static",
+                  "kinematic"
+                ]
+              },
+              "shape": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "circle": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    },
+                    "required": [
+                      "circle"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "box": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "items": false,
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "description": "[x, y]"
+                      }
+                    },
+                    "required": [
+                      "box"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "restitution": {
+                "type": "number"
+              },
+              "friction": {
+                "type": "number"
+              },
+              "density": {
+                "type": "number"
+              },
+              "velocity": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "[x, y]"
+              },
+              "angularVelocity": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "shape"
+            ],
+            "additionalProperties": false
+          },
+          "ground": {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "type": "string"
+              },
+              "offset": {
+                "description": "How far the feet sink into the surface (px, default 0)",
+                "type": "number"
+              },
+              "feet": {
+                "description": "IK chain ids of the feet, adapted to the slope",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "surface"
+            ],
+            "additionalProperties": false,
+            "description": "Stand on a surface: y follows the ground at the current x"
+          },
+          "cord": {
+            "type": "object",
+            "properties": {
+              "point": {
+                "description": "Where it is tied on this prop (its art's coordinates, default the origin)",
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "to": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "A scene point (a phone box)"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "actor": {
+                        "type": "string"
+                      },
+                      "anchor": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "actor",
+                      "anchor"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "prop": {
+                        "type": "string"
+                      },
+                      "point": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "items": false,
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "description": "[x, y]"
+                      }
+                    },
+                    "required": [
+                      "prop"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "string",
+                    "const": "up",
+                    "description": "Straight up out of the picture (a prop hanging on a string)"
+                  }
+                ],
+                "description": "The other end"
+              },
+              "length": {
+                "description": "Rest length (scene px): shorter than the distance it stretches (coils open up), longer it sags",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "coils": {
+                "description": "Loops of a coiled cord (a phone's); 0 = a plain string (default)",
+                "type": "number",
+                "minimum": 0
+              },
+              "radius": {
+                "description": "Coil radius (default 7)",
+                "type": "number",
+                "minimum": 0
+              },
+              "width": {
+                "description": "Line width (default 3)",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "color": {
+                "type": "string"
+              },
+              "cut": {
+                "description": "Time (s) it snaps: the far part springs back to `to`, the prop is let go",
+                "type": "number",
+                "minimum": 0
+              },
+              "z": {
+                "description": "Depth (default just behind the prop, or behind whoever holds it)",
+                "type": "number"
+              }
+            },
+            "required": [
+              "to"
+            ],
+            "additionalProperties": false,
+            "description": "A cord or string from the prop to a point, an actor's anchor, another prop or up out of the picture, drawn every frame"
+          },
+          "blend": {
+            "description": "Blend mode (CSS mix-blend-mode) with what is drawn under it: multiply for a shadow plate, screen for light",
+            "type": "string",
+            "enum": [
+              "normal",
+              "multiply",
+              "screen",
+              "overlay",
+              "darken",
+              "lighten",
+              "color-dodge",
+              "color-burn",
+              "hard-light",
+              "soft-light",
+              "difference",
+              "exclusion",
+              "hue",
+              "saturation",
+              "color",
+              "luminosity"
+            ]
+          },
+          "filter": {
+            "description": "Filter presets, applied to the item's drawing",
+            "type": "object",
+            "properties": {
+              "blur": {
+                "description": "Gaussian blur, px (in the item's own units: it scales with the item and the camera) — a blurred background plate",
+                "type": "number",
+                "minimum": 0
+              },
+              "glow": {
+                "description": "A soft halo around the drawing (a number: its radius, px) — a beam, a magic glow",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "radius": {
+                        "description": "px (default 12)",
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "color": {
+                        "description": "Halo colour (default #fff6b0)",
+                        "type": "string"
+                      },
+                      "strength": {
+                        "description": "Halo opacity 0..1 (default 0.9)",
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "brightness": {
+                "description": "Brightness factor (1 = as drawn)",
+                "type": "number",
+                "minimum": 0
+              },
+              "saturate": {
+                "description": "Saturation factor (1 = as drawn, 0 = grey)",
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          },
+          "clip": {
+            "description": "Clip: only the part of the item inside these shapes is drawn (a character seen through a window, an inset)",
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "Shapes (path, rect, circle, ellipse, polygon) outside which the item is not drawn, in scene space"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "art": {
+                    "type": "string",
+                    "description": "Shapes (path, rect, circle, ellipse, polygon) outside which the item is not drawn (SVG markup)"
+                  },
+                  "space": {
+                    "description": "\"scene\" (default: scene coordinates, moved by the camera with the item's parallax — a window in the set), \"screen\" (fixed to the frame — an inset), \"local\" (the item's own art coordinates: moves with it)",
+                    "type": "string",
+                    "enum": [
+                      "scene",
+                      "screen",
+                      "local"
+                    ]
+                  }
+                },
+                "required": [
+                  "art"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "mask": {
+            "description": "Mask: like clip, with soft edges (gradients)",
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A luminance mask: white shows the item, black hides it, greys and gradients fade it, in scene space"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "art": {
+                    "type": "string",
+                    "description": "A luminance mask: white shows the item, black hides it, greys and gradients fade it (SVG markup)"
+                  },
+                  "space": {
+                    "description": "\"scene\" (default: scene coordinates, moved by the camera with the item's parallax — a window in the set), \"screen\" (fixed to the frame — an inset), \"local\" (the item's own art coordinates: moves with it)",
+                    "type": "string",
+                    "enum": [
+                      "scene",
+                      "screen",
+                      "local"
+                    ]
+                  }
+                },
+                "required": [
+                  "art"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "rotation": {
+            "type": "number"
+          },
+          "scale": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "[x, y]"
+              }
+            ]
+          },
+          "z": {
+            "type": "number"
+          },
+          "parallax": {
+            "type": "number"
+          },
+          "opacity": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "id",
+          "art"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tracks": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "anyOf": [
+            {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "description": "[x, y]"
+                    },
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "number"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            },
+            {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "description": "[x, y]"
+                    },
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "number"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "linear",
+                        "step",
+                        "hold",
+                        "easeIn",
+                        "easeOut",
+                        "easeInOut",
+                        "sineIn",
+                        "sineOut",
+                        "sineInOut",
+                        "backIn",
+                        "backOut",
+                        "backInOut",
+                        "elasticOut",
+                        "bounceOut"
+                      ]
+                    },
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 4,
+                      "maxItems": 4
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "spring": {
+                          "type": "object",
+                          "properties": {
+                            "damping": {
+                              "description": "ζ (default 0.5): 1 arrives without overshoot, lower overshoots and bounces, higher creeps in",
+                              "type": "number",
+                              "minimum": 0.05,
+                              "maximum": 4
+                            },
+                            "response": {
+                              "description": "r (default 0): 0 eases out of the start, > 1 overshoots at once, < 0 first goes the other way (anticipation)",
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "A second-order spring settling by the end of the segment"
+                        }
+                      },
+                      "required": [
+                        "spring"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ],
+                  "description": "Easing name, cubic-bezier [x1, y1, x2, y2], or { spring: { damping, response } }. Shapes the segment arriving at this key; \"hold\" instead holds this key's value until the next key (which snaps in), the key itself reached by the default spline"
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            },
+            {
+              "type": "object",
+              "properties": {
+                "t": {
+                  "type": "number"
+                },
+                "v": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "description": "[x, y]"
+                    },
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "number"
+                      }
+                    }
+                  ]
+                },
+                "ease": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "linear",
+                        "step",
+                        "hold",
+                        "easeIn",
+                        "easeOut",
+                        "easeInOut",
+                        "sineIn",
+                        "sineOut",
+                        "sineInOut",
+                        "backIn",
+                        "backOut",
+                        "backInOut",
+                        "elasticOut",
+                        "bounceOut"
+                      ]
+                    },
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 4,
+                      "maxItems": 4
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "spring": {
+                          "type": "object",
+                          "properties": {
+                            "damping": {
+                              "description": "ζ (default 0.5): 1 arrives without overshoot, lower overshoots and bounces, higher creeps in",
+                              "type": "number",
+                              "minimum": 0.05,
+                              "maximum": 4
+                            },
+                            "response": {
+                              "description": "r (default 0): 0 eases out of the start, > 1 overshoots at once, < 0 first goes the other way (anticipation)",
+                              "type": "number",
+                              "minimum": -3,
+                              "maximum": 3
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "A second-order spring settling by the end of the segment"
+                        }
+                      },
+                      "required": [
+                        "spring"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ],
+                  "description": "Easing name, cubic-bezier [x1, y1, x2, y2], or { spring: { damping, response } }. Shapes the segment arriving at this key; \"hold\" instead holds this key's value until the next key (which snaps in), the key itself reached by the default spline"
+                }
+              },
+              "required": [
+                "t",
+                "v"
+              ],
+              "additionalProperties": false
+            }
+          ],
+          "description": "[time, value] | [time, value, ease] | { t, v, ease }"
+        }
+      },
+      "description": "Channel path → keyframes sorted by time"
+    },
+    "script": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "play"
+              },
+              "clip": {
+                "type": "string"
+              },
+              "duration": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "loop": {
+                "type": "boolean"
+              },
+              "speed": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "from": {
+                "description": "Seconds into the clip it starts at (default 0). A clip played once from its end is on its last pose from the first frame for as long as `duration` holds it: a door that is open when the scene starts",
+                "type": "number",
+                "minimum": 0
+              },
+              "fadeIn": {
+                "type": "number",
+                "minimum": 0
+              },
+              "fadeOut": {
+                "type": "number",
+                "minimum": 0
+              },
+              "layer": {
+                "type": "number"
+              },
+              "blend": {
+                "type": "string",
+                "enum": [
+                  "override",
+                  "additive"
+                ]
+              },
+              "weight": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "at",
+              "actor",
+              "action",
+              "clip"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "set"
+              },
+              "channel": {
+                "type": "string"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "[x, y]"
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "number"
+                    }
+                  }
+                ]
+              },
+              "duration": {
+                "type": "number",
+                "minimum": 0
+              },
+              "ease": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "linear",
+                      "step",
+                      "hold",
+                      "easeIn",
+                      "easeOut",
+                      "easeInOut",
+                      "sineIn",
+                      "sineOut",
+                      "sineInOut",
+                      "backIn",
+                      "backOut",
+                      "backInOut",
+                      "elasticOut",
+                      "bounceOut"
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 4,
+                    "maxItems": 4
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "spring": {
+                        "type": "object",
+                        "properties": {
+                          "damping": {
+                            "description": "ζ (default 0.5): 1 arrives without overshoot, lower overshoots and bounces, higher creeps in",
+                            "type": "number",
+                            "minimum": 0.05,
+                            "maximum": 4
+                          },
+                          "response": {
+                            "description": "r (default 0): 0 eases out of the start, > 1 overshoots at once, < 0 first goes the other way (anticipation)",
+                            "type": "number",
+                            "minimum": -3,
+                            "maximum": 3
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "A second-order spring settling by the end of the segment"
+                      }
+                    },
+                    "required": [
+                      "spring"
+                    ],
+                    "additionalProperties": false
+                  }
+                ],
+                "description": "Easing name, cubic-bezier [x1, y1, x2, y2], or { spring: { damping, response } }. Shapes the segment arriving at this key; \"hold\" instead holds this key's value until the next key (which snaps in), the key itself reached by the default spline"
+              }
+            },
+            "required": [
+              "at",
+              "actor",
+              "action",
+              "channel",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "pose"
+              },
+              "control": {
+                "type": "string"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "number"
+                    }
+                  }
+                ]
+              },
+              "duration": {
+                "type": "number",
+                "minimum": 0
+              },
+              "ease": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "linear",
+                      "step",
+                      "hold",
+                      "easeIn",
+                      "easeOut",
+                      "easeInOut",
+                      "sineIn",
+                      "sineOut",
+                      "sineInOut",
+                      "backIn",
+                      "backOut",
+                      "backInOut",
+                      "elasticOut",
+                      "bounceOut"
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 4,
+                    "maxItems": 4
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "spring": {
+                        "type": "object",
+                        "properties": {
+                          "damping": {
+                            "description": "ζ (default 0.5): 1 arrives without overshoot, lower overshoots and bounces, higher creeps in",
+                            "type": "number",
+                            "minimum": 0.05,
+                            "maximum": 4
+                          },
+                          "response": {
+                            "description": "r (default 0): 0 eases out of the start, > 1 overshoots at once, < 0 first goes the other way (anticipation)",
+                            "type": "number",
+                            "minimum": -3,
+                            "maximum": 3
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "A second-order spring settling by the end of the segment"
+                      }
+                    },
+                    "required": [
+                      "spring"
+                    ],
+                    "additionalProperties": false
+                  }
+                ],
+                "description": "Easing name, cubic-bezier [x1, y1, x2, y2], or { spring: { damping, response } }. Shapes the segment arriving at this key; \"hold\" instead holds this key's value until the next key (which snaps in), the key itself reached by the default spline"
+              }
+            },
+            "required": [
+              "at",
+              "actor",
+              "action",
+              "control",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "walkTo"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "duration": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "speed": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "clip": {
+                "type": "string"
+              },
+              "ease": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "linear",
+                      "step",
+                      "hold",
+                      "easeIn",
+                      "easeOut",
+                      "easeInOut",
+                      "sineIn",
+                      "sineOut",
+                      "sineInOut",
+                      "backIn",
+                      "backOut",
+                      "backInOut",
+                      "elasticOut",
+                      "bounceOut"
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 4,
+                    "maxItems": 4
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "spring": {
+                        "type": "object",
+                        "properties": {
+                          "damping": {
+                            "description": "ζ (default 0.5): 1 arrives without overshoot, lower overshoots and bounces, higher creeps in",
+                            "type": "number",
+                            "minimum": 0.05,
+                            "maximum": 4
+                          },
+                          "response": {
+                            "description": "r (default 0): 0 eases out of the start, > 1 overshoots at once, < 0 first goes the other way (anticipation)",
+                            "type": "number",
+                            "minimum": -3,
+                            "maximum": 3
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "A second-order spring settling by the end of the segment"
+                      }
+                    },
+                    "required": [
+                      "spring"
+                    ],
+                    "additionalProperties": false
+                  }
+                ],
+                "description": "Easing name, cubic-bezier [x1, y1, x2, y2], or { spring: { damping, response } }. Shapes the segment arriving at this key; \"hold\" instead holds this key's value until the next key (which snaps in), the key itself reached by the default spline"
+              }
+            },
+            "required": [
+              "at",
+              "actor",
+              "action",
+              "x"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "face"
+              },
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "left",
+                  "right"
+                ]
+              }
+            },
+            "required": [
+              "at",
+              "actor",
+              "action",
+              "direction"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "fall"
+              },
+              "side": {
+                "description": "\"back\" (default): lands on the back, face up; \"front\": face down",
+                "type": "string",
+                "enum": [
+                  "back",
+                  "front"
+                ]
+              },
+              "duration": {
+                "description": "Seconds from the hit until the hips touch the ground (default 0.85 thrown, 0.45 tripping in place); the shoulders slap down, the bounce and the settle take about 0.6 s more",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "distance": {
+                "description": "How much farther the hips land than a plain fall's, in scene px, along the throw (default 0.5 × the standing height when thrown `from` someone — the hips land about 0.9 × the height away —, else 0: tripping in place)",
+                "type": "number",
+                "minimum": 0
+              },
+              "from": {
+                "description": "An actor the body is thrown away from (the one who hit it): sets the way it travels (default: backwards for a fall on the back, forwards face down)",
+                "type": "string"
+              },
+              "height": {
+                "description": "How high the falling body rises over its standing height before dropping, in scene px (default 0.15 × the standing height when thrown, else 0)",
+                "type": "number",
+                "minimum": 0
+              },
+              "spin": {
+                "description": "A full turn in the air before landing (a cartoon gag; default false)",
+                "type": "boolean"
+              },
+              "clip": {
+                "description": "Clip of the limbs in the air, played once at the speed that ends it as the hips touch down, its last pose held (default \"knocked\" when the rig has it and the fall is on the back); null for none",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pose": {
+                "description": "Clip of the body lying, from the moment the hips touch down until `getUp`: played once and held (a loop keeps looping); it should start where `clip` ends (default \"down\" when the rig has it and the fall is on the back); null for none",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "squash": {
+                "description": "Squash flat on landing and stretch on the bounce (default true)",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "at",
+              "actor",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "getUp"
+              },
+              "duration": {
+                "description": "Seconds from lying to standing (default 1.2): the first half sits up about the hips into a crouch, the second stands",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "clip": {
+                "description": "Clip of the limbs getting up, played over `duration` (default \"rise\" when the rig has it); null for none: the lying pose just lets go",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "at",
+              "actor",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "mount"
+              },
+              "on": {
+                "description": "Actor to ride (a bicycle, a horse…): this actor follows its anchor, rotation and facing; null gets off",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "anchor": {
+                "description": "Anchor of the ridden actor that carries this one (default \"seat\")",
+                "type": "string"
+              },
+              "point": {
+                "description": "Point of this actor (character space, e.g. the hip joint) placed on the anchor (default the origin)",
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "duration": {
+                "description": "Blend from the previous placement (default 0.3 s)",
+                "type": "number",
+                "minimum": 0
+              },
+              "behind": {
+                "description": "Parts of this actor drawn just behind the ridden actor (e.g. the far leg behind a bicycle's frame)",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "facing": {
+                "description": "\"ridden\" (default): face the way the ridden actor faces (a horse turning round); \"own\": keep this actor's own facing (seated on furniture drawn turned, facing the way the seat is turned)",
+                "type": "string",
+                "enum": [
+                  "ridden",
+                  "own"
+                ]
+              }
+            },
+            "required": [
+              "at",
+              "actor",
+              "action",
+              "on"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "reach"
+              },
+              "chain": {
+                "type": "string",
+                "description": "IK chain id (e.g. footF, handF)"
+              },
+              "target": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "actor": {
+                        "type": "string"
+                      },
+                      "anchor": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "actor",
+                      "anchor"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "prop": {
+                        "type": "string"
+                      },
+                      "point": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "items": false,
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "description": "[x, y]"
+                      },
+                      "from": {
+                        "description": "Where the forearm comes from at that point, degrees in the reaching actor's frame (0 = forward, 90 = from below): the elbow goes there, the upper arm foreshortened if needed",
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "prop",
+                      "point"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "[x, y]"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Anchor of another actor (followed every frame: pedals, handlebar), a point of a prop (its grip, even one fitted to this actor's own body), a scene point, or null to let go"
+              },
+              "duration": {
+                "description": "Blend in/out (default 0.3 s)",
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "at",
+              "actor",
+              "action",
+              "chain",
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "lookAt"
+              },
+              "target": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "[x, y]"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "control": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "actor",
+              "action",
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "say"
+              },
+              "audio": {
+                "type": "string"
+              },
+              "lipsync": {
+                "type": "string"
+              },
+              "cues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "number"
+                    },
+                    "end": {
+                      "type": "number"
+                    },
+                    "value": {
+                      "type": "string",
+                      "enum": [
+                        "A",
+                        "B",
+                        "C",
+                        "D",
+                        "E",
+                        "F",
+                        "G",
+                        "H",
+                        "X"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "text": {
+                "type": "string"
+              },
+              "duration": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "control": {
+                "type": "string"
+              },
+              "volume": {
+                "type": "number"
+              },
+              "bubble": {
+                "description": "Show `text` in a speech balloon over the speaker while the line lasts (`true` = say; or a look: say | think | shout): a `speech` fx from `at` to the line's end + 0.5 s",
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "say",
+                      "think",
+                      "shout"
+                    ]
+                  }
+                ]
+              }
+            },
+            "required": [
+              "at",
+              "actor",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "grab"
+              },
+              "prop": {
+                "type": "string"
+              },
+              "anchor": {
+                "type": "string"
+              },
+              "also": {
+                "description": "Other anchors whose hands hold it too (a two-handed hold: a phone in both thumbs, a tray): their hands close on it and are drawn over it like the holding hand's (under it when on its far side in a two-handed carry)",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "fit": {
+                "description": "Fit the prop to the body: its first point on the first anchor, turned so its second point points at the second anchor (a phone: ear on the ear, mouthpiece towards the mouth) or in a direction (`angle`: a bottle's bottom up and forward); one point keeps the prop turning with that anchor's bone",
+                "minItems": 1,
+                "maxItems": 2,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "point": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "description": "A point of the prop's art"
+                        },
+                        "anchor": {
+                          "type": "string",
+                          "description": "An anchor of the actor"
+                        }
+                      },
+                      "required": [
+                        "point",
+                        "anchor"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "point": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "description": "[x, y]"
+                        },
+                        "angle": {
+                          "type": "number",
+                          "description": "Second point only: the direction from the first point to this one, in degrees in the actor's frame (0 = forward, -90 = up), turning with the first anchor's bone"
+                        },
+                        "fixed": {
+                          "description": "Keep the direction in the actor's frame, not turning with the bone (a cigarette held upright between the fingers)",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "point",
+                        "angle"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "point": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "description": "[x, y]"
+                        },
+                        "dir": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "description": "Second point only (2.5D rigs): the direction from the first point to this one in body space (x right, y down, z towards the viewer seen from the front), projected for the view every frame — the prop turns and foreshortens (along its x axis) as the body or head turns"
+                        },
+                        "view": {
+                          "description": "The pose control whose view the direction is seen in (default `view`; `head` for something on a head turned on its own)",
+                          "type": "string"
+                        },
+                        "fixed": {
+                          "description": "Keep the direction in the body's frame, not turning with the first anchor's bone (a phone held upright in front of the face, however the wrist bends)",
+                          "type": "boolean"
+                        },
+                        "face": {
+                          "description": "A flat prop (a phone, a book, a card): the direction its front (`art`, the screen) faces, body space like `dir` (towards the eyes for a phone being looked at). Seen from the current view, it is foreshortened across its axis by how squarely the front faces the camera (never thinner than its edge) and shows its `back` art while the front faces away; the holding hand wraps over the back and stays behind the front",
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 3,
+                          "maxItems": 3
+                        }
+                      },
+                      "required": [
+                        "point",
+                        "dir"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "hang": {
+                "type": "object",
+                "properties": {
+                  "point": {
+                    "description": "The prop's handle, in its art's coordinates, placed on the holding anchor (default the art's origin)",
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "length": {
+                    "description": "Distance from the handle to the centre of mass, in the prop's art px (scaled with the prop): the longer, the slower the swing (default: half the art's extent below the handle)",
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "damping": {
+                    "description": "0..1, mapped to a damping ratio of 0.04–1 (default 0.25: a loose swing that settles in about 2 s; 1: critically damped, it lags and comes back without overshooting)",
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "limit": {
+                    "description": "Largest swing either side of the vertical, in degrees: a soft stop (default 70)",
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 180
+                  },
+                  "gravity": {
+                    "description": "px/s² pulling the prop down (default the scene's `world.gravity` y, else 1800)",
+                    "type": "number",
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Hang the prop from the hand by its handle: it swings like a pendulum with the holder's walk and settles hanging straight down (draw it hanging at rest). Not with `fit`; the anchor's `turn` is ignored"
+              }
+            },
+            "required": [
+              "at",
+              "actor",
+              "action",
+              "prop",
+              "anchor"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "release"
+              },
+              "prop": {
+                "type": "string"
+              },
+              "velocity": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "[x, y]"
+              },
+              "keep": {
+                "description": "A prop without a body stays where it was let go (put down on a table, left on a shelf) instead of going back to its tracks — until it is grabbed again",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "at",
+              "actor",
+              "action",
+              "prop"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "put"
+              },
+              "prop": {
+                "type": "string"
+              },
+              "on": {
+                "description": "Another prop this one rests on from now (things on a tray, in a box: carried with it, keeping where they sit on it), or null to leave it where it is",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "at",
+              "action",
+              "prop",
+              "on"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "impulse"
+              },
+              "prop": {
+                "type": "string"
+              },
+              "vector": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "[x, y]"
+              }
+            },
+            "required": [
+              "at",
+              "action",
+              "prop",
+              "vector"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "camera"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "zoom": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "rotation": {
+                "type": "number"
+              },
+              "duration": {
+                "type": "number",
+                "minimum": 0
+              },
+              "ease": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "linear",
+                      "step",
+                      "hold",
+                      "easeIn",
+                      "easeOut",
+                      "easeInOut",
+                      "sineIn",
+                      "sineOut",
+                      "sineInOut",
+                      "backIn",
+                      "backOut",
+                      "backInOut",
+                      "elasticOut",
+                      "bounceOut"
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 4,
+                    "maxItems": 4
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "spring": {
+                        "type": "object",
+                        "properties": {
+                          "damping": {
+                            "description": "ζ (default 0.5): 1 arrives without overshoot, lower overshoots and bounces, higher creeps in",
+                            "type": "number",
+                            "minimum": 0.05,
+                            "maximum": 4
+                          },
+                          "response": {
+                            "description": "r (default 0): 0 eases out of the start, > 1 overshoots at once, < 0 first goes the other way (anticipation)",
+                            "type": "number",
+                            "minimum": -3,
+                            "maximum": 3
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "A second-order spring settling by the end of the segment"
+                      }
+                    },
+                    "required": [
+                      "spring"
+                    ],
+                    "additionalProperties": false
+                  }
+                ],
+                "description": "Easing name, cubic-bezier [x1, y1, x2, y2], or { spring: { damping, response } }. Shapes the segment arriving at this key; \"hold\" instead holds this key's value until the next key (which snaps in), the key itself reached by the default spline"
+              },
+              "follow": {
+                "description": "Actor id to follow from `at` (for `duration`, or until the next follow/frame); null stops",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "offset": {
+                "description": "follow: framing offset from the actor's position (scene px)",
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "lag": {
+                "description": "follow / frame: smoothing lag in seconds (follow 0.3, frame 0.4)",
+                "type": "number",
+                "minimum": 0
+              },
+              "axes": {
+                "description": "follow: track only x (default) or x and y",
+                "type": "string",
+                "enum": [
+                  "x",
+                  "xy"
+                ]
+              },
+              "deadZone": {
+                "description": "follow: half size of the zone the actor can move in without moving the camera",
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "lookAhead": {
+                "description": "follow: lead the camera by this many seconds of the actor's velocity",
+                "type": "number",
+                "minimum": 0
+              },
+              "frame": {
+                "description": "Keep these actors/props framed (auto position + zoom) from `at`; null stops",
+                "anyOf": [
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "padding": {
+                "description": "frame: margin around the targets in scene px (default 80)",
+                "type": "number",
+                "minimum": 0
+              },
+              "on": {
+                "description": "frame: what to keep in shot — whole bodies (default) or faces (the posed \"face\" anchor, else \"head\": close-ups that follow a sitting or moving character)",
+                "type": "string",
+                "enum": [
+                  "body",
+                  "face"
+                ]
+              },
+              "minZoom": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "lock": {
+                "description": "A `frame` that does not track: the framing measured once — at the action (`true`) or that many seconds after it — and held still (a locked-off shot)",
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                ]
+              },
+              "maxZoom": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "band": {
+                "description": "frame: fixed vertical extent [top, bottom] (scene y): the targets are framed horizontally only, so a jump or a flight does not move the camera up and down",
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "blend": {
+                "description": "follow/frame: transition time in and out (default 0.6 s)",
+                "type": "number",
+                "minimum": 0
+              },
+              "path": {
+                "description": "Move through these scene points along a smooth curve",
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "[x, y]"
+                }
+              },
+              "punch": {
+                "description": "Punch-in zoom: quick zoom multiplier pulse (e.g. 0.15; above -1)",
+                "type": "number",
+                "exclusiveMinimum": -1
+              },
+              "handheld": {
+                "description": "Handheld drift amplitude in px (0 = locked off)",
+                "type": "number",
+                "minimum": 0
+              },
+              "dolly": {
+                "description": "Vertigo/dolly zoom: background scale vs subject (0 = none)",
+                "type": "number"
+              },
+              "focus": {
+                "description": "Depth in focus: a parallax value or an actor/prop/layer id",
+                "type": [
+                  "number",
+                  "string"
+                ]
+              },
+              "blur": {
+                "description": "Depth-of-field strength: max blur in screen px (0 = off)",
+                "type": "number",
+                "minimum": 0
+              },
+              "focusRange": {
+                "description": "Depth distance at which blur reaches `blur` (default 0.5)",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "motionBlur": {
+                "description": "Motion blur shutter (0 = off, 0.5 = typical)",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "at",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "transition"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "fade",
+                  "iris",
+                  "wipe",
+                  "flash"
+                ]
+              },
+              "duration": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "mode": {
+                "description": "out = cover, in = uncover, outIn = cover then uncover (default)",
+                "type": "string",
+                "enum": [
+                  "out",
+                  "in",
+                  "outIn"
+                ]
+              },
+              "color": {
+                "type": "string"
+              },
+              "direction": {
+                "description": "wipe direction (default right)",
+                "type": "string",
+                "enum": [
+                  "left",
+                  "right",
+                  "up",
+                  "down"
+                ]
+              },
+              "target": {
+                "description": "iris center: actor/prop id or scene point (default screen center)",
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "[x, y]"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "at",
+              "action",
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "fx"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "surprise",
+                  "exclaim",
+                  "question",
+                  "sweat",
+                  "sparkle",
+                  "dust",
+                  "hearts",
+                  "zzz",
+                  "anger",
+                  "impact",
+                  "gloom",
+                  "notes",
+                  "stars",
+                  "lightbulb",
+                  "birds",
+                  "focusLines",
+                  "speedLines",
+                  "impactFrame",
+                  "burst",
+                  "aura",
+                  "ghost",
+                  "caption",
+                  "speech",
+                  "fire",
+                  "smoke",
+                  "splash",
+                  "explosion",
+                  "beam",
+                  "magicCircle",
+                  "shockwave",
+                  "lightning"
+                ],
+                "description": "Cartoon effect"
+              },
+              "actor": {
+                "description": "Attach to this actor (follows it, flips and scales with it)",
+                "type": "string"
+              },
+              "anchor": {
+                "description": "Actor anchor (default \"head\" if present; \"body\" for burst, \"origin\" for aura); \"origin\" = between the feet, \"body\" = the chest (60% of the way from the feet to the head anchor, unless the rig has its own \"body\" anchor)",
+                "type": "string"
+              },
+              "offset": {
+                "description": "Offset from the anchor in the character's setup space",
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "prop": {
+                "description": "At this prop (follows it as it moves)",
+                "type": "string"
+              },
+              "x": {
+                "description": "Scene x when not attached to an actor",
+                "type": "number"
+              },
+              "y": {
+                "description": "Scene y when not attached to an actor",
+                "type": "number"
+              },
+              "duration": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "scale": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "color": {
+                "description": "Ink color (default #1D2833)",
+                "type": "string"
+              },
+              "fill": {
+                "description": "Secondary color (drops, hearts, sparkles…)",
+                "type": "string"
+              },
+              "text": {
+                "description": "caption / speech: the text (speech: wrapped at about 20 characters, \\n breaks a line)",
+                "type": "string"
+              },
+              "style": {
+                "description": "caption: title | impact | ko | place. speech: say (default: a rounded balloon) | think (a cloud) | shout (a spiky burst). impactFrame: flash (default: the frame white, then black) | silhouette (actors and props as solid shapes on a plain backdrop, swapping tones halfway) | invert (the drawing's colours inverted) | posterize (the drawing in two tones, swapping halfway)",
+                "type": "string",
+                "enum": [
+                  "title",
+                  "impact",
+                  "ko",
+                  "place",
+                  "flash",
+                  "silhouette",
+                  "invert",
+                  "posterize",
+                  "say",
+                  "think",
+                  "shout"
+                ]
+              },
+              "angle": {
+                "description": "speedLines: direction of travel in degrees (0 = to the right)",
+                "type": "number"
+              },
+              "layer": {
+                "description": "speedLines/focusLines: \"behind\" the actors, over the set (default); \"replace\": a plain backdrop (`color` for speedLines, `fill` for focusLines) in place of the set, the actors drawn clean on top; \"over\": on top of everything. With `actor`, behind / replacing up to that actor only. Effects library (fire, smoke, splash, explosion, beam, magicCircle, shockwave, lightning): \"behind\" or \"over\" the actors (magicCircle defaults to behind, the others over)",
+                "type": "string",
+                "enum": [
+                  "behind",
+                  "replace",
+                  "over"
+                ]
+              },
+              "to": {
+                "description": "beam / lightning: the other end — an actor id (its chest), a prop id or a scene point. Default: a beam 900 units ahead, lightning from straight above",
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "[x, y]"
+                  }
+                ]
+              },
+              "tilt": {
+                "description": "magicCircle / shockwave / splash: how round the ground ring is seen (1 = a full circle, 0.3 = lying on the ground)",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "at",
+              "action",
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "shake"
+              },
+              "duration": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "amount": {
+                "type": "number"
+              },
+              "frequency": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "at",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "sound"
+              },
+              "audio": {
+                "type": "string"
+              },
+              "volume": {
+                "type": "number"
+              },
+              "from": {
+                "description": "Start this many seconds into the file (one music track carried across the scenes of an episode)",
+                "type": "number",
+                "minimum": 0
+              },
+              "duration": {
+                "description": "Stop after this many seconds (default: play the whole file, or until the scene ends with loop)",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "loop": {
+                "description": "Repeat the file until `duration` or the end of the scene / shot (a music bed, an ambience)",
+                "type": "boolean"
+              },
+              "fadeIn": {
+                "description": "Seconds to rise from silence",
+                "type": "number",
+                "minimum": 0
+              },
+              "fadeOut": {
+                "description": "Seconds to fall to silence before the stop (needs duration, or a loop: it fades out at the scene's end)",
+                "type": "number",
+                "minimum": 0
+              },
+              "duck": {
+                "description": "Volume factor while anyone speaks (a `say` with audio): 0.3 keeps a music bed at 30 % under the lines",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "at",
+              "action",
+              "audio"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "afterimage"
+              },
+              "duration": {
+                "description": "Seconds the actor leaves copies behind (default 0.5); the trail drains away after it",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "count": {
+                "description": "Copies drawn at once (default 4)",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              "spacing": {
+                "description": "Seconds between copies (default two drawings: 2 frames on ones and twos, 3 on threes…)",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "color": {
+                "description": "Tint colour (default #5ec8ff)",
+                "type": "string"
+              },
+              "tint": {
+                "description": "How much the copies are tinted: 0 = the drawing, 1 = a flat coloured shape (default 0.6)",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "opacity": {
+                "description": "Opacity of the nearest copy (default 0.5); farther ones fade out",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "at",
+              "actor",
+              "action"
+            ],
+            "additionalProperties": false,
+            "description": "Afterimages: tinted, fading copies of the actor's past drawings left behind it (a dash, a dodge)"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "description": "Only this actor (default: the scene's timing, for every actor without its own)",
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "timing"
+              },
+              "twos": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4
+                  }
+                ],
+                "description": "Frames per drawing from now on: 1 (ones: a sakuga beat), 2 (twos), 3 or 4 (a hold)"
+              }
+            },
+            "required": [
+              "at",
+              "action",
+              "twos"
+            ],
+            "additionalProperties": false,
+            "description": "Changes the cartoon timing (frames per drawing) from `at`, for the scene or one actor"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "freeze"
+              },
+              "duration": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "Seconds the actor is held on the drawing it shows at `at`"
+              }
+            },
+            "required": [
+              "at",
+              "actor",
+              "action",
+              "duration"
+            ],
+            "additionalProperties": false,
+            "description": "Freezes an actor: one drawing held for `duration` — pose, place, face, blinks and whatever it holds stand still (a comic hold, a commercial's end pose) — then it moves again from where the scene is by then"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "stretch"
+              },
+              "amount": {
+                "type": "number",
+                "minimum": -0.9,
+                "description": "Stretch along `angle`: 0.5 = 1.5× as long (and 1/1.5 as thick); negative squashes (-0.3 = 0.7× along, 1/0.7 across)"
+              },
+              "angle": {
+                "description": "Direction of the stretch on screen, degrees (default 90: vertical; 0 = horizontal)",
+                "type": "number"
+              },
+              "duration": {
+                "description": "Seconds (default 0.4): in over the first 20%, held, springing back past rest once",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "anchor": {
+                "description": "The point that stays put: \"origin\" (default, the feet), \"body\" (the chest) or a rig anchor",
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "actor",
+              "action",
+              "amount"
+            ],
+            "additionalProperties": false,
+            "description": "Squash and stretch on demand: the actor's whole drawing stretched (area kept) for a gag"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "smear"
+              },
+              "duration": {
+                "description": "Seconds (default 0.3)",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "amount": {
+                "description": "Smear amount 0..1 during the span (default 1), as `animation.smear`",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "at",
+              "actor",
+              "action"
+            ],
+            "additionalProperties": false,
+            "description": "Smears on demand: the actor's fast moves are smeared during the span (as `animation.smear`), whatever the scene's setting"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "scroll"
+              },
+              "layer": {
+                "type": "string"
+              },
+              "speed": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "[x, y]"
+                  }
+                ],
+                "description": "New scroll speed, art px per second (a number: along x); 0 stops it"
+              },
+              "duration": {
+                "description": "Seconds to change speed (default 0.3, smooth); 0 = at once",
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "at",
+              "action",
+              "layer",
+              "speed"
+            ],
+            "additionalProperties": false,
+            "description": "Changes a layer's scroll speed: a background sliding under a held character starts, stops or speeds up"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to (its time span) — any action may have one; ids are unique in a scene",
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "light"
+              },
+              "channel": {
+                "type": "string",
+                "description": "Lighting channel, e.g. lights.sun.intensity, lighting.ambient.opacity"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "[x, y]"
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "number"
+                    }
+                  }
+                ]
+              },
+              "duration": {
+                "type": "number",
+                "minimum": 0
+              },
+              "ease": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "linear",
+                      "step",
+                      "hold",
+                      "easeIn",
+                      "easeOut",
+                      "easeInOut",
+                      "sineIn",
+                      "sineOut",
+                      "sineInOut",
+                      "backIn",
+                      "backOut",
+                      "backInOut",
+                      "elasticOut",
+                      "bounceOut"
+                    ]
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 4,
+                    "maxItems": 4
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "spring": {
+                        "type": "object",
+                        "properties": {
+                          "damping": {
+                            "description": "ζ (default 0.5): 1 arrives without overshoot, lower overshoots and bounces, higher creeps in",
+                            "type": "number",
+                            "minimum": 0.05,
+                            "maximum": 4
+                          },
+                          "response": {
+                            "description": "r (default 0): 0 eases out of the start, > 1 overshoots at once, < 0 first goes the other way (anticipation)",
+                            "type": "number",
+                            "minimum": -3,
+                            "maximum": 3
+                          }
+                        },
+                        "additionalProperties": false,
+                        "description": "A second-order spring settling by the end of the segment"
+                      }
+                    },
+                    "required": [
+                      "spring"
+                    ],
+                    "additionalProperties": false
+                  }
+                ],
+                "description": "Easing name, cubic-bezier [x1, y1, x2, y2], or { spring: { damping, response } }. Shapes the segment arriving at this key; \"hold\" instead holds this key's value until the next key (which snaps in), the key itself reached by the default spline"
+              }
+            },
+            "required": [
+              "at",
+              "action",
+              "channel",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Start time in seconds"
+              },
+              "id": {
+                "description": "A name for this action, for the scene's `checks.expect` to refer to",
+                "type": "string"
+              },
+              "action": {
+                "type": "string",
+                "const": "particles"
+              },
+              "preset": {
+                "description": "Start from a preset (dustTrail, sparks, debris, rain, snow, leaves, confetti, smoke, bubbles); every other field overrides it",
+                "type": "string",
+                "enum": [
+                  "dustTrail",
+                  "sparks",
+                  "debris",
+                  "rain",
+                  "snow",
+                  "leaves",
+                  "confetti",
+                  "smoke",
+                  "bubbles"
+                ]
+              },
+              "duration": {
+                "description": "Seconds it emits (default: to the end of the scene with a rate, 0 for a burst alone); its particles then live out their lifetime",
+                "type": "number",
+                "minimum": 0
+              },
+              "actor": {
+                "description": "Attach the emitter to this actor",
+                "type": "string"
+              },
+              "anchor": {
+                "description": "Actor anchor (default \"origin\", between the feet; \"body\" = the chest)",
+                "type": "string"
+              },
+              "prop": {
+                "description": "Attach the emitter to this prop",
+                "type": "string"
+              },
+              "offset": {
+                "description": "Offset from the anchor / prop (px; mirrored on an actor facing left)",
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "x": {
+                "description": "Emitter point when not attached (scene x; screen x in screen space)",
+                "type": "number"
+              },
+              "y": {
+                "description": "Emitter point when not attached (scene y; screen y in screen space)",
+                "type": "number"
+              },
+              "space": {
+                "description": "\"world\": left in the scene where born (default); \"local\": moving with the emitter; \"screen\": fixed to the frame",
+                "type": "string",
+                "enum": [
+                  "world",
+                  "local",
+                  "screen"
+                ]
+              },
+              "layer": {
+                "description": "\"behind\" the actors (just under the attached actor) or \"over\" them",
+                "type": "string",
+                "enum": [
+                  "behind",
+                  "over"
+                ]
+              },
+              "z": {
+                "description": "Explicit draw order (overrides layer)",
+                "type": "number"
+              },
+              "shape": {
+                "description": "circle | streak | drop | flake | leaf | confetti | spark | debris | puff | bubble",
+                "type": "string",
+                "enum": [
+                  "circle",
+                  "streak",
+                  "drop",
+                  "flake",
+                  "leaf",
+                  "confetti",
+                  "spark",
+                  "debris",
+                  "puff",
+                  "bubble"
+                ]
+              },
+              "emitter": {
+                "description": "Where particles are born: \"point\", a horizontal \"line\" `width` long, or an \"area\" `width` × `height`",
+                "type": "string",
+                "enum": [
+                  "point",
+                  "line",
+                  "area"
+                ]
+              },
+              "width": {
+                "description": "Emitter line length / area width (px)",
+                "type": "number",
+                "minimum": 0
+              },
+              "height": {
+                "description": "Emitter area height (px)",
+                "type": "number",
+                "minimum": 0
+              },
+              "rate": {
+                "description": "Particles per second",
+                "type": "number",
+                "minimum": 0
+              },
+              "burst": {
+                "description": "Particles born at once at `at`",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "max": {
+                "description": "Cap on particles alive at once (default 2000, at most 10000): the rate is lowered to keep under it",
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 10000
+              },
+              "prewarm": {
+                "description": "Start as if already emitting for a whole lifetime (rain already falling)",
+                "type": "boolean"
+              },
+              "lifetime": {
+                "description": "Seconds a particle lives: a number or [min, max]",
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                ]
+              },
+              "speed": {
+                "description": "Launch speed px/s: a number or [min, max]",
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                ]
+              },
+              "direction": {
+                "description": "Launch direction in degrees: 0 = right, 90 = down, -90 = up (mirrored on an actor facing left)",
+                "type": "number"
+              },
+              "spread": {
+                "description": "Launch cone width in degrees (360 = every way)",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 360
+              },
+              "gravity": {
+                "description": "Acceleration px/s² (a number pulls down; negative rises)",
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "[x, y]"
+                  }
+                ]
+              },
+              "wind": {
+                "description": "Air velocity px/s (a number blows sideways)",
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "[x, y]"
+                  }
+                ]
+              },
+              "drag": {
+                "description": "Linear drag 1/s: particles slow down towards the wind",
+                "type": "number",
+                "minimum": 0
+              },
+              "size": {
+                "description": "Size px (a radius for round shapes); an array = stops over the particle's life",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                ]
+              },
+              "vary": {
+                "description": "Random size variation per particle (± share)",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "opacity": {
+                "description": "Opacity; an array = stops over life",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  }
+                ]
+              },
+              "color": {
+                "description": "Colour; an array = stops over life (hex colours blend)",
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              },
+              "palette": {
+                "description": "One colour picked at random per particle (confetti)",
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "ink": {
+                "description": "Outline colour (\"none\": no outline)",
+                "type": "string"
+              },
+              "inkWidth": {
+                "description": "Outline width px",
+                "type": "number",
+                "minimum": 0
+              },
+              "rotation": {
+                "description": "Initial rotation in degrees: a number or [min, max]",
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                ]
+              },
+              "spin": {
+                "description": "Spin in degrees/s: a number or [min, max]",
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                ]
+              },
+              "sway": {
+                "description": "Side-to-side flutter amplitude px (snow, leaves)",
+                "type": "number",
+                "minimum": 0
+              },
+              "swayRate": {
+                "description": "Flutter rate Hz",
+                "type": "number",
+                "minimum": 0
+              },
+              "ground": {
+                "description": "Ground plane y (scene y in world space, screen y in screen space); [min, max]: each particle lands at its own depth; true: the emitter's y at birth (or world.ground); false: none",
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                ]
+              },
+              "onGround": {
+                "description": "At the ground: bounce (default), stop, or die",
+                "type": "string",
+                "enum": [
+                  "bounce",
+                  "stop",
+                  "die"
+                ]
+              },
+              "bounce": {
+                "description": "Bounce restitution",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "friction": {
+                "description": "Share of sideways speed kept at each bounce",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "splash": {
+                "description": "A small splash where a particle dies on the ground (rain)",
+                "type": "boolean"
+              },
+              "inherit": {
+                "description": "Share of the emitter's velocity given to newborn particles (negative: kicked back)",
+                "type": "number"
+              },
+              "whenMoving": {
+                "description": "Only emit while the emitter moves (true = faster than 60 px/s, or a speed in px/s)",
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                ]
+              },
+              "scale": {
+                "description": "Scales every length of the preset (sizes, speeds, gravity, emitter)",
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "seed": {
+                "description": "Random seed (default: from the action's position in the script)",
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "at",
+              "action"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "checks": {
+      "type": "object",
+      "properties": {
+        "expect": {
+          "description": "Expectations written from the script before animating: verified on every sampled frame",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "description": "A name for the report",
+                "type": "string"
+              },
+              "that": {
+                "type": "string",
+                "enum": [
+                  "contact",
+                  "apart",
+                  "near",
+                  "at",
+                  "facing",
+                  "inFrame",
+                  "outOfFrame",
+                  "visible",
+                  "hidden",
+                  "still",
+                  "moving",
+                  "holding",
+                  "speaking",
+                  "playing",
+                  "order"
+                ],
+                "description": "The predicate (see FORMAT §3.11)"
+              },
+              "subject": {
+                "description": "What the predicate is about (all but `order`)",
+                "type": "string"
+              },
+              "object": {
+                "description": "The other thing or a scene point: contact / apart / near / facing / holding (a prop)",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "What is measured: an actor id (\"ana\": its origin, between the feet; its posed head for `facing` targets and `inFrame`), an actor anchor (\"ana.hand\", \"ana.head\") or a prop id (\"cup\": its placed origin)"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "description": "[x, y]"
+                  }
+                ]
+              },
+              "within": {
+                "description": "Distance (scene px) for contact (default 6% of the subject's height), near and at (default 12%)",
+                "type": "number",
+                "minimum": 0
+              },
+              "min": {
+                "description": "Least distance (scene px) for apart (default 12% of the subject's height)",
+                "type": "number",
+                "minimum": 0
+              },
+              "x": {
+                "description": "`at`: the scene x it must be at",
+                "type": "number"
+              },
+              "y": {
+                "description": "`at`: the scene y (optional)",
+                "type": "number"
+              },
+              "speed": {
+                "description": "still / moving: the speed (scene px/s) that separates them (default 5% of the subject's height per second)",
+                "type": "number",
+                "minimum": 0
+              },
+              "clip": {
+                "description": "`playing`: the clip",
+                "type": "string"
+              },
+              "margin": {
+                "description": "inFrame / outOfFrame: the margin kept inside the frame's edges, as a fraction of its size (default 0.03)",
+                "type": "number",
+                "minimum": 0,
+                "maximum": 0.5
+              },
+              "mode": {
+                "description": "always (default): on every sampled frame of the span; sometime: on at least one; end: on the span's last frame",
+                "type": "string",
+                "enum": [
+                  "always",
+                  "sometime",
+                  "end"
+                ]
+              },
+              "first": {
+                "description": "`order`: an action (id or #index)",
+                "type": "string"
+              },
+              "relation": {
+                "description": "`order`: how `first`'s span relates to `second`'s (Allen's relations; spans within one frame count as touching)",
+                "type": "string",
+                "enum": [
+                  "before",
+                  "after",
+                  "meets",
+                  "metBy",
+                  "overlaps",
+                  "overlappedBy",
+                  "during",
+                  "contains",
+                  "starts",
+                  "startedBy",
+                  "finishes",
+                  "finishedBy",
+                  "equals"
+                ]
+              },
+              "second": {
+                "description": "`order`: another action (id or #index)",
+                "type": "string"
+              },
+              "when": {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "description": "One moment (seconds)",
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "from": {
+                    "description": "Start of the span (seconds; default the scene's start, or the action's)",
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "to": {
+                    "description": "End of the span (seconds; default the scene's end, or the action's)",
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "during": {
+                    "description": "The time span of an action: its `id`, or \"#<index>\" in the script",
+                    "type": "string"
+                  },
+                  "after": {
+                    "description": "From the end of this action (its id or #index) to `to` (default the scene's end)",
+                    "type": "string"
+                  },
+                  "before": {
+                    "description": "From `from` (default 0) to the start of this action",
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false,
+                "description": "When it must hold (default: the whole scene)"
+              },
+              "severity": {
+                "description": "How a failure is reported (default error)",
+                "type": "string",
+                "enum": [
+                  "error",
+                  "warning"
+                ]
+              },
+              "note": {
+                "description": "Why it matters (repeated in the report)",
+                "type": "string"
+              }
+            },
+            "required": [
+              "that"
+            ],
+            "additionalProperties": false,
+            "description": "An expectation about the animation, verified on the evaluated frames by `checkScene` / `toon check`"
+          }
+        },
+        "ignore": {
+          "description": "Automatic checks to skip (a slide on ice that is meant): a code, or a code for one actor and span",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A check code to skip everywhere"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "actor": {
+                    "type": "string"
+                  },
+                  "from": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "to": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "code"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false,
+      "description": "What `checkScene` / `toon check` verifies besides its automatic checks (FORMAT §3.11). Rendering ignores it"
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "width",
+    "height",
+    "fps",
+    "duration",
+    "characters"
+  ],
+  "additionalProperties": false
+}

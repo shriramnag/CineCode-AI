@@ -1,0 +1,39 @@
+/* Extra styles for the documentation site (scripts/docs.ts). */
+.as-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+  gap: 1.25rem;
+  margin: 1rem 0 2rem;
+}
+.as-card {
+  margin: 0;
+  border: 1px solid var(--color-accent);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: var(--color-background-secondary);
+}
+.as-card video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+.as-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.as-card figcaption {
+  padding: 0.75rem 1rem 1rem;
+  line-height: 1.45;
+}
+.as-youtube {
+  display: block;
+  width: 100%;
+  max-width: 720px;
+  aspect-ratio: 16 / 9;
+  margin: 0 auto;
+  border: 0;
+  border-radius: 0.5rem;
+}
