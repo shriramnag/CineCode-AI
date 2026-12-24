@@ -326,6 +326,22 @@ object CineCodeVideoStylePicker {
             ),
             invariants = "Follow selected CineCode-AI style bible strictly, zero stolen creator assets, free local tools only, -14 LUFS audio.",
             tags = listOf("3d", "2d", "styles")
+        ),
+        StyleSkillOption(
+            id = "indian_mythology_puppet",
+            labelHi = "भारतीय पौराणिक शैडो-पपेट स्टूडियो (Tholu Bommalata)",
+            descriptionHi = "पारंपरिक बैकलिट शैडो-पपेट एनीमेशन, 20 पौराणिक SFX (शंख/डमरू/ढोलक/तानपूरा) और गोल्डन क्लॉथ टेक्सचर।",
+            assetSkillPath = "indian-mythology-puppet-studio/SKILL.md",
+            defaultBpm = 90,
+            defaultShotGrade = "sat=1.14,contrast=1.16,rh=0.08,gh=0.04,bs=-0.05",
+            recommendedMoves = listOf(
+                "Warm backlit cloth wide tableau with articulated shadow-puppet silhouettes",
+                "Measured sideways puppet walk synchronized to dholak and temple-bell beats",
+                "Heroic leaping arc across glowing parchment sky toward radiant sun disc",
+                "Sacred diya-lit locked-off closing frame holding devotional awe"
+            ),
+            invariants = "Authentic Tholu Bommalata pierced leather shadow-puppet silhouettes, warm saffron/gold backlit cloth glow, respectful Hindu iconography, clean frames with zero burned subtitles.",
+            tags = listOf("mythology", "puppet", "shadow", "2d")
         )
     )
 

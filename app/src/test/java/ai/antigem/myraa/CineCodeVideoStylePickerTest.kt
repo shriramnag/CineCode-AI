@@ -8,9 +8,9 @@ import org.junit.Test
 class CineCodeVideoStylePickerTest {
 
     @Test
-    fun listsAllThirteenSelectableSkills() {
+    fun listsAllFourteenSelectableSkills() {
         val ids = CineCodeVideoStylePicker.AVAILABLE_SKILLS.map { it.id }.toSet()
-        assertEquals(13, ids.size)
+        assertEquals(14, ids.size)
         assertTrue(ids.contains("desi_horror"))
         assertTrue(ids.contains("mahapauranik"))
         assertTrue(ids.contains("cinematic_director"))
@@ -24,6 +24,7 @@ class CineCodeVideoStylePickerTest {
         assertTrue(ids.contains("business_doc"))
         assertTrue(ids.contains("horror_folklore_studio"))
         assertTrue(ids.contains("animation_16_styles"))
+        assertTrue(ids.contains("indian_mythology_puppet"))
     }
 
     @Test
