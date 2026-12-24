@@ -233,9 +233,9 @@ object CineCodeVideoStylePicker {
         ),
         StyleSkillOption(
             id = "documentary_long",
-            labelHi = "डॉक्यूमेंट्री / लंबी कहानी",
-            descriptionHi = "गंभीर नेरेशन, धीमे अर्थपूर्ण शॉट्स और सिनेमाई ऑडियो संतुलन।",
-            assetSkillPath = "cinematic-shot-director/references/time-and-space.md",
+            labelHi = "डॉक्यूमेंट्री / लंबी कहानी (5-चरण 16:9)",
+            descriptionHi = "गंभीर नेरेशन, 135-145 wpm रिसर्च स्क्रिप्ट, 2-3s विज़ुअल पेसिंग व सिनेमाई ऑडियो।",
+            assetSkillPath = "crime-doc-dossier-studio/references/documentary-5step-director-master.md",
             defaultBpm = 92,
             defaultShotGrade = "sat=0.90,contrast=1.12,rm=-0.01,bm=0.02,rh=0.02",
             recommendedMoves = listOf(
@@ -278,6 +278,54 @@ object CineCodeVideoStylePicker {
             ),
             invariants = "Charcoal #252525 desk, red accent only, sepia archival look, factual research sources verified, clean frames without captions.",
             tags = listOf("crime", "documentary", "dossier")
+        ),
+        StyleSkillOption(
+            id = "business_doc",
+            labelHi = "बिज़नेस व फ़ाइनेंस डॉक्यूमेंट्री (PAISAWALA)",
+            descriptionHi = "10 आइडिया, वेरिफ़ाइड रिसर्च, 110-130 wpm हिंदी स्क्रिप्ट व 2D इलस्ट्रेटेड बिज़नेस सीन (L001 ट्रैकर)।",
+            assetSkillPath = "crime-doc-dossier-studio/references/business-documentary-master-prompt.md",
+            defaultBpm = 104,
+            defaultShotGrade = "sat=0.96,contrast=1.08,rh=0.03,gh=0.02,bs=-0.02",
+            recommendedMoves = listOf(
+                "Steady 2D illustrated push-in across Indian market or factory growth scene",
+                "Clean lateral reveal linking founder decision to chart metric",
+                "Measured medium shot in boardroom holding documentary pacing",
+                "Warm vintage wide closing frame on brand legacy"
+            ),
+            invariants = "Consistent 2D illustrated business documentary style, zero skipped/repeated script lines (L001+), verified facts only, no watermarks.",
+            tags = listOf("business", "finance", "documentary")
+        ),
+        StyleSkillOption(
+            id = "horror_folklore_studio",
+            labelHi = "भारतीय लोक-कथा व वायरल हॉरर स्टूडियो",
+            descriptionHi = "25 देसी लोक-मान्यता टॉपिक, सीरीज़ रोडमैप, Quality Inspector (0-100), Character Bible व SEO।",
+            assetSkillPath = "desi-horror-kahani-video/references/02-viral-horror-full-studio-master.md",
+            defaultBpm = 84,
+            defaultShotGrade = "sat=0.76,contrast=1.20,rm=-0.04,bm=0.06",
+            recommendedMoves = listOf(
+                "Atmosphere-first village night establishing shot holding dread",
+                "Slow folklore taboo reveal near peepal tree or dark well",
+                "Tense 2D painted close-up with sharp rim light",
+                "Cliffhanger locked-off frame holding eerie silence"
+            ),
+            invariants = "Genuine Indian folklore only, bold character names in prompts, 2D Indian animated movie style, clean frames without captions.",
+            tags = listOf("horror", "folklore", "seo")
+        ),
+        StyleSkillOption(
+            id = "animation_16_styles",
+            labelHi = "16 मुफ़्त 3D/2D एनीमेशन शैलियाँ व 6-फ़ेज़ स्टूडियो",
+            descriptionHi = "16 वायरल एनीमेशन स्टाइल, ब्रांड डिज़ाइन सिस्टम, रेफरेंस स्टाइल क्लोनर और QA चेकलिस्ट।",
+            assetSkillPath = "cinecode-motion-best-practices/references/cinecode-16-animation-styles-pack.md",
+            defaultBpm = 114,
+            defaultShotGrade = "sat=1.02,contrast=1.08",
+            recommendedMoves = listOf(
+                "Locked-off styled establishing shot matching selected animation bible",
+                "Smooth deterministic camera push synced to narration beats",
+                "Layered depth reveal across clean stylized environment",
+                "Crisp payoff hold ready for film-finish check"
+            ),
+            invariants = "Follow selected CineCode-AI style bible strictly, zero stolen creator assets, free local tools only, -14 LUFS audio.",
+            tags = listOf("3d", "2d", "styles")
         )
     )
 
@@ -296,7 +344,7 @@ object CineCodeVideoStylePicker {
         val bpm = (selection.bpmOverride ?: primary.defaultBpm).coerceIn(60, 180)
         val beatSec = 60.0 / bpm
         val barSec = 240.0 / bpm
-        val targetDur = selection.durationSec.coerceIn(10, 600).toDouble()
+        val targetDur = selection.durationSec.coerceIn(10, 1800).toDouble()
         val shotCount = (targetDur / (barSec * 2.0)).toInt().coerceIn(3, 6)
         val perShotDur = targetDur / shotCount
 

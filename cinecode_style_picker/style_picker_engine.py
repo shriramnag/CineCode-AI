@@ -151,9 +151,9 @@ SKILLS: tuple[SkillSpec, ...] = (
     ),
     SkillSpec(
         id="documentary_long",
-        label_hi="डॉक्यूमेंट्री / लंबी कहानी",
-        description_hi="गंभीर नेरेशन, धीमे अर्थपूर्ण शॉट्स और सिनेमाई ऑडियो संतुलन।",
-        asset_skill_path="cinematic-shot-director/references/time-and-space.md",
+        label_hi="डॉक्यूमेंट्री / लंबी कहानी (5-चरण 16:9)",
+        description_hi="गंभीर नेरेशन, 135-145 wpm रिसर्च स्क्रिप्ट, 2-3s विज़ुअल पेसिंग व सिनेमाई ऑडियो।",
+        asset_skill_path="crime-doc-dossier-studio/references/documentary-5step-director-master.md",
         default_bpm=92,
         shot_grade="sat=0.90,contrast=1.12,rm=-0.01,bm=0.02,rh=0.02",
         moves=(
@@ -193,6 +193,51 @@ SKILLS: tuple[SkillSpec, ...] = (
             "Locked-off noir wide framed with heavy black vignette",
         ),
         invariants="Charcoal #252525 desk, red accent only, sepia archival look, factual research sources verified, clean frames without captions.",
+    ),
+    SkillSpec(
+        id="business_doc",
+        label_hi="बिज़नेस व फ़ाइनेंस डॉक्यूमेंट्री (PAISAWALA)",
+        description_hi="10 आइडिया, वेरिफ़ाइड रिसर्च, 110-130 wpm हिंदी स्क्रिप्ट व 2D इलस्ट्रेटेड बिज़नेस सीन (L001 ट्रैकर)।",
+        asset_skill_path="crime-doc-dossier-studio/references/business-documentary-master-prompt.md",
+        default_bpm=104,
+        shot_grade="sat=0.96,contrast=1.08,rh=0.03,gh=0.02,bs=-0.02",
+        moves=(
+            "Steady 2D illustrated push-in across Indian market or factory growth scene",
+            "Clean lateral reveal linking founder decision to chart metric",
+            "Measured medium shot in boardroom holding documentary pacing",
+            "Warm vintage wide closing frame on brand legacy",
+        ),
+        invariants="Consistent 2D illustrated business documentary style, zero skipped/repeated script lines (L001+), verified facts only, no watermarks.",
+    ),
+    SkillSpec(
+        id="horror_folklore_studio",
+        label_hi="भारतीय लोक-कथा व वायरल हॉरर स्टूडियो",
+        description_hi="25 देसी लोक-मान्यता टॉपिक, सीरीज़ रोडमैप, Quality Inspector (0-100), Character Bible व SEO।",
+        asset_skill_path="desi-horror-kahani-video/references/02-viral-horror-full-studio-master.md",
+        default_bpm=84,
+        shot_grade="sat=0.76,contrast=1.20,rm=-0.04,bm=0.06",
+        moves=(
+            "Atmosphere-first village night establishing shot holding dread",
+            "Slow folklore taboo reveal near peepal tree or dark well",
+            "Tense 2D painted close-up with sharp rim light",
+            "Cliffhanger locked-off frame holding eerie silence",
+        ),
+        invariants="Genuine Indian folklore only, bold character names in prompts, 2D Indian animated movie style, clean frames without captions.",
+    ),
+    SkillSpec(
+        id="animation_16_styles",
+        label_hi="16 मुफ़्त 3D/2D एनीमेशन शैलियाँ व 6-फ़ेज़ स्टूडियो",
+        description_hi="16 वायरल एनीमेशन स्टाइल, ब्रांड डिज़ाइन सिस्टम, रेफरेंस स्टाइल क्लोनर और QA चेकलिस्ट।",
+        asset_skill_path="cinecode-motion-best-practices/references/cinecode-16-animation-styles-pack.md",
+        default_bpm=114,
+        shot_grade="sat=1.02,contrast=1.08",
+        moves=(
+            "Locked-off styled establishing shot matching selected animation bible",
+            "Smooth deterministic camera push synced to narration beats",
+            "Layered depth reveal across clean stylized environment",
+            "Crisp payoff hold ready for film-finish check",
+        ),
+        invariants="Follow selected CineCode-AI style bible strictly, zero stolen creator assets, free local tools only, -14 LUFS audio.",
     ),
 )
 
@@ -244,7 +289,7 @@ def generate_production_plan(
     bpm = max(60, min(180, int(bpm_override if bpm_override is not None else primary.default_bpm)))
     beat_sec = round(60.0 / bpm, 4)
     bar_sec = round(240.0 / bpm, 4)
-    dur = max(10.0, min(600.0, float(duration_sec)))
+    dur = max(10.0, min(1800.0, float(duration_sec)))
     shot_count = max(3, min(6, int(dur / (bar_sec * 2.0)) or 3))
     per_shot = round(dur / shot_count, 2)
 

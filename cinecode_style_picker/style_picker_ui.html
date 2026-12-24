@@ -139,7 +139,7 @@
         </div>
         <div>
           <label class="sec" for="duration">अवधि (सेकंड)</label>
-          <input id="duration" type="number" min="10" max="600" value="45" />
+          <input id="duration" type="number" min="10" max="1800" value="45" />
         </div>
       </div>
     </div>
@@ -164,15 +164,18 @@
       "use strict";
       var SKILLS = [
         { id: "desi_horror", label: "देसी हॉरर कहानी व 2D एनिमेशन", desc: "सस्पेंस, कोहरा, ठंडा शैडो व डरावना माहौल", bpm: 88, grade: "sat=0.78,contrast=1.18,rm=-0.04,bm=0.06", moves: ["Locked-off static frame holding dread", "Slow dolly push-in to close-up eyes", "Creeping corridor track toward door"] },
-        { id: "mahapauranik", label: "महापौराणिक / भक्ति कथा (@MahaPauranik)", desc: "स्वर्णिम आभा, मंदिर प्रकाश और गंभीर वर्णन", bpm: 96, grade: "sat=1.08,contrast=1.10,rh=0.05,gh=0.02,bs=-0.02", moves: ["Slow pedestal rise revealing architecture", "Steady push-in across diya-lit hall", "Gentle low-angle tilt up"] },
+        { id: "mahapauranik", label: "महापौराणिक 3D Flow Studio (@MahaPauranik)", desc: "360p क्रेडिट-सेवर Google Flow, Short/5m/10m/15m/20m/30m, KikiVoice लिप-सिंक व मंत्र", bpm: 96, grade: "sat=1.08,contrast=1.10,rh=0.05,gh=0.02,bs=-0.02", moves: ["Slow pedestal rise revealing architecture", "Steady push-in across diya-lit hall", "Gentle low-angle tilt up"] },
         { id: "cinematic_director", label: "सिनेमैटिक शॉट डायरेक्टर (22 कैमरा मूव्स)", desc: "6-लेयर प्रॉम्प्ट, Start→End व BPM बीट-ग्रिड", bpm: 120, grade: "sat=0.95,contrast=1.12,rm=-0.02,rh=0.03,bm=0.02", moves: ["Eye-level slow dolly push-in, steady speed", "Lateral truck left behind foreground", "Locked-off wide held one full bar"] },
         { id: "still_to_film", label: "स्टिल-टू-फ़िल्म 2.5D पैरालैक्स व फ़िल्म फ़िनिश", desc: "depthshot.js + FFmpeg finish.py + flash_check.py", bpm: 110, grade: "sat=0.92,contrast=1.14,rs=-0.02,bs=0.03,rh=0.04", moves: ["Depth-parallax slow push (1.0x->1.18x)", "Subtle horizontal parallax drift", "Living plate with drifting particles"] },
         { id: "talking_head", label: "टॉकिंग-हेड रील व शॉर्ट्स", desc: "साफ़ फेस फ्रेमिंग, पॉज़ कट व 1.03x पंच-इन", bpm: 116, grade: "sat=1.03,contrast=1.06,rh=0.02", moves: ["Locked-off eye-level frame", "Subtle 1.03x punch-in cut"] },
         { id: "kinetic_shorts", label: "काइनेटिक टेक्स्ट / मोशन शॉर्ट्स", desc: "तेज़ YouTube Shorts और बीट-लॉक्ड कट", bpm: 128, grade: "sat=1.06,contrast=1.10", moves: ["Fast crisp push-in on beat 1", "Rhythmic hard cut on downbeat"] },
         { id: "tech_demo", label: "टेक डेमो / कोडिंग ट्यूटोरियल", desc: "साफ़ स्क्रीन, क्रिस्प कोड और तेज़ कट", bpm: 112, grade: "sat=1.00,contrast=1.05", moves: ["Locked-off crisp UI frame", "Controlled focus onto code block"] },
-        { id: "documentary_long", label: "डॉक्यूमेंट्री / लंबी कहानी", desc: "धीमे अर्थपूर्ण शॉट और -16 LUFS ऑडियो", bpm: 92, grade: "sat=0.90,contrast=1.12,rm=-0.01,bm=0.02,rh=0.02", moves: ["Wide establishing locked-off shot", "Slow documentary dolly reveal"] },
+        { id: "documentary_long", label: "डॉक्यूमेंट्री / लंबी कहानी (5-चरण 16:9)", desc: "135-145 wpm रिसर्च स्क्रिप्ट, 2-3s पेसिंग व सिनेमाई ऑडियो", bpm: 92, grade: "sat=0.90,contrast=1.12,rm=-0.01,bm=0.02,rh=0.02", moves: ["Wide establishing locked-off shot", "Slow documentary dolly reveal"] },
         { id: "horror_puppet_v10", label: "फुल-बॉडी 2D हॉरर पपेट व यूनीक DNA (v10)", desc: "हाथ-पैर पपेट, भारतीय कमरे, नए चेहरे व 30fps लिप-सिंक", bpm: 86, grade: "sat=0.80,contrast=1.16,rm=-0.03,bm=0.05", moves: ["Full-body 3/4 cutout puppet walking in Indian room", "Locked-off trembling prop hold"] },
-        { id: "crime_doc", label: "क्राइम डॉक्यूमेंट्री व विंटेज डोज़ियर", desc: "8-मिनट जाँच स्क्रिप्ट + Polaroid, 35mm, रेड-थ्रेड बोर्ड", bpm: 94, grade: "sat=0.72,contrast=1.18,rs=-0.03,rh=0.04,bm=0.02", moves: ["Detective-desk push-in onto Polaroid case file", "Lateral slide across red-thread evidence board"] }
+        { id: "crime_doc", label: "क्राइम डॉक्यूमेंट्री व विंटेज डोज़ियर", desc: "8-मिनट जाँच स्क्रिप्ट + Polaroid, 35mm, रेड-थ्रेड बोर्ड", bpm: 94, grade: "sat=0.72,contrast=1.18,rs=-0.03,rh=0.04,bm=0.02", moves: ["Detective-desk push-in onto Polaroid case file", "Lateral slide across red-thread evidence board"] },
+        { id: "business_doc", label: "बिज़नेस व फ़ाइनेंस डॉक्यूमेंट्री (PAISAWALA)", desc: "10 आइडिया, रिसर्च, 110-130 wpm स्क्रिप्ट व L001 2D सीन", bpm: 104, grade: "sat=0.96,contrast=1.08,rh=0.03,gh=0.02,bs=-0.02", moves: ["2D illustrated Indian market push-in", "Boardroom medium shot with steady pacing"] },
+        { id: "horror_folklore_studio", label: "भारतीय लोक-कथा व वायरल हॉरर स्टूडियो", desc: "25 लोक-मान्यता टॉपिक, सीरीज़ रोडमैप, Inspector व SEO", bpm: 84, grade: "sat=0.76,contrast=1.20,rm=-0.04,bm=0.06", moves: ["Village night establishing shot holding dread", "Folklore taboo reveal near peepal tree"] },
+        { id: "animation_16_styles", label: "16 मुफ़्त 3D/2D एनीमेशन शैलियाँ व 6-फ़ेज़ स्टूडियो", desc: "16 स्टाइल ब्लूप्रिंट, ब्रांड सिस्टम व रेफरेंस क्लोनर", bpm: 114, grade: "sat=1.02,contrast=1.08", moves: ["Locked-off styled establishing shot", "Deterministic camera push synced to beats"] }
       ];
 
       var selected = { cinematic_director: true };
@@ -216,7 +219,7 @@
         var topic = document.getElementById("topic").value.trim() || "सिनेकोड एआई वीडियो प्रोजेक्ट";
         var aspect = document.getElementById("aspect").value;
         var res = aspect === "16:9" ? "1920x1080" : "1080x1920";
-        var dur = Math.max(10, Math.min(600, Number(document.getElementById("duration").value) || 45));
+        var dur = Math.max(10, Math.min(1800, Number(document.getElementById("duration").value) || 45));
         var picked = SKILLS.filter(function (s) { return !!selected[s.id]; });
         var hasHorror = picked.some(function (s) { return s.id === "desi_horror"; });
         var hasPauranik = picked.some(function (s) { return s.id === "mahapauranik"; });
