@@ -23,7 +23,7 @@ from style_picker_engine import (
 
 
 class StylePickerTests(unittest.TestCase):
-    def test_lists_all_ten_skills(self) -> None:
+    def test_lists_all_thirteen_skills(self) -> None:
         ids = {s["id"] for s in list_skills()}
         self.assertEqual(
             ids,
@@ -38,6 +38,9 @@ class StylePickerTests(unittest.TestCase):
                 "documentary_long",
                 "horror_puppet_v10",
                 "crime_doc",
+                "business_doc",
+                "horror_folklore_studio",
+                "animation_16_styles",
             },
         )
 
@@ -121,7 +124,7 @@ class StylePickerTests(unittest.TestCase):
             text=True,
             check=True,
         )
-        self.assertEqual(len(json.loads(out.stdout)), 10)
+        self.assertEqual(len(json.loads(out.stdout)), 13)
 
 
 if __name__ == "__main__":
