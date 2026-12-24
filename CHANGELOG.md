@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.20 (beta) · 2026-12-24
+
+1. merge: integrate AnimeStudio v0.6.2 cross-platform (Android WebView + Desktop Tauri v2 + #15 style picker)
+2. merge: integrate Indian Mythology Puppet Studio (#14 style picker + playbook)
+3. merge: integrate mahapauranik-flow-plugin, rebranded prompt packs & 13-option style picker
+4. fix(ci-test): isolate PATH with coreutils symlinks in curl-default downloader test
+5. fix(ci-gate): parse binary AXML minSdk/targetSdk directly and broaden aapt2 regex
+6. merge: fix agyHubUrl Flow read in ChatScreen
+
 ## 2.0.9-beta.19 (beta) · 2026-12-24
 
 1. merge: integrate Indian Mythology Puppet Studio (#14 style picker + playbook)
