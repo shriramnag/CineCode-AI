@@ -137,9 +137,9 @@ object CineCodeVideoStylePicker {
         ),
         StyleSkillOption(
             id = "mahapauranik",
-            labelHi = "महापौराणिक / भक्ति कथा (@MahaPauranik)",
-            descriptionHi = "स्वर्णिम आभा, मंदिर/दिव्य प्रकाश, भव्य पौराणिक माहौल और गंभीर वर्णन।",
-            assetSkillPath = "cinecode-motion-best-practices/SKILL.md",
+            labelHi = "महापौराणिक 3D Flow Studio (@MahaPauranik)",
+            descriptionHi = "360p क्रेडिट-सेवर Google Flow, कंसिस्टेंसी बाइबिल, हाइब्रिड KikiVoice लिप-सिंक, मंत्र/BGM व मिनिमल-कट एडिटिंग।",
+            assetSkillPath = "mahapauranik-flow-studio/SKILL.md",
             defaultBpm = 96,
             defaultShotGrade = "sat=1.08,contrast=1.10,rh=0.05,gh=0.02,bs=-0.02",
             recommendedMoves = listOf(

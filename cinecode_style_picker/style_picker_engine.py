@@ -61,9 +61,9 @@ SKILLS: tuple[SkillSpec, ...] = (
     ),
     SkillSpec(
         id="mahapauranik",
-        label_hi="महापौराणिक / भक्ति कथा (@MahaPauranik)",
-        description_hi="स्वर्णिम आभा, मंदिर/दिव्य प्रकाश, भव्य पौराणिक माहौल और गंभीर वर्णन।",
-        asset_skill_path="cinecode-motion-best-practices/SKILL.md",
+        label_hi="महापौराणिक 3D Flow Studio (@MahaPauranik)",
+        description_hi="360p क्रेडिट-सेवर Google Flow, कंसिस्टेंसी बाइबिल, हाइब्रिड KikiVoice लिप-सिंक, मंत्र/BGM व मिनिमल-कट एडिटिंग।",
+        asset_skill_path="mahapauranik-flow-studio/SKILL.md",
         default_bpm=96,
         shot_grade="sat=1.08,contrast=1.10,rh=0.05,gh=0.02,bs=-0.02",
         moves=(

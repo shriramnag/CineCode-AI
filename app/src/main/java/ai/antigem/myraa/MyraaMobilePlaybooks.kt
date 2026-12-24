@@ -134,6 +134,13 @@ object MyraaMobilePlaybooks {
             triggers = listOf("crime", "crime story", "crime documentary", "true crime", "dossier", "murder", "mystery", "investigation", "क्राइम", "अपराध", "जांच", "केस फाइल", "डोज़ियर", "रहस्य", "हत्या"),
             summary = "8-मिनट की शोध-आधारित क्राइम डॉक्यूमेंट्री स्क्रिप्ट (रिसर्च + सोर्स + फैक्ट-चेक) और Vintage Dossier एडिटिंग किट (Polaroid, 35mm, रेड-थ्रेड बोर्ड, क्राफ़्ट/पार्चमेंट PNG ओवरले)।",
             workflowSteps = "1) स्क्रिप्ट लिखने से पहले references/crime-story-script-master-prompt.md पढ़ें और यूज़र से समाचार लेख/लिंक मांगें 2) एडिटिंग शॉट लिस्ट के लिए crime-doc-dossier-studio/SKILL.md (charcoal #252525, red accent, 7-15s motion clock) पढ़ें 3) export_crime_doc_kit चलाकर सभी PNG/JPG तत्व निकालें।"
+        ),
+        MobilePlaybook(
+            id = "mahapauranik-flow-studio",
+            title = "@MahaPauranik 3D Google Flow स्टूडियो (360p क्रेडिट-सेवर)",
+            triggers = listOf("mahapauranik", "mahapuran", "pauranik", "mythology", "mythological", "katha", "महापुराण", "महापौराणिक", "पौराणिक", "महादेव", "गणेश", "विष्णु", "भक्ति कथा", "360p flow"),
+            summary = "5 मास्टर प्रॉम्प्ट, Omni 1.1 Flash 360p क्रेडिट-सेवर लॉक, हीरो-ओनली अवतार, हाइब्रिड KikiVoice नेरेशन + संवाद लिप-सिंक, ऑटो-रिट्राई (PG-13), चेकपॉइंट रिज़्यूम, अवधि प्रीसेट (Short/5m/10m/15m/20m/30m) और मिनिमल-कट FFmpeg एडिटिंग।",
+            workflowSteps = "1) पहले mahapauranik-flow-studio/SKILL.md व references/01..05 मास्टर प्रॉम्प्ट पढ़ें 2) scripts/mahapauranik_flow_engine.py plan से हमेशा Omni 1.1 Flash 360p dry_run प्लान व क्रेडिट जांचें 3) नेरेशन में KikiVoice.ai और संवाद में native Flow या HF lip-sync चुनें 4) assemble से स्मूथ xfade, लोकल अपस्केल और मंत्र/BGM डकिंग जोड़ें (बिना सबटाइटल)।"
         )
     )
 
