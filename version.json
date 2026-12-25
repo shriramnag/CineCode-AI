@@ -7,15 +7,15 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341209,
-    "version_name": "2.0.9-beta.22",
+    "version_code": 341210,
+    "version_name": "2.0.9-beta.23",
     "changelog": [
+      "merge: browser multi-account session fix, tab & cookie persistence, device browser bridge & live WebView sync",
       "merge: MYRAA voice upgrade (Jarvis->MYRAA UI, Gemini Live compression/resumption/goAway/auto-reconnect, 3-tier voice router & barge-in)",
       "merge: integrate Cinema Obsidian modern dark-gold UI theme, MYRAA live bar & 2-column Video Studio",
       "merge: integrate AnimeStudio v0.6.2 cross-platform (Android WebView + Desktop Tauri v2 + #15 style picker)",
       "merge: integrate Indian Mythology Puppet Studio (#14 style picker + playbook)",
-      "merge: integrate mahapauranik-flow-plugin, rebranded prompt packs & 13-option style picker",
-      "fix(ci-test): isolate PATH with coreutils symlinks in curl-default downloader test"
+      "merge: integrate mahapauranik-flow-plugin, rebranded prompt packs & 13-option style picker"
     ]
   }
 }
