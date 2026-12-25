@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.21 (beta) · 2026-12-25
+
+1. merge: integrate Cinema Obsidian modern dark-gold UI theme, MYRAA live bar & 2-column Video Studio
+2. merge: integrate AnimeStudio v0.6.2 cross-platform (Android WebView + Desktop Tauri v2 + #15 style picker)
+3. merge: integrate Indian Mythology Puppet Studio (#14 style picker + playbook)
+4. merge: integrate mahapauranik-flow-plugin, rebranded prompt packs & 13-option style picker
+5. fix(ci-test): isolate PATH with coreutils symlinks in curl-default downloader test
+6. fix(ci-gate): parse binary AXML minSdk/targetSdk directly and broaden aapt2 regex
+
 ## 2.0.9-beta.20 (beta) · 2026-12-24
 
 1. merge: integrate AnimeStudio v0.6.2 cross-platform (Android WebView + Desktop Tauri v2 + #15 style picker)
@@ -316,7 +325,7 @@ documentation as one text file, for AI tools: [llms-full.txt](https://antigem.gi
 
 1. CineCode-AI clean build: unmodified AntiGem 2.0.5 code with CineCode-AI app name, logo, and ai.cinecod package ID
 
-## 2.0.5 · 2026-12-24
+## 2.0.5 · 2026-12-25
 
 1. CineCode-AI v2.0.5 built on AntiGem 2.0.5 core (package ai.cinecod, native Termux relocation, CineCode-AI branding and logo)
 
