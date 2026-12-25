@@ -1492,6 +1492,16 @@ class MainActivity : ComponentActivity() {
         if (chroot.isActiveNow()) chroot.scope.launch { chroot.refreshDns(applicationContext) }
     }
 
+    override fun onPause() {
+        super.onPause()
+        ai.antigem.ui.browser.BrowserSessionManager.instance.persistSessionAndTabs(applicationContext)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        ai.antigem.ui.browser.BrowserSessionManager.instance.persistSessionAndTabs(applicationContext)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIncomingFileIntent(intent)

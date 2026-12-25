@@ -148,6 +148,26 @@ object BrowserIdentity {
         return "0.0.0.0"
     }
 
+    fun currentWebViewVersion(context: Context): String {
+        val pkgVer = runCatching {
+            androidx.webkit.WebViewCompat.getCurrentWebViewPackage(context)?.versionName?.trim()
+        }.getOrNull()
+        if (!pkgVer.isNullOrBlank()) return pkgVer
+        val fromUa = chromeFullVersion(WebSettings.getDefaultUserAgent(context))
+        return if (fromUa != "0.0.0.0") fromUa else ""
+    }
+
+    /** Human-readable live engine summary showing Play Store auto-updated WebView & Chrome versions. */
+    fun currentEngineSummary(context: Context): String {
+        val wvPkg = runCatching {
+            androidx.webkit.WebViewCompat.getCurrentWebViewPackage(context)
+        }.getOrNull()
+        val wvLabel = wvPkg?.packageName ?: "system.webview"
+        val wvVer = wvPkg?.versionName?.takeIf { it.isNotBlank() } ?: currentWebViewVersion(context).ifBlank { "unknown" }
+        val chromeVer = installedChromeVersion(context)
+        return "WebView $wvVer ($wvLabel) · Chrome $chromeVer"
+    }
+
     /** Reads the exact installed Google Chrome (`com.android.chrome`) version string, falling back cleanly to WebView UA. */
     fun installedChromeVersion(context: Context): String {
         val pkgVersion = runCatching {
@@ -162,6 +182,8 @@ object BrowserIdentity {
         if (!pkgVersion.isNullOrBlank() && Regex("""^\d+\.\d+\.\d+\.\d+$""").matches(pkgVersion)) {
             return pkgVersion
         }
+        val wvVer = currentWebViewVersion(context)
+        if (wvVer.isNotBlank()) return wvVer
         val fromUa = chromeFullVersion(WebSettings.getDefaultUserAgent(context))
         return if (fromUa != "0.0.0.0") fromUa else "131.0.0.0"
     }

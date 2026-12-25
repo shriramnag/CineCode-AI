@@ -304,6 +304,9 @@ class BrowserSessionManager private constructor() {
         private const val DEFAULT_TIMEOUT_MS = 15000L
         private const val PREFS_BROWSER = "antigem_browser_prefs"
         private const val KEY_FILE_UPLOAD_ENABLED = "file_upload_enabled"
+        private const val PREF_OPEN_TABS = "cinecode_browser_open_tabs"
+        private const val KEY_OPEN_TABS_JSON = "open_tabs_json"
+        private const val KEY_ACTIVE_TAB_ID = "active_tab_id"
 
         /**
          * Injects script to spoof Desktop screen width/height, platform, client hints, and desktop viewport meta tag.
@@ -607,6 +610,7 @@ class BrowserSessionManager private constructor() {
      */
     private var offscreenContainer: ViewGroup? = null
     private var appContext: Context? = null
+    @Volatile private var tabsRestored = false
 
     /** An automated file pick: the next file chooser [webView] opens receives [files] instead of showing a picker. */
     private class PendingChooser(val webView: WebView, val files: List<Uri>, val result: CompletableDeferred<JSONObject>)
@@ -704,8 +708,98 @@ class BrowserSessionManager private constructor() {
         loadSettingsIfNeeded(context)
         loadShortcutsIfNeeded(context)
         ChromeBrowserStore.loadIfNeeded(context)
+        restoreOpenTabsIfNeeded(context)
         // the Automation endpoint listens again if the user left it on (off the main thread; once)
         ai.antigem.ui.browser.mcp.CdpEndpoint.restore(context)
+    }
+
+    /** Persists all open non-Incognito tabs and active tab id so background kills never lose tabs. */
+    fun persistOpenTabs(context: Context? = appContext) {
+        val ctx = context?.applicationContext ?: return
+        runCatching {
+            val arr = JSONArray()
+            tabs.filter { !it.isIncognito }.forEach { t ->
+                arr.put(
+                    JSONObject()
+                        .put("id", t.id)
+                        .put("url", t.url)
+                        .put("title", t.title)
+                        .put("profileName", t.profileName)
+                        .put("isDesktopMode", t.isDesktopMode)
+                )
+            }
+            ctx.getSharedPreferences(PREF_OPEN_TABS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_OPEN_TABS_JSON, arr.toString())
+                .putString(KEY_ACTIVE_TAB_ID, activeTabId.orEmpty())
+                .apply()
+        }
+    }
+
+    /** Restores saved non-Incognito tabs once per process start so minimized/restarted sessions come back intact. */
+    private fun restoreOpenTabsIfNeeded(context: Context) {
+        if (tabsRestored) return
+        tabsRestored = true
+        runCatching {
+            val sp = context.applicationContext.getSharedPreferences(PREF_OPEN_TABS, Context.MODE_PRIVATE)
+            val raw = sp.getString(KEY_OPEN_TABS_JSON, null) ?: return
+            val savedActive = sp.getString(KEY_ACTIVE_TAB_ID, null).orEmpty()
+            val arr = JSONArray(raw)
+            if (arr.length() == 0) return
+            // Only replace the initial blank placeholder tab
+            if (tabs.size == 1 && tabs.first().url.isBlank() && tabs.first().webView == null) {
+                tabs.clear()
+            } else if (tabs.isNotEmpty()) {
+                return
+            }
+            val restored = mutableListOf<BrowserTabSession>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val url = obj.optString("url", "")
+                val title = obj.optString("title", if (url.isNotBlank()) url else "New Tab")
+                val profileName = obj.optString("profileName", ChromeBrowserStore.DEFAULT_PROFILE_ID)
+                val desktop = obj.optBoolean("isDesktopMode", false)
+                val t = BrowserTabSession(
+                    initialUrl = url,
+                    initialTitle = title,
+                    isIncognito = false,
+                    profileName = profileName
+                )
+                t.isDesktopMode = desktop
+                restored.add(t)
+                tabs.add(t)
+            }
+            if (restored.isEmpty()) {
+                val fresh = BrowserTabSession(initialUrl = "", initialTitle = "New Tab")
+                tabs.add(fresh)
+                activeTabId = fresh.id
+                return
+            }
+            // Match saved active id by URL/index fallback since BrowserTabSession generates fresh UUIDs
+            val savedActiveIdx = (0 until arr.length()).firstOrNull {
+                arr.optJSONObject(it)?.optString("id") == savedActive
+            } ?: 0
+            activeTabId = restored.getOrNull(savedActiveIdx)?.id ?: restored.first().id
+        }
+    }
+
+    /** Flushes cookies for the default store and every active isolated WebView profile to disk. */
+    fun flushAllCookies() {
+        runCatching { CookieManager.getInstance().flush() }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            tabs.map { effectiveProfileName(it) }
+                .distinct()
+                .filter { it != ChromeBrowserStore.DEFAULT_PROFILE_ID && it != ChromeBrowserStore.INCOGNITO_PROFILE_ID }
+                .forEach { profileId ->
+                    runCatching { ProfileStore.getInstance().getOrCreateProfile(profileId).cookieManager.flush() }
+                }
+        }
+    }
+
+    /** Called on Activity onPause/onStop so cookies and open tabs are always saved before backgrounding. */
+    fun persistSessionAndTabs(context: Context? = appContext) {
+        flushAllCookies()
+        persistOpenTabs(context)
     }
 
     /** Safe one-time init for entry points (like floating chat) that may open a browser tab before MainActivity ran. */
@@ -778,6 +872,7 @@ class BrowserSessionManager private constructor() {
         if (formatted.isNotBlank()) {
             loadUrlInTab(newTab, formatted)
         }
+        persistOpenTabs(appContext)
         return newTab
     }
 
@@ -812,6 +907,7 @@ class BrowserSessionManager private constructor() {
     fun switchTab(tabId: String): Boolean {
         val tab = tabs.find { it.id == tabId } ?: return false
         activeTabId = tab.id
+        persistOpenTabs(appContext)
         return true
     }
 
@@ -837,6 +933,7 @@ class BrowserSessionManager private constructor() {
         }
         tabs.clear()
         activeTabId = null
+        persistOpenTabs(appContext)
     }
 
     fun closeTab(tabId: String): Boolean {
@@ -879,6 +976,7 @@ class BrowserSessionManager private constructor() {
             val nextIndex = (index - 1).coerceAtLeast(0)
             activeTabId = tabs[nextIndex].id
         }
+        persistOpenTabs(appContext)
         return true
     }
 
@@ -1055,7 +1153,7 @@ class BrowserSessionManager private constructor() {
         tab: BrowserTabSession? = null,
         email: String,
         continueUrl: String? = null,
-        clearPreviousSession: Boolean = true
+        clearPreviousSession: Boolean = false
     ) {
         val previousEmail = GoogleAccountSwitcherHelper.getActiveEmail(context)
         GoogleAccountSwitcherHelper.setActiveEmail(context, email)
@@ -1068,13 +1166,14 @@ class BrowserSessionManager private constructor() {
         }
         val target = BrowserIdentity.buildTargetedGoogleChooserUrl(email, safeContinue, forceSelectAccount = true)
         mainHandler.post {
-            runCatching {
-                targetTab.webView?.clearCache(true)
-            }
             val cookies = cookieManagerForTab(targetTab)
             val switchedDifferent = previousEmail.isNotBlank() && !previousEmail.equals(email.trim(), ignoreCase = true)
+            // Keep existing multi-login sessions intact unless caller explicitly asks for a full reset
             if (clearPreviousSession && switchedDifferent) {
-                runCatching { WebStorage.getInstance().deleteAllData() }
+                runCatching {
+                    targetTab.webView?.clearCache(true)
+                    WebStorage.getInstance().deleteAllData()
+                }
                 cookies.removeAllCookies {
                     cookies.flush()
                     loadUrlInTab(targetTab, target, context)
@@ -1141,11 +1240,15 @@ class BrowserSessionManager private constructor() {
         }
     }
 
-    /** Opens the URL inside a bound Chrome Custom Tab (`com.android.chrome`) with dark Material You styling. */
-    fun openInChromeCustomTab(context: Context, rawUrl: String?, toolbarColorInt: Int = 0xFF141923.toInt()): Boolean {
+    /** Opens the URL inside a bound Chrome Custom Tab (`com.android.chrome`) with Cinema Obsidian dark styling. */
+    fun openInChromeCustomTab(context: Context, rawUrl: String?, toolbarColorInt: Int = 0xFF0B0E16.toInt()): Boolean {
         if (ChromeCustomTabHelper.openUrl(context, rawUrl, toolbarColorInt)) return true
         return openInGoogleChrome(context, rawUrl)
     }
+
+    /** Hands off [rawUrl] to a real installed device browser (Chrome, Brave, Edge, Firefox...) where OS logins live. */
+    fun openInInstalledBrowser(context: Context, rawUrl: String?, packageName: String? = null): Boolean =
+        ChromeCustomTabHelper.openInSpecificBrowser(context, rawUrl, packageName)
 
     /** Switches active Chrome Multi-Profile container and opens a tab scoped to that isolated profile. */
     fun switchProfile(context: Context, profileId: String, initialUrl: String = ""): BrowserTabSession {
@@ -1541,6 +1644,7 @@ class BrowserSessionManager private constructor() {
                     setAutomationInput(tab, tab.aiBusy)
                     if (tab.agentInputLock) view?.evaluateJavascript(BrowserAutomationScripts.agentInputLock(true, tab.agentZoomPinned), null)
                     runCatching { cookieManagerForTab(tab).flush() }
+                    persistOpenTabs(context)
                     if (!url.isNullOrBlank() && url != "about:blank" && !url.startsWith("data:")) {
                         ChromeBrowserStore.recordVisit(context, tab.title, url, isIncognito = tab.isIncognito)
                     }
