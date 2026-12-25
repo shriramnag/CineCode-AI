@@ -129,9 +129,10 @@ def validate_folder(folder: str) -> str:
 
 
 def load_env(env_path: Path = ENV_PATH) -> dict[str, str]:
-    """Load simple KEY=VALUE lines from `.env` (module dir first, then repo root), without overwriting OS env."""
+    """Load simple KEY=VALUE lines from `.env` (module dir, app-synced `$HOME/.config/cinecode/free_assets.env`, then repo root)."""
     loaded: dict[str, str] = {}
-    candidates = [env_path, REPO_ROOT / ".env"]
+    home_cfg = Path.home() / ".config" / "cinecode" / "free_assets.env"
+    candidates = [env_path, home_cfg, REPO_ROOT / ".env"]
     for path in candidates:
         if not path.is_file():
             continue
