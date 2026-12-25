@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.22 (beta) · 2026-12-25
+
+1. merge: MYRAA voice upgrade (Jarvis->MYRAA UI, Gemini Live compression/resumption/goAway/auto-reconnect, 3-tier voice router & barge-in)
+2. merge: integrate Cinema Obsidian modern dark-gold UI theme, MYRAA live bar & 2-column Video Studio
+3. merge: integrate AnimeStudio v0.6.2 cross-platform (Android WebView + Desktop Tauri v2 + #15 style picker)
+4. merge: integrate Indian Mythology Puppet Studio (#14 style picker + playbook)
+5. merge: integrate mahapauranik-flow-plugin, rebranded prompt packs & 13-option style picker
+6. fix(ci-test): isolate PATH with coreutils symlinks in curl-default downloader test
+
 ## 2.0.9-beta.21 (beta) · 2026-12-25
 
 1. merge: integrate Cinema Obsidian modern dark-gold UI theme, MYRAA live bar & 2-column Video Studio
