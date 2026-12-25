@@ -1,0 +1,161 @@
+{
+  "schema_version": 1,
+  "project": "CineCode-AI",
+  "license_policy": "free_royalty_free_cc0_only",
+  "updated_at": null,
+  "folders": {
+    "sfx/transitions": [
+      "whoosh",
+      "swish",
+      "paper_rip",
+      "page_turn",
+      "glitch"
+    ],
+    "sfx/horror": [
+      "creepy_wind",
+      "door_creak",
+      "heartbeat",
+      "low_scream"
+    ],
+    "sfx/mythology_history": [
+      "shankh",
+      "temple_bell",
+      "sword_clash",
+      "war_drum",
+      "thunder"
+    ],
+    "sfx/cartoon_2d": [
+      "pop",
+      "boing",
+      "slip",
+      "ding",
+      "sparkle"
+    ],
+    "sfx/text_animation": [
+      "typewriter_key",
+      "marker_write",
+      "soft_click",
+      "slide_in"
+    ],
+    "bgm/mythology_devotional": [
+      "flute_calm",
+      "sitar_epic",
+      "divine_drone"
+    ],
+    "bgm/history_documentary": [
+      "cinematic_tension",
+      "orchestral_epic",
+      "mystery_piano"
+    ],
+    "bgm/horror_suspense": [
+      "dark_ambience",
+      "eerie_strings"
+    ],
+    "bgm/storytelling_calm": [
+      "emotional_piano",
+      "soft_acoustic"
+    ],
+    "visual_effects/paper_cut_overlays": [
+      "paper_texture",
+      "torn_paper_edge"
+    ],
+    "visual_effects/light_leaks_transitions": [
+      "film_burn",
+      "dust_overlay"
+    ]
+  },
+  "editing_rules": {
+    "paper_cut_history": {
+      "label_hi": "पेपर-कट / हिस्ट्री डॉक्यूमेंट्री",
+      "transitions": [
+        "sfx/transitions/paper_rip",
+        "sfx/transitions/page_turn"
+      ],
+      "text_sfx": [
+        "sfx/text_animation/typewriter_key"
+      ],
+      "bgm": [
+        "bgm/history_documentary/cinematic_tension"
+      ],
+      "bgm_volume_range": [
+        0.1,
+        0.15
+      ],
+      "default_bgm_volume": 0.12,
+      "overlays": [
+        "visual_effects/paper_cut_overlays/paper_texture",
+        "visual_effects/paper_cut_overlays/torn_paper_edge"
+      ]
+    },
+    "mythology_devotional": {
+      "label_hi": "हिंदू माइथोलॉजी / स्टोरीटेलिंग",
+      "transitions": [
+        "sfx/transitions/whoosh",
+        "sfx/transitions/swish"
+      ],
+      "scene_sfx": [
+        "sfx/mythology_history/shankh",
+        "sfx/mythology_history/temple_bell"
+      ],
+      "bgm": [
+        "bgm/mythology_devotional/flute_calm",
+        "bgm/mythology_devotional/sitar_epic"
+      ],
+      "bgm_volume_range": [
+        0.1,
+        0.16
+      ],
+      "default_bgm_volume": 0.13,
+      "overlays": [
+        "visual_effects/light_leaks_transitions/dust_overlay"
+      ]
+    },
+    "horror_suspense": {
+      "label_hi": "हॉरर / सस्पेंस",
+      "transitions": [
+        "sfx/transitions/glitch",
+        "sfx/transitions/whoosh"
+      ],
+      "scene_sfx": [
+        "sfx/horror/creepy_wind",
+        "sfx/horror/heartbeat",
+        "sfx/horror/door_creak"
+      ],
+      "bgm": [
+        "bgm/horror_suspense/dark_ambience",
+        "bgm/horror_suspense/eerie_strings"
+      ],
+      "bgm_volume_range": [
+        0.12,
+        0.2
+      ],
+      "default_bgm_volume": 0.16,
+      "overlays": [
+        "visual_effects/light_leaks_transitions/film_burn",
+        "visual_effects/light_leaks_transitions/dust_overlay"
+      ]
+    },
+    "cartoon_2d": {
+      "label_hi": "कार्टून / 2D एनीमेशन",
+      "transitions": [
+        "sfx/transitions/whoosh",
+        "sfx/transitions/swish"
+      ],
+      "scene_sfx": [
+        "sfx/cartoon_2d/pop",
+        "sfx/cartoon_2d/boing",
+        "sfx/cartoon_2d/ding"
+      ],
+      "bgm": [
+        "bgm/storytelling_calm/soft_acoustic"
+      ],
+      "bgm_volume_range": [
+        0.08,
+        0.14
+      ],
+      "default_bgm_volume": 0.11,
+      "overlays": []
+    }
+  },
+  "assets": []
+}
