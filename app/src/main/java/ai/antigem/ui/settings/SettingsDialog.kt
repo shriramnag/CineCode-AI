@@ -1293,6 +1293,8 @@ private fun MainSettingsMenu(
     val appContext = LocalContext.current
     // read again whenever the main page comes back (it leaves the composition while a page is open)
     val filePickerOn = remember { ai.antigem.data.files.AntiGemDocumentsProvider.isEnabled(appContext) }
+    var showFreeAssetsKeys by remember { mutableStateOf(false) }
+    var freeAssetsCount by remember { mutableStateOf(ai.antigem.myraa.FreeAssetsApiKeysManager.status(appContext).countSet) }
     fun row(section: SettingsSection, icon: ImageVector, tint: Color, value: String? = null, valueColor: Color? = null) =
         SettingsRowItem(icon, tint, section.title, value, valueColor) { onNavigate(section) }
     fun agentRow(section: SettingsSection, agent: AgentKind, value: String? = null, valueColor: Color? = null) =
@@ -1444,7 +1446,14 @@ private fun MainSettingsMenu(
                 if (chrootRunsPhone()) rememberX11Row(onNavigate)
                 else row(SettingsSection.TERMUX_SUPPORT, Icons.Outlined.Cable, c.accentIndigo),
                 // Utilities only shows once it has something in it (its old items are rows of their own now)
-                if (utilityRows(onNavigate).isNotEmpty()) row(SettingsSection.UTILITIES, Icons.Outlined.Handyman, c.accentTeal) else null
+                if (utilityRows(onNavigate).isNotEmpty()) row(SettingsSection.UTILITIES, Icons.Outlined.Handyman, c.accentTeal) else null,
+                SettingsRowItem(
+                    Icons.Default.Key,
+                    c.warning,
+                    "Free Assets API Keys",
+                    if (freeAssetsCount > 0) "$freeAssetsCount/2" else "Not set",
+                    if (freeAssetsCount > 0) QuotaGreen else null
+                ) { showFreeAssetsKeys = true }
             ),
             listOfNotNull(
                 // backups are of the phone's own Linux environment, so only with it installed and not in server mode
@@ -1466,6 +1475,12 @@ private fun MainSettingsMenu(
             )
         )
     )
+    if (showFreeAssetsKeys) {
+        ai.antigem.myraa.FreeAssetsApiKeysDialog(
+            onDismiss = { showFreeAssetsKeys = false },
+            onSaved = { freeAssetsCount = ai.antigem.myraa.FreeAssetsApiKeysManager.status(appContext).countSet }
+        )
+    }
 }
 
 /** Antigravity's own page: its MCP servers, skills & plugins, and commands & permissions. */
