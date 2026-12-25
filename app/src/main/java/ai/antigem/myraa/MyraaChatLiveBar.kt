@@ -75,6 +75,10 @@ fun MyraaChatLiveBar(
     val scope = rememberCoroutineScope()
     val snap by MyraaAgentMonitor.snapshot.collectAsState()
     val autoAnnounce by MyraaAgentMonitor.autoAnnounceEnabled.collectAsState()
+    val isSpeaking by JarvisVoice.speaking.collectAsState()
+    val voiceBadge = remember(snap.running.size, snap.attention.size) {
+        MyraaVoiceRouter.badgeForCurrentState(context)
+    }
     var expanded by remember { mutableStateOf(false) }
 
     val hasContent = snap.running.isNotEmpty() ||
@@ -205,13 +209,20 @@ fun MyraaChatLiveBar(
 
             Icon(
                 imageVector = if (autoAnnounce) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                contentDescription = "Speak status / Toggle Auto-Speak",
-                tint = if (autoAnnounce) BarCyan else Color(0xFF9AA4B8).copy(alpha = 0.6f),
+                contentDescription = "Speak status / One-tap stop speaking",
+                tint = when {
+                    isSpeaking -> BarGold
+                    autoAnnounce -> BarCyan
+                    else -> Color(0xFF9AA4B8).copy(alpha = 0.6f)
+                },
                 modifier = Modifier
                     .size(18.dp)
                     .clickable {
-                        val txt = MyraaAgentMonitor.toSpokenSummary()
-                        scope.launch { JarvisVoice.speak(txt, wait = false) }
+                        // One-tap smart barge-in: stop immediately if speaking, else read Hindi-normalized status free
+                        if (!MyraaVoiceRouter.oneTapBargeIn()) {
+                            val txt = MyraaAgentMonitor.toSpokenSummary()
+                            scope.launch { MyraaVoiceRouter.speakSmart(context, txt, wait = false) }
+                        }
                     }
             )
             Spacer(Modifier.width(7.dp))
@@ -339,13 +350,24 @@ fun MyraaChatLiveBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (autoAnnounce) "Auto-Speak Completions: ON" else "Auto-Speak Completions: OFF",
+                        text = if (autoAnnounce) "Auto-Speak: ON" else "Auto-Speak: OFF",
                         color = if (autoAnnounce) BarCyan else Color.White.copy(alpha = 0.5f),
                         fontSize = 10.sp,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable { MyraaAgentMonitor.setAutoAnnounce(context, !autoAnnounce) }
                             .padding(vertical = 2.dp)
+                    )
+                    Text(
+                        text = voiceBadge,
+                        color = BarGold,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(BarGold.copy(alpha = 0.14f))
+                            .border(1.dp, BarGold.copy(alpha = 0.4f), RoundedCornerShape(50))
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                     Text(
                         text = "CineCode-AI · Shriram Nag",
