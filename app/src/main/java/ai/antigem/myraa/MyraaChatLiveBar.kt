@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -52,10 +53,14 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.data.jarvis.JarvisVoice
 import kotlinx.coroutines.launch
 
-private val BarCyan = Color(0xFF22D3EE)
-private val BarGreen = Color(0xFF22C55E)
+private val BarCyan = Color(0xFF38BDF8)
+private val BarGold = Color(0xFFF5A623)
+private val BarGreen = Color(0xFF34D399)
 private val BarAmber = Color(0xFFF59E0B)
-private val BarRed = Color(0xFFEF4444)
+private val BarRed = Color(0xFFF43F5E)
+private val BarBgTop = Color(0xF2141926)
+private val BarBgBottom = Color(0xEC0E121D)
+private val BarDarkInk = Color(0xFF0B0E16)
 
 /**
  * Compact collapsible MYRAA Live bar shown at the top of the Chat screen while
@@ -118,23 +123,29 @@ fun MyraaChatLiveBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xE60B111E))
-            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Brush.verticalGradient(listOf(BarBgTop, BarBgBottom)))
+            .border(1.dp, accent.copy(alpha = 0.50f), RoundedCornerShape(18.dp))
+            .padding(horizontal = 11.dp, vertical = 8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Lightweight Cinema Obsidian glowing orb (pure Compose gradient, zero blur shader)
             Box(
                 modifier = Modifier
-                    .size(7.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
-                    .background(accent)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(BarGold, accent, BarCyan.copy(alpha = 0.35f))
+                        )
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
             )
-            Spacer(Modifier.width(7.dp))
+            Spacer(Modifier.width(9.dp))
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -142,33 +153,50 @@ fun MyraaChatLiveBar(
             ) {
                 Text(
                     text = headline,
-                    color = Color.White,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFFF4F6FB),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val sub = buildList {
-                    if (snap.changedFiles.isNotEmpty()) add("${snap.changedFiles.size} files")
-                    if (snap.totalSteps > 0) add("${snap.doneSteps}/${snap.totalSteps} steps")
-                    if (snap.errors.isNotEmpty()) add("${snap.errors.size} err")
-                    if (snap.remainingItems.isNotEmpty()) add("${snap.remainingItems.size} left")
-                }.joinToString(" · ")
-                if (sub.isNotBlank()) {
-                    Text(
-                        text = sub,
-                        color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.padding(top = 2.dp)
+                ) {
+                    // Micro waveform accent (static low-RAM bars matching Cinema Obsidian mockup)
+                    listOf(5, 10, 7, 11, 6).forEachIndexed { idx, h ->
+                        Box(
+                            modifier = Modifier
+                                .width(2.dp)
+                                .height(h.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(if (idx % 2 == 0) BarGold else BarCyan)
+                        )
+                    }
+                    val sub = buildList {
+                        if (snap.changedFiles.isNotEmpty()) add("${snap.changedFiles.size} files")
+                        if (snap.totalSteps > 0) add("${snap.doneSteps}/${snap.totalSteps} steps")
+                        if (snap.errors.isNotEmpty()) add("${snap.errors.size} err")
+                        if (snap.remainingItems.isNotEmpty()) add("${snap.remainingItems.size} left")
+                    }.joinToString(" · ")
+                    if (sub.isNotBlank()) {
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = sub,
+                            color = Color(0xFF9AA4B8),
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
             Icon(
                 imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                 contentDescription = "Details",
-                tint = Color.White.copy(alpha = 0.7f),
+                tint = Color(0xFF9AA4B8),
                 modifier = Modifier
                     .size(20.dp)
                     .clickable { expanded = !expanded }
@@ -178,7 +206,7 @@ fun MyraaChatLiveBar(
             Icon(
                 imageVector = if (autoAnnounce) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                 contentDescription = "Speak status / Toggle Auto-Speak",
-                tint = if (autoAnnounce) BarCyan else Color.White.copy(alpha = 0.45f),
+                tint = if (autoAnnounce) BarCyan else Color(0xFF9AA4B8).copy(alpha = 0.6f),
                 modifier = Modifier
                     .size(18.dp)
                     .clickable {
@@ -186,28 +214,27 @@ fun MyraaChatLiveBar(
                         scope.launch { JarvisVoice.speak(txt, wait = false) }
                     }
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(7.dp))
 
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(BarCyan.copy(alpha = 0.16f))
-                    .border(1.dp, BarCyan.copy(alpha = 0.45f), RoundedCornerShape(50))
+                    .background(Brush.horizontalGradient(listOf(BarGold, BarCyan)))
                     .clickable { onOpenMyraa() }
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = BarCyan, modifier = Modifier.size(12.dp))
+                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = BarDarkInk, modifier = Modifier.size(12.dp))
                 Spacer(Modifier.width(3.dp))
-                Text("MYRAA", color = BarCyan, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                Text("MYRAA", color = BarDarkInk, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
 
             if (snap.running.isEmpty()) {
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(5.dp))
                 Icon(
                     Icons.Default.Close,
                     contentDescription = "Dismiss",
-                    tint = Color.White.copy(alpha = 0.55f),
+                    tint = Color(0xFF9AA4B8),
                     modifier = Modifier
                         .size(17.dp)
                         .clickable { MyraaAgentMonitor.dismissBanner() }

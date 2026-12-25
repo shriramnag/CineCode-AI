@@ -321,7 +321,7 @@ object ThemeTokens {
 /** The themes that come with the app. */
 object BuiltInThemes {
     const val LIGHT_DEFAULT = "antigem_light"
-    const val DARK_DEFAULT = "discord"
+    const val DARK_DEFAULT = "cinema_obsidian"
     /** The original AntiGem dark look (no longer the default; the id stays so a saved choice still finds it). */
     private const val ANTIGEM_DARK = "antigem_dark"
 
@@ -401,6 +401,38 @@ object BuiltInThemes {
             "ansi_11" to 0xFFFDD072, "ansi_12" to 0xFF89BCFD, "ansi_13" to 0xFFCFA4FF, "ansi_14" to 0xFF79DFCF, "ansi_15" to 0xFFD6DBF5
         )
     )
+
+    /**
+     * CineCode-AI's flagship dark studio look ("Cinema Obsidian"): deep obsidian-midnight canvas,
+     * frosted dark-slate cards, warm cinema gold primary accent, and electric cyan secondary accent.
+     */
+    private fun cinemaObsidian(): AppTheme {
+        val m = mutableMapOf(
+            "background" to 0xFF0B0E16, "surface" to 0xFF0E121D, "card" to 0xFF141926, "surface_variant" to 0xFF1C2333,
+            "on_background" to 0xFFF4F6FB, "on_surface" to 0xFFF4F6FB, "on_surface_variant" to 0xFF9AA4B8, "text_secondary" to 0xFF9AA4B8,
+            "primary" to 0xFFF5A623, "on_primary" to 0xFF111111, "primary_container" to 0xFF332610, "on_primary_container" to 0xFFFFD88A,
+            "secondary" to 0xFF38BDF8, "on_secondary" to 0xFF08121E, "secondary_container" to 0xFF11293A, "on_secondary_container" to 0xFFBAE6FD,
+            "tertiary" to 0xFF818CF8, "on_tertiary" to 0xFF0B0E16,
+            "accent_alt" to 0xFF818CF8, "inverse_primary" to 0xFFF5A623,
+            "success" to 0xFF34D399, "warning" to 0xFFF59E0B, "danger" to 0xFFF43F5E, "info" to 0xFF38BDF8,
+            "error" to 0xFFDA373C, "on_error" to 0xFFFFFFFF,
+            "surface_container_lowest" to 0xFF07090F, "surface_container_low" to 0xFF0F131E, "surface_container" to 0xFF141926,
+            "surface_container_high" to 0xFF1B2233, "surface_container_highest" to 0xFF232C40,
+            "outline" to 0xFF364159, "outline_variant" to 0xFF222A3B, "border" to 0xFF263044, "fill" to 0xFF1B2233,
+            "user_bubble" to 0xFF1F273B, "thinking_bg" to 0xFF101522, "warning_container" to 0xFF2F2411,
+            "inverse_surface" to 0xFF2D3548, "inverse_on_surface" to 0xFFF4F6FB,
+            "accent_indigo" to 0xFF818CF8, "accent_teal" to 0xFF38BDF8, "accent_pink" to 0xFFF472B6,
+            "code_bg" to 0xFF090C14, "code_text" to 0xFFE6ECF7,
+            "syntax_keyword" to 0xFF818CF8, "syntax_type" to 0xFF38BDF8, "syntax_string" to 0xFF34D399, "syntax_number" to 0xFFF5A623,
+            "syntax_comment" to 0xFF64748B, "syntax_function" to 0xFF60A5FA, "syntax_annotation" to 0xFFFBBF24,
+            "syntax_punctuation" to 0xFFCBD5E1, "syntax_tag" to 0xFFF43F5E, "syntax_attribute" to 0xFFF5A623
+        )
+        ThemeTokens.derive(m, m.keys.toSet(), true)
+        return AppTheme(
+            id = "cinema_obsidian", name = "Cinema Obsidian", dark = true, builtIn = true,
+            about = "CineCode-AI deep obsidian dark studio with warm cinema gold and cyan accents.", colors = m
+        )
+    }
 
     /**
      * Discord's dark look: greys sampled from the Discord app (made darker so the app's dimmed text stays readable),
@@ -523,6 +555,7 @@ object BuiltInThemes {
                 0xFF268BD2, 0xFF2AA198, 0xFF6C71C4, 0xFF859900, 0xFFB58900, 0xFFDC322F, 0xFF268BD2,
                 0xFF002B36, listOf(0xFF859900, 0xFFB58900, 0xFF2AA198, 0xFFD33682, 0xFF657B83, 0xFF268BD2, 0xFFCB4B16, 0xFF93A1A1)),
             // dark: the same
+            cinemaObsidian(),
             discord(),
             seeded("obsidian", L.theme.appTheme.obsidian, L.theme.appTheme.refinedDeepBlackWithLayeredSurfaces, true,
                 0xFF0D0E12, 0xFF0D0E12, 0xFF16181D, 0xFF1F2229, 0xFFECEDF0, 0xFF9297A3,
