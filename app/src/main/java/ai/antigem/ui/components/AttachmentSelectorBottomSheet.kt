@@ -114,8 +114,8 @@ fun AttachmentSelectorBottomSheet(
                 AttachmentOptionRow(
                     icon = Icons.Outlined.AutoAwesome,
                     iconColor = Color(0xFFF5A623),
-                    title = "स्किल फ़ाइल जोड़ें",
-                    subtitle = ".zip, SKILL.md, .md, .txt या .json से स्थायी स्किल बनाएँ",
+                    title = "स्किल / नोटबुक जोड़ें",
+                    subtitle = "SKILL.md, .ipynb, .zip, .md, .txt या .json से स्थायी स्किल बनाएँ",
                     onClick = {
                         onDismiss()
                         onImportSkill()
