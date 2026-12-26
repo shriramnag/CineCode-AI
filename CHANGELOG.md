@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.26 (beta) · 2026-12-26
+
+1. merge: Google Drive Storage Pool (1/3/5/6+ presets, encrypted Settings UI, >=90% auto-switch & OAuth folder provisioner)
+2. merge: local skill importer (.zip/.md/.txt/.json, backup to Download/CineCode-Skills) + Google Drive on-demand asset & plugin streamers
+3. merge: Free Assets & Auto-Audio/Transition module (Pixabay + Freesound CC0, 11 folders, 24h cache, encrypted Settings API keys UI)
+4. merge: browser multi-account session fix, tab & cookie persistence, device browser bridge & live WebView sync
+5. merge: MYRAA voice upgrade (Jarvis->MYRAA UI, Gemini Live compression/resumption/goAway/auto-reconnect, 3-tier voice router & barge-in)
+6. merge: integrate Cinema Obsidian modern dark-gold UI theme, MYRAA live bar & 2-column Video Studio
+
 ## 2.0.9-beta.25 (beta) · 2026-12-26
 
 1. merge: local skill importer (.zip/.md/.txt/.json, backup to Download/CineCode-Skills) + Google Drive on-demand asset & plugin streamers
