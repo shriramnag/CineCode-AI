@@ -7,15 +7,15 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341214,
-    "version_name": "2.0.9-beta.27",
+    "version_code": 341215,
+    "version_name": "2.0.9-beta.28",
     "changelog": [
+      "merge: cinecode_core (immutable identity, 3-layer FTS5 memory, critic, checkpoints, HITL gate, scheduler, 2050 registry) & research-first Hindi script engine",
       "merge: multi-user Kaggle Dual T4 GPU Video Bridge (3-mode selector, chat prompt, SKILL.md, 3 rebranded notebooks & encrypted Settings UI)",
       "merge: Google Drive Storage Pool (1/3/5/6+ presets, encrypted Settings UI, >=90% auto-switch & OAuth folder provisioner)",
       "merge: local skill importer (.zip/.md/.txt/.json, backup to Download/CineCode-Skills) + Google Drive on-demand asset & plugin streamers",
       "merge: Free Assets & Auto-Audio/Transition module (Pixabay + Freesound CC0, 11 folders, 24h cache, encrypted Settings API keys UI)",
-      "merge: browser multi-account session fix, tab & cookie persistence, device browser bridge & live WebView sync",
-      "merge: MYRAA voice upgrade (Jarvis->MYRAA UI, Gemini Live compression/resumption/goAway/auto-reconnect, 3-tier voice router & barge-in)"
+      "merge: browser multi-account session fix, tab & cookie persistence, device browser bridge & live WebView sync"
     ]
   }
 }
