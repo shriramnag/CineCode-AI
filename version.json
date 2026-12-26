@@ -7,15 +7,15 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341211,
-    "version_name": "2.0.9-beta.24",
+    "version_code": 341212,
+    "version_name": "2.0.9-beta.25",
     "changelog": [
+      "merge: local skill importer (.zip/.md/.txt/.json, backup to Download/CineCode-Skills) + Google Drive on-demand asset & plugin streamers",
       "merge: Free Assets & Auto-Audio/Transition module (Pixabay + Freesound CC0, 11 folders, 24h cache, encrypted Settings API keys UI)",
       "merge: browser multi-account session fix, tab & cookie persistence, device browser bridge & live WebView sync",
       "merge: MYRAA voice upgrade (Jarvis->MYRAA UI, Gemini Live compression/resumption/goAway/auto-reconnect, 3-tier voice router & barge-in)",
       "merge: integrate Cinema Obsidian modern dark-gold UI theme, MYRAA live bar & 2-column Video Studio",
-      "merge: integrate AnimeStudio v0.6.2 cross-platform (Android WebView + Desktop Tauri v2 + #15 style picker)",
-      "merge: integrate Indian Mythology Puppet Studio (#14 style picker + playbook)"
+      "merge: integrate AnimeStudio v0.6.2 cross-platform (Android WebView + Desktop Tauri v2 + #15 style picker)"
     ]
   }
 }
