@@ -1297,6 +1297,8 @@ private fun MainSettingsMenu(
     var freeAssetsCount by remember { mutableStateOf(ai.antigem.myraa.FreeAssetsApiKeysManager.status(appContext).countSet) }
     var showGDrivePool by remember { mutableStateOf(false) }
     var gDrivePoolBadge by remember { mutableStateOf(ai.antigem.myraa.GDriveStoragePoolManager.statusBadge(appContext)) }
+    var showKaggleBridge by remember { mutableStateOf(false) }
+    var kaggleBridgeBadge by remember { mutableStateOf(ai.antigem.myraa.KaggleVideoBridgeManager.badge(appContext)) }
     fun row(section: SettingsSection, icon: ImageVector, tint: Color, value: String? = null, valueColor: Color? = null) =
         SettingsRowItem(icon, tint, section.title, value, valueColor) { onNavigate(section) }
     fun agentRow(section: SettingsSection, agent: AgentKind, value: String? = null, valueColor: Color? = null) =
@@ -1462,7 +1464,14 @@ private fun MainSettingsMenu(
                     "Google Drive Storage Pool",
                     gDrivePoolBadge,
                     if (gDrivePoolBadge != "Not set") QuotaGreen else null
-                ) { showGDrivePool = true }
+                ) { showGDrivePool = true },
+                SettingsRowItem(
+                    Icons.Outlined.SmartDisplay,
+                    c.accentAlt,
+                    "Video Generator Bridge",
+                    kaggleBridgeBadge,
+                    QuotaGreen
+                ) { showKaggleBridge = true }
             ),
             listOfNotNull(
                 // backups are of the phone's own Linux environment, so only with it installed and not in server mode
@@ -1494,6 +1503,12 @@ private fun MainSettingsMenu(
         ai.antigem.myraa.GDriveStoragePoolDialog(
             onDismiss = { showGDrivePool = false },
             onSaved = { gDrivePoolBadge = ai.antigem.myraa.GDriveStoragePoolManager.statusBadge(appContext) }
+        )
+    }
+    if (showKaggleBridge) {
+        ai.antigem.myraa.KaggleVideoBridgeDialog(
+            onDismiss = { showKaggleBridge = false },
+            onSaved = { kaggleBridgeBadge = ai.antigem.myraa.KaggleVideoBridgeManager.badge(appContext) }
         )
     }
 }
