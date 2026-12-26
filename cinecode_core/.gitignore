@@ -1,0 +1,5 @@
+memory/
+*.part
+*.db*
+__pycache__/
+*.py[cod]

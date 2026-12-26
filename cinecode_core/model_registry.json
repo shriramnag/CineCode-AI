@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0.0",
+  "project": "CineCode-AI",
+  "description": "2050 plug-and-play AI/AGI model registry. Swap or add any chat, video, image, audio, lip-sync, or editing model without changing core app code. Zero hardcoded API keys or private account URLs.",
+  "capabilities": {
+    "chat_reasoning": [
+      { "id": "google_antigravity", "kind": "cloud", "priority": 1, "enabled": true, "cost_tier": "free_tier" },
+      { "id": "groq_fast", "kind": "cloud", "priority": 2, "enabled": true, "cost_tier": "free_tier" },
+      { "id": "cerebras_high_vol", "kind": "cloud", "priority": 3, "enabled": true, "cost_tier": "free_tier" },
+      { "id": "openrouter_free", "kind": "cloud", "priority": 4, "enabled": true, "cost_tier": "free_tier" },
+      { "id": "local_qwen25_1_5b_gguf", "kind": "local_termux", "priority": 99, "enabled": true, "cost_tier": "offline_free", "endpoint": "http://127.0.0.1:8080" }
+    ],
+    "video_generation": [
+      { "id": "google_flow", "kind": "user_cloud_browser", "priority": 1, "enabled": true, "requires_gpu_shutdown": false },
+      { "id": "ltx_2_5_22b_distilled_int8", "kind": "kaggle_or_colab_t4", "priority": 2, "enabled": true, "requires_gpu_shutdown": true, "sweet_spot": "480p_5s_8steps" },
+      { "id": "minimax_h3_turbo_int8", "kind": "kaggle_or_colab_t4", "priority": 3, "enabled": true, "requires_gpu_shutdown": true, "variants": ["pdmd", "fused"] },
+      { "id": "hf_zerogpu_video", "kind": "cloud_api", "priority": 4, "enabled": false, "requires_gpu_shutdown": false }
+    ],
+    "image_generation": [
+      { "id": "sd_1_5_drive", "kind": "cloud_drive_pc_colab", "priority": 1, "enabled": true },
+      { "id": "sdxl_drive", "kind": "cloud_drive_pc_colab", "priority": 2, "enabled": true },
+      { "id": "flux_gguf_drive", "kind": "cloud_drive_pc_colab", "priority": 3, "enabled": true }
+    ],
+    "voice_tts": [
+      { "id": "user_cloned_voice_kikivoice", "kind": "user_profile", "priority": 1, "enabled": true },
+      { "id": "fola_agy_hub", "kind": "local_hub", "priority": 2, "enabled": true },
+      { "id": "android_offline_tts", "kind": "local_device", "priority": 99, "enabled": true }
+    ],
+    "lipsync": [
+      { "id": "minimax_h3_fused_audio", "kind": "kaggle_or_colab_t4", "priority": 1, "enabled": true, "requires_gpu_shutdown": true },
+      { "id": "wav2lip_hf_or_drive", "kind": "cloud_fallback", "priority": 2, "enabled": true },
+      { "id": "local_2d_canvas_mouth_fallback", "kind": "local_device", "priority": 99, "enabled": true }
+    ],
+    "video_editing": [
+      { "id": "termux_ffmpeg_local", "kind": "local_termux", "priority": 1, "enabled": true, "cost_tier": "offline_free" }
+    ]
+  }
+}

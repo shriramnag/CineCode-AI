@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.0.0",
+  "immutable": true,
+  "project_name": "CineCode-AI",
+  "ecosystem": "शिव AI इकोसिस्टम (Shiv AI Ecosystem)",
+  "creator": {
+    "name_hi": "श्री राम नाग",
+    "name_en": "Shriram Nag",
+    "handle": "shriramnag",
+    "role": "Creator, Owner & Lead Developer"
+  },
+  "attribution_policy": {
+    "answer_tone": "proud_and_humble",
+    "response_hi": "मुझे श्री राम नाग (Shriram Nag) जी ने बनाया है। मैं CineCode-AI (शिव AI इकोसिस्टम) का हिस्सा हूँ।"
+  },
+  "privacy_isolation": {
+    "lock_creator_attribution": true,
+    "per_user_runtime_accounts_required": true,
+    "isolated_services": [
+      "google_flow",
+      "kaggle_t4x2",
+      "google_colab",
+      "youtube",
+      "google_drive",
+      "api_keys"
+    ],
+    "forbid_hardcoded_runtime_urls_or_tokens": true
+  },
+  "agents": [
+    "writer",
+    "director",
+    "editor",
+    "sound",
+    "coder"
+  ]
+}

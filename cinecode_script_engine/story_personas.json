@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0.0",
+  "personas": {
+    "mahapauranik": {
+      "label": "महापौराणिक",
+      "tone": "गंभीर, दिव्य, कथावाचक और प्रभावशाली",
+      "pacing": "मध्यम-धीमा, गहरे [pause] के साथ",
+      "emotion_tags": ["[गंभीर]", "[धीमा]", "[दिव्य]", "[विस्मय]"],
+      "hook_style": "रहस्यमयी घटना या दिव्य प्रश्न से 3-सेकंड शुरुआत",
+      "require_research_first": true,
+      "sound_cues": ["shankh", "temple_bell", "flute_calm"]
+    },
+    "historical_doc": {
+      "label": "ऐतिहासिक डॉक्यूमेंट्री",
+      "tone": "संतुलित, तथ्यात्मक और रोमांचक अन्वेषी",
+      "pacing": "सधा हुआ, छोटे और बड़े वाक्यों का संतुलन",
+      "emotion_tags": ["[गंभीर]", "[तथ्यात्मक]", "[धीमा]", "[तनाव]"],
+      "hook_style": "समय-काल व चौंकाने वाले प्रमाण से सीधी शुरुआत",
+      "require_research_first": true,
+      "sound_cues": ["cinematic_tension", "mystery_piano", "page_turn"]
+    },
+    "horror_narration": {
+      "label": "हॉरर नैरेशन",
+      "tone": "फुसफुसाता, सस्पेंस से भरा, डरावना लेकिन स्वाभाविक",
+      "pacing": "धीमा, अटकते हुए लंबे [pause] और अचानक छोटे वाक्य",
+      "emotion_tags": ["[रहस्यमयी]", "[धीमा]", "[काँपती आवाज़]", "[गंभीर]"],
+      "hook_style": "आधी रात की किसी असली आवाज़ या दृश्य से सीधी शुरुआत",
+      "require_research_first": false,
+      "sound_cues": ["creepy_wind", "door_creak", "heartbeat"]
+    },
+    "cartoon_2d": {
+      "label": "2D कार्टून",
+      "tone": "ऊर्जावान, मज़ेदार, सरल और साफ़ संवाद",
+      "pacing": "तेज़ और चुलबुला",
+      "emotion_tags": ["[उत्साहित]", "[हँसते हुए]", "[हैरान]", "[तेज़]"],
+      "hook_style": "सीधे किसी मज़ेदार गड़बड़ या चौंकाने वाले सीन से शुरुआत",
+      "require_research_first": false,
+      "sound_cues": ["pop", "boing", "sparkle"]
+    }
+  }
+}
