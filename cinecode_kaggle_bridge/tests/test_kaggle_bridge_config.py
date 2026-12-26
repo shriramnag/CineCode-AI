@@ -65,6 +65,26 @@ class TestKaggleBridgeConfig(unittest.TestCase):
             ok_good, msg = kbc.verify_mp4_file(good)
             self.assertTrue(ok_good, msg)
 
+    def test_both_provider_mode_and_chat_prompt(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            env = Path(td) / "kaggle_bridge.env"
+            self.assertEqual(kbc.resolve_provider(env), "both")
+            self.assertTrue(kbc.should_ask_provider_in_chat(env))
+
+            env.write_text("VIDEO_PROVIDER=kaggle_t4x2\n", encoding="utf-8")
+            self.assertEqual(kbc.resolve_provider(env), "kaggle_t4x2")
+            self.assertFalse(kbc.should_ask_provider_in_chat(env))
+
+            env.write_text("VIDEO_PROVIDER=google_flow\n", encoding="utf-8")
+            self.assertEqual(kbc.resolve_provider(env), "google_flow")
+            self.assertFalse(kbc.should_ask_provider_in_chat(env))
+
+            env.write_text("VIDEO_PROVIDER=both\n", encoding="utf-8")
+            self.assertEqual(kbc.resolve_provider(env), "both")
+            self.assertTrue(kbc.should_ask_provider_in_chat(env))
+            self.assertIn("[1] Google Flow", kbc.RUNTIME_CHOICE_PROMPT_HI)
+            self.assertIn("[2] Kaggle Dual T4 GPU", kbc.RUNTIME_CHOICE_PROMPT_HI)
+
 
 if __name__ == "__main__":
     unittest.main()

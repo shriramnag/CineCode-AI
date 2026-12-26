@@ -70,17 +70,22 @@ object KaggleVideoBridgeManager {
 
     const val PROVIDER_GOOGLE_FLOW = "google_flow"
     const val PROVIDER_KAGGLE_T4X2 = "kaggle_t4x2"
+    const val PROVIDER_BOTH = "both"
     const val DEFAULT_KAGGLE_URL = "https://www.kaggle.com/code"
+    const val RUNTIME_CHAT_PROMPT_HI =
+        "आप यह वीडियो किसमें जनरेट करना चाहते हैं? [1] Google Flow  |  [2] Kaggle Dual T4 GPU"
 
     data class Config(
-        val provider: String = PROVIDER_GOOGLE_FLOW,
+        val provider: String = PROVIDER_BOTH,
         val kaggleNotebookUrl: String = ""
     ) {
         val effectiveKaggleUrl: String get() = kaggleNotebookUrl.trim().ifBlank { DEFAULT_KAGGLE_URL }
+        val shouldAskInChat: Boolean get() = provider == PROVIDER_BOTH
         val badgeLabel: String
             get() = when (provider) {
+                PROVIDER_GOOGLE_FLOW -> "Google Flow"
                 PROVIDER_KAGGLE_T4X2 -> if (kaggleNotebookUrl.isNotBlank()) "Kaggle T4x2" else "Kaggle Auto"
-                else -> "Google Flow"
+                else -> "Flow + Kaggle"
             }
     }
 
@@ -141,8 +146,8 @@ object KaggleVideoBridgeManager {
 
     fun load(context: Context): Config {
         val p = prefs(context)
-        val provider = p.getString(PREF_PROVIDER, PROVIDER_GOOGLE_FLOW).orEmpty()
-            .takeIf { it == PROVIDER_GOOGLE_FLOW || it == PROVIDER_KAGGLE_T4X2 } ?: PROVIDER_GOOGLE_FLOW
+        val provider = p.getString(PREF_PROVIDER, PROVIDER_BOTH).orEmpty()
+            .takeIf { it == PROVIDER_GOOGLE_FLOW || it == PROVIDER_KAGGLE_T4X2 || it == PROVIDER_BOTH } ?: PROVIDER_BOTH
         val url = decrypt(p.getString(PREF_URL, "").orEmpty())
         return Config(provider = provider, kaggleNotebookUrl = url)
     }
@@ -152,7 +157,11 @@ object KaggleVideoBridgeManager {
         if (!isValidKaggleUrlOrBlank(cleanUrl)) {
             return Result.failure(IllegalArgumentException("केवल https://www.kaggle.com लिंक स्वीकार किए जाते हैं (या खाली छोड़ें)।"))
         }
-        val safeProvider = if (provider == PROVIDER_KAGGLE_T4X2) PROVIDER_KAGGLE_T4X2 else PROVIDER_GOOGLE_FLOW
+        val safeProvider = when (provider) {
+            PROVIDER_GOOGLE_FLOW -> PROVIDER_GOOGLE_FLOW
+            PROVIDER_KAGGLE_T4X2 -> PROVIDER_KAGGLE_T4X2
+            else -> PROVIDER_BOTH
+        }
         prefs(context).edit()
             .putString(PREF_PROVIDER, safeProvider)
             .putString(PREF_URL, encryptSafe(cleanUrl))
@@ -241,24 +250,37 @@ fun KaggleVideoBridgeDialog(
                 }
             }
 
-            // Provider Selector [1] Google Flow / [2] Kaggle Dual T4 GPU
-            Text("डिफ़ॉल्ट वीडियो जनरेटर चुनें", color = KbMuted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Provider Selector: [1] Only Google Flow / [2] Only Kaggle / [3] Both (Ask in chat)
+            Text("वीडियो जनरेटर मोड चुनें", color = KbMuted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(
-                    Triple(KaggleVideoBridgeManager.PROVIDER_GOOGLE_FLOW, "[1] Google Flow", "आपका Google अकाउंट"),
-                    Triple(KaggleVideoBridgeManager.PROVIDER_KAGGLE_T4X2, "[2] Kaggle T4 x2", "LTX-2.5 → MiniMax H3")
+                    Triple(
+                        KaggleVideoBridgeManager.PROVIDER_GOOGLE_FLOW,
+                        "[1] केवल Google Flow",
+                        "हमेशा आपके Google अकाउंट से वीडियो जनरेट होगा"
+                    ),
+                    Triple(
+                        KaggleVideoBridgeManager.PROVIDER_KAGGLE_T4X2,
+                        "[2] केवल Kaggle Dual T4 GPU",
+                        "हमेशा LTX-2.5 → MiniMax H3 (ऑटो GPU शटडाउन सहित)"
+                    ),
+                    Triple(
+                        KaggleVideoBridgeManager.PROVIDER_BOTH,
+                        "[3] दोनों (Google Flow + Kaggle)",
+                        "दोनों चालू रहेंगे — एजेंट चैट में पूछेगा: [1] Flow | [2] Kaggle"
+                    )
                 ).forEach { (id, title, sub) ->
                     val active = selectedProvider == id
                     Column(
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (active) KbGold else KbCard)
                             .border(1.dp, if (active) KbGold else KbBorder, RoundedCornerShape(12.dp))
                             .clickable { selectedProvider = id }
-                            .padding(horizontal = 10.dp, vertical = 10.dp)
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
                     ) {
-                        Text(title, color = if (active) KbDarkInk else KbText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(title, color = if (active) KbDarkInk else KbText, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         Text(sub, color = if (active) KbDarkInk.copy(alpha = 0.8f) else KbMuted, fontSize = 10.sp)
                     }
                 }

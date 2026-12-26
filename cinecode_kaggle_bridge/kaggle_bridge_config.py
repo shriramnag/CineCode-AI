@@ -18,7 +18,11 @@ from pathlib import Path
 from typing import Dict, Optional, Tuple
 
 DEFAULT_KAGGLE_ENTRY_URL = "https://www.kaggle.com/code"
-DEFAULT_PROVIDER = "google_flow"  # "google_flow" | "kaggle_t4x2"
+DEFAULT_PROVIDER = "both"  # "google_flow" | "kaggle_t4x2" | "both"
+VALID_PROVIDERS = ("google_flow", "kaggle_t4x2", "both")
+RUNTIME_CHOICE_PROMPT_HI = (
+    "आप यह वीडियो किसमें जनरेट करना चाहते हैं? [1] Google Flow  |  [2] Kaggle Dual T4 GPU"
+)
 DEFAULT_ENV_PATH = Path.home() / ".config" / "cinecode" / "kaggle_bridge.env"
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "skills" / "kaggle-video-bridge" / "templates"
 
@@ -58,7 +62,12 @@ def load_user_env(env_path: Path | str = DEFAULT_ENV_PATH) -> Dict[str, str]:
 def resolve_provider(env_path: Path | str = DEFAULT_ENV_PATH) -> str:
     env = load_user_env(env_path)
     raw = (env.get("VIDEO_PROVIDER") or DEFAULT_PROVIDER).strip().lower()
-    return raw if raw in ("google_flow", "kaggle_t4x2") else DEFAULT_PROVIDER
+    return raw if raw in VALID_PROVIDERS else DEFAULT_PROVIDER
+
+
+def should_ask_provider_in_chat(env_path: Path | str = DEFAULT_ENV_PATH) -> bool:
+    """Ask user in chat before generating whenever 'both' mode is active or unset."""
+    return resolve_provider(env_path) == "both"
 
 
 def resolve_kaggle_url(env_path: Path | str = DEFAULT_ENV_PATH) -> str:
@@ -130,6 +139,8 @@ def main() -> int:
         json.dumps(
             {
                 "provider": provider,
+                "ask_in_chat": should_ask_provider_in_chat(),
+                "runtime_prompt": RUNTIME_CHOICE_PROMPT_HI,
                 "kaggle_entry_url": url,
                 "templates": {k: str(v) for k, v in TEMPLATES.items()},
                 "shutdown_checklist": build_shutdown_checklist(),
