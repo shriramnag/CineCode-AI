@@ -23,6 +23,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import ai.antigem.myraa.rememberGlowPalette
+import ai.antigem.myraa.rememberGlowPhase
 import ai.antigem.theme.ClaudeTerracotta
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -54,6 +56,9 @@ fun FloatingBubbleContent(
         label = "bubble_press_scale"
     )
 
+    val palette = rememberGlowPalette()
+    val glowPhase = rememberGlowPhase(enabled = isVisible, durationMillis = 3200)
+
     AnimatedVisibility(
         visible = isVisible,
         enter = scaleIn(
@@ -79,8 +84,8 @@ fun FloatingBubbleContent(
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.surface,
-                            MaterialTheme.colorScheme.surfaceVariant
+                            palette.card,
+                            palette.pillBg
                         )
                     )
                 )
@@ -108,18 +113,13 @@ fun FloatingBubbleContent(
                     )
                 }
         ) {
-            // Gradient border ring
+            // Theme-aware animated Gold-Round / Cyan gradient border ring
             Surface(
                 shape = CircleShape,
                 color = Color.Transparent,
                 border = BorderStroke(
                     width = 2.dp,
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            ClaudeTerracotta,
-                            MaterialTheme.colorScheme.primary
-                        )
-                    )
+                    brush = palette.glowBrush(phase = glowPhase, alpha = 0.95f)
                 ),
                 modifier = Modifier.fillMaxSize()
             ) {
@@ -130,7 +130,7 @@ fun FloatingBubbleContent(
                     Icon(
                         imageVector = Icons.Default.AutoAwesome,
                         contentDescription = L.bubble.floatingBubbleView.aiAssistantBubble,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = palette.gold,
                         modifier = Modifier.size(28.dp)
                     )
                 }

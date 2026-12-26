@@ -23,7 +23,10 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import ai.antigem.myraa.GlowCapsuleBox
+import ai.antigem.myraa.rememberGlowPalette
 import androidx.compose.foundation.selection.selectable
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -2010,50 +2013,75 @@ private fun ThemesSubScreen(
             color = MaterialTheme.colorScheme.onSurface
         )
 
-        // 3 Theme Options Cards
+        // 4 Theme Options Capsule Cards (Auto, Light, Dark, Colorful)
+        val themePalette = rememberGlowPalette()
+        val isColorfulActive = themeMode.equals("DARK", ignoreCase = true) &&
+            ai.antigem.theme.ThemeManager.current.id == "cinema_colorful"
         Row(
             modifier = Modifier.searchableSetting(
-                SettingsSection.THEMES, L.settings.dialog.colorTheme, keywords = "dark light night mode system", jarvis = "theme_mode"
+                SettingsSection.THEMES, L.settings.dialog.colorTheme, keywords = "dark light night mode system colorful", jarvis = "theme_mode"
             ).fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val themes = listOf(
                 Triple("SYSTEM", L.settings.dialog.autoSystem, Icons.Outlined.BrightnessAuto),
                 Triple("LIGHT", L.settings.dialog.light, Icons.Outlined.LightMode),
-                Triple("DARK", L.settings.dialog.dark, Icons.Outlined.DarkMode)
+                Triple("DARK", L.settings.dialog.dark, Icons.Outlined.DarkMode),
+                Triple("COLORFUL", "Colorful", Icons.Outlined.AutoAwesome)
             )
 
             themes.forEach { (mode, label, icon) ->
-                val isSelected = themeMode.equals(mode, ignoreCase = true)
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSetThemeMode(mode) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isSelected) ClaudeTerracotta.copy(alpha = 0.12f) else cardBg,
-                    border = BorderStroke(
-                        1.5.dp,
-                        if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-                    )
+                val isSelected = when (mode) {
+                    "COLORFUL" -> isColorfulActive
+                    "DARK" -> themeMode.equals("DARK", ignoreCase = true) && !isColorfulActive
+                    else -> themeMode.equals(mode, ignoreCase = true)
+                }
+                GlowCapsuleBox(
+                    modifier = Modifier.weight(1f),
+                    cornerRadius = 22.dp,
+                    active = isSelected,
+                    animateSweep = isSelected,
+                    containerColor = if (isSelected) themePalette.gold.copy(alpha = 0.14f) else cardBg,
+                    contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
+                    onClick = {
+                        when (mode) {
+                            "COLORFUL" -> {
+                                ai.antigem.theme.ThemeManager.find("cinema_colorful")?.let {
+                                    ai.antigem.theme.ThemeManager.select(it, switchMode = false)
+                                }
+                                onSetThemeMode("DARK")
+                            }
+                            "DARK" -> {
+                                if (isColorfulActive) {
+                                    ai.antigem.theme.ThemeManager.find(ai.antigem.theme.BuiltInThemes.DARK_DEFAULT)?.let {
+                                        ai.antigem.theme.ThemeManager.select(it, switchMode = false)
+                                    }
+                                }
+                                onSetThemeMode("DARK")
+                            }
+                            else -> onSetThemeMode(mode)
+                        }
+                    }
                 ) {
                     Column(
-                        modifier = Modifier.padding(vertical = 14.dp, horizontal = 8.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = label,
-                            tint = if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                            modifier = Modifier.size(24.dp)
+                            tint = if (isSelected) themePalette.gold else themePalette.text.copy(alpha = 0.72f),
+                            modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = label,
-                            fontSize = 11.5.sp,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface
+                            color = if (isSelected) themePalette.gold else themePalette.text
                         )
                     }
                 }
@@ -2993,18 +3021,19 @@ private fun FloatingPillsSubScreen(
 
     @Composable
     fun PillSettingsGroupCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+        val pillPalette = rememberGlowPalette()
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = title,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                modifier = Modifier.padding(start = 4.dp)
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                modifier = Modifier.padding(start = 6.dp)
             )
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = cardBg,
-                border = cardBorder,
+                border = BorderStroke(1.dp, pillPalette.glowBrush(alpha = pillPalette.idleBorderAlpha)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), content = content)
@@ -3058,25 +3087,24 @@ private fun FloatingPillsSubScreen(
                     ) {
                         rowIcons.forEach { (iconId, icon) ->
                             val isSelected = iconId == selectedHandleIcon
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { onSetFloatingSwitcherHandleIcon(iconId) },
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isSelected) ClaudeTerracotta.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+                            val iconPalette = rememberGlowPalette()
+                            GlowCapsuleBox(
+                                modifier = Modifier.weight(1f),
+                                cornerRadius = 18.dp,
+                                active = isSelected,
+                                animateSweep = isSelected,
+                                containerColor = if (isSelected) iconPalette.gold.copy(alpha = 0.14f) else iconPalette.pillBg,
+                                contentPadding = PaddingValues(vertical = 10.dp),
+                                onClick = { onSetFloatingSwitcherHandleIcon(iconId) }
                             ) {
                                 Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 10.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = icon,
                                         contentDescription = iconId.replaceFirstChar { it.uppercase() },
-                                        tint = if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                        tint = if (isSelected) iconPalette.gold else iconPalette.muted,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -3117,43 +3145,44 @@ private fun FloatingPillsSubScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val isVert = floatingSwitcherOrientation.equals("VERTICAL", ignoreCase = true)
+                    val orientPalette = rememberGlowPalette()
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(50))
                             .selectable(selected = isVert, role = Role.RadioButton) { onSetFloatingSwitcherOrientation("VERTICAL") },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isVert) ClaudeTerracotta.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, if (isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+                        shape = RoundedCornerShape(50),
+                        color = if (isVert) orientPalette.gold.copy(alpha = 0.18f) else orientPalette.pillBg,
+                        border = BorderStroke(1.dp, if (isVert) orientPalette.glowBrush(alpha = 0.9f) else orientPalette.border)
                     ) {
                         Row(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
+                            modifier = Modifier.padding(vertical = 9.dp, horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(Icons.Outlined.ExpandLess, contentDescription = null, tint = if (isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.ExpandLess, contentDescription = null, tint = if (isVert) orientPalette.gold else orientPalette.muted, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(L.settings.dialog.vertical, fontSize = 12.sp, fontWeight = if (isVert) FontWeight.Bold else FontWeight.Normal, color = if (isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface)
+                            Text(L.settings.dialog.vertical, fontSize = 12.sp, fontWeight = if (isVert) FontWeight.Bold else FontWeight.Medium, color = if (isVert) orientPalette.gold else orientPalette.text)
                         }
                     }
 
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(50))
                             .selectable(selected = !isVert, role = Role.RadioButton) { onSetFloatingSwitcherOrientation("HORIZONTAL") },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (!isVert) ClaudeTerracotta.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, if (!isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+                        shape = RoundedCornerShape(50),
+                        color = if (!isVert) orientPalette.gold.copy(alpha = 0.18f) else orientPalette.pillBg,
+                        border = BorderStroke(1.dp, if (!isVert) orientPalette.glowBrush(alpha = 0.9f) else orientPalette.border)
                     ) {
                         Row(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
+                            modifier = Modifier.padding(vertical = 9.dp, horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = if (!isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = if (!isVert) orientPalette.gold else orientPalette.muted, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(L.settings.dialog.horizontal, fontSize = 12.sp, fontWeight = if (!isVert) FontWeight.Bold else FontWeight.Normal, color = if (!isVert) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface)
+                            Text(L.settings.dialog.horizontal, fontSize = 12.sp, fontWeight = if (!isVert) FontWeight.Bold else FontWeight.Medium, color = if (!isVert) orientPalette.gold else orientPalette.text)
                         }
                     }
                 }
@@ -3858,10 +3887,11 @@ private fun ChatHeaderIconsCard(
     cardBorder: BorderStroke,
     onSetItems: (List<String>) -> Unit
 ) {
+    val headerPalette = rememberGlowPalette()
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(24.dp),
         color = cardBg,
-        border = cardBorder,
+        border = BorderStroke(1.dp, headerPalette.glowBrush(alpha = headerPalette.idleBorderAlpha)),
         modifier = Modifier.searchableSetting(
             SettingsSection.APPEARANCE, L.settings.dialog.chatHeaderIcons, hint = L.settings.dialog.shortcutButtonsInTheChatsTop,
             keywords = "top bar toolbar buttons shortcuts"
@@ -3917,15 +3947,18 @@ private fun ChatHeaderIconsCard(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 3.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
-                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        .padding(vertical = 4.dp),
+                    shape = RoundedCornerShape(50),
+                    color = if (isEnabled) headerPalette.gold.copy(alpha = 0.10f) else headerPalette.pillBg,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isEnabled) headerPalette.glowBrush(alpha = 0.7f) else headerPalette.border.copy(alpha = 0.6f)
+                    )
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -3936,16 +3969,21 @@ private fun ChatHeaderIconsCard(
                             Checkbox(
                                 checked = isEnabled,
                                 onCheckedChange = onToggleShortcutItem,
-                                colors = CheckboxDefaults.colors(checkedColor = ClaudeTerracotta),
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = headerPalette.gold,
+                                    checkmarkColor = headerPalette.onAccent,
+                                    uncheckedColor = headerPalette.border
+                                ),
                                 modifier = Modifier.size(24.dp).mergedIntoRow()
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Icon(itemIcon, contentDescription = null, tint = if (isEnabled) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), modifier = Modifier.size(18.dp))
+                            Icon(itemIcon, contentDescription = null, tint = if (isEnabled) headerPalette.gold else headerPalette.muted.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = itemLabel,
-                                fontSize = 12.sp,
-                                color = if (isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                                fontSize = 12.5.sp,
+                                fontWeight = if (isEnabled) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isEnabled) headerPalette.text else headerPalette.muted
                             )
                         }
 

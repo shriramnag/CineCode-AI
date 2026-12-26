@@ -1,6 +1,8 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.i18n.L
+import ai.antigem.myraa.GlowPillButton
+import ai.antigem.myraa.rememberGlowPalette
 import ai.antigem.ui.settings.search.searchableSetting
 import ai.antigem.theme.ChatWallpaper
 import ai.antigem.theme.ClaudeTerracotta
@@ -71,10 +73,11 @@ fun ChatWallpaperCard(cardBg: Color) {
     }
     fun choosePicture() = pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
 
+    val palette = rememberGlowPalette()
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(24.dp),
         color = cardBg,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+        border = BorderStroke(1.dp, palette.glowBrush(alpha = palette.idleBorderAlpha)),
         modifier = Modifier.searchableSetting(
             SettingsSection.THEMES, L.settings.chatWallpaper.title, hint = L.settings.chatWallpaper.hint,
             keywords = "background picture image photo"
@@ -85,29 +88,32 @@ fun ChatWallpaperCard(cardBg: Color) {
             Text(L.settings.chatWallpaper.hint, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
             Spacer(Modifier.height(10.dp))
 
-            // Theme's · None · My picture
-            Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                @Composable
-                fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
-                    Text(
-                        text = label,
-                        fontSize = 12.5.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) ClaudeTerracotta.copy(alpha = 0.14f) else Color.Transparent)
-                            .border(1.dp, if (selected) ClaudeTerracotta.copy(alpha = 0.45f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
-                            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
-                Choice(L.settings.chatWallpaper.theme, mode == ChatWallpaper.Mode.THEME) { ChatWallpaper.select(ChatWallpaper.Mode.THEME) }
-                Choice(L.settings.chatWallpaper.none, mode == ChatWallpaper.Mode.NONE) { ChatWallpaper.select(ChatWallpaper.Mode.NONE) }
-                Choice(L.settings.chatWallpaper.picture, mode == ChatWallpaper.Mode.PICTURE) {
-                    // no picture yet: pick one first (the mode switches once it is saved)
-                    if (ChatWallpaper.pictureReady) ChatWallpaper.select(ChatWallpaper.Mode.PICTURE) else choosePicture()
-                }
+            // Theme's · None · My picture (GlowCapsule pill row)
+            Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                GlowPillButton(
+                    text = L.settings.chatWallpaper.theme,
+                    selected = mode == ChatWallpaper.Mode.THEME,
+                    onClick = { ChatWallpaper.select(ChatWallpaper.Mode.THEME) },
+                    height = 34.dp,
+                    modifier = Modifier.weight(1f)
+                )
+                GlowPillButton(
+                    text = L.settings.chatWallpaper.none,
+                    selected = mode == ChatWallpaper.Mode.NONE,
+                    onClick = { ChatWallpaper.select(ChatWallpaper.Mode.NONE) },
+                    height = 34.dp,
+                    modifier = Modifier.weight(1f)
+                )
+                GlowPillButton(
+                    text = L.settings.chatWallpaper.picture,
+                    selected = mode == ChatWallpaper.Mode.PICTURE,
+                    onClick = {
+                        // no picture yet: pick one first (the mode switches once it is saved)
+                        if (ChatWallpaper.pictureReady) ChatWallpaper.select(ChatWallpaper.Mode.PICTURE) else choosePicture()
+                    },
+                    height = 34.dp,
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             if (mode == ChatWallpaper.Mode.THEME && !themeHasWallpaper(ThemeManager.current)) {
@@ -159,7 +165,7 @@ fun ChatWallpaperCard(cardBg: Color) {
                     value = ChatWallpaper.fade,
                     onValueChange = { ChatWallpaper.changeFade(it) },
                     valueRange = 0f..0.95f,
-                    colors = SliderDefaults.colors(thumbColor = ClaudeTerracotta, activeTrackColor = ClaudeTerracotta)
+                    colors = SliderDefaults.colors(thumbColor = palette.gold, activeTrackColor = palette.gold, inactiveTrackColor = palette.border.copy(alpha = 0.55f))
                 )
                 if (least > ChatWallpaper.fade) {
                     Text(
@@ -189,7 +195,14 @@ fun ChatWallpaperCard(cardBg: Color) {
                     Switch(
                         checked = ChatWallpaper.soften,
                         onCheckedChange = { ChatWallpaper.changeSoften(it) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = ClaudeTerracotta),
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = palette.onAccent,
+                            checkedTrackColor = palette.activeSwitchTrackColor(),
+                            checkedBorderColor = palette.goldRim.copy(alpha = 0.85f),
+                            uncheckedThumbColor = palette.muted,
+                            uncheckedTrackColor = palette.pillBg,
+                            uncheckedBorderColor = palette.border
+                        ),
                         modifier = Modifier.mergedIntoRow()
                     )
                 }

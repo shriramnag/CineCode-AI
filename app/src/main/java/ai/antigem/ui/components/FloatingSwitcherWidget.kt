@@ -70,6 +70,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import ai.antigem.myraa.rememberGlowPalette
+import ai.antigem.myraa.rememberGlowPhase
 import androidx.compose.ui.zIndex
 import ai.antigem.AppViewMode
 import ai.antigem.theme.ClaudeTerracotta
@@ -624,6 +626,8 @@ fun FloatingSwitcherWidget(
                 }
         ) {
             // The pill's and panel's dp follow the chosen size (see density above)
+            val glowPalette = rememberGlowPalette()
+            val glowPhase = rememberGlowPhase(enabled = !isExpanded, durationMillis = 3400)
             CompositionLocalProvider(LocalDensity provides density) {
                 if (edgeHandleStyle) {
                     // Mode 2(b): slim vertical tab tucked flush to the right screen edge.
@@ -641,11 +645,13 @@ fun FloatingSwitcherWidget(
                         ) {
                             Surface(
                                 shape = edgeShape,
-                                color = MaterialTheme.colorScheme.surface,
+                                color = glowPalette.card,
                                 border = BorderStroke(
-                                    1.2.dp,
-                                    if (positionLocked) ClaudeTerracotta.copy(alpha = 0.65f)
-                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+                                    1.35.dp,
+                                    glowPalette.glowBrush(
+                                        phase = if (!expanded) glowPhase else 0f,
+                                        alpha = if (positionLocked) 0.95f else 0.85f
+                                    )
                                 ),
                                 shadowElevation = 6.dp,
                                 modifier = Modifier
@@ -666,7 +672,7 @@ fun FloatingSwitcherWidget(
                                             .width(3.dp * hs)
                                             .height(18.dp * hs)
                                             .clip(CircleShape)
-                                            .background(if (positionLocked) ClaudeTerracotta else ClaudeTerracotta.copy(alpha = 0.75f))
+                                            .background(if (positionLocked) glowPalette.gold else glowPalette.gold.copy(alpha = 0.85f))
                                     )
                                     Column(
                                         modifier = Modifier
@@ -682,14 +688,14 @@ fun FloatingSwitcherWidget(
                                                 tapOpensOverview -> L.components.floatingSwitcherWidget.openPageOverview
                                                 else -> L.components.floatingSwitcherWidget.expandSwitcher
                                             },
-                                            tint = ClaudeTerracotta,
+                                            tint = glowPalette.gold,
                                             modifier = Modifier.size(14.dp * hs)
                                         )
                                         if (positionLocked) {
                                             Icon(
                                                 imageVector = Icons.Outlined.Lock,
                                                 contentDescription = null,
-                                                tint = ClaudeTerracotta,
+                                                tint = glowPalette.cyan,
                                                 modifier = Modifier.size(10.dp * hs)
                                             )
                                         }
@@ -721,8 +727,8 @@ fun FloatingSwitcherWidget(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(24.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
+                                color = glowPalette.card,
+                                border = BorderStroke(1.2.dp, glowPalette.glowBrush(alpha = 0.75f)),
                                 shadowElevation = 8.dp
                             ) {
                                 if (isVertical) {
@@ -779,12 +785,14 @@ fun FloatingSwitcherWidget(
                         }
                     }
                 } else {
-                    // Solid fill with a single shadow: a see-through fill let the shadow underneath show through as a
-                    // second, smaller circle behind the arrow
+                    // Solid fill with a single shadow and theme-aware Gold-Round glow ring
                     Surface(
                         shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
+                        color = glowPalette.card,
+                        border = BorderStroke(
+                            if (!isExpanded) 1.5.dp else 1.2.dp,
+                            glowPalette.glowBrush(phase = if (!isExpanded) glowPhase else 0f, alpha = if (!isExpanded) 0.94f else 0.72f)
+                        ),
                         shadowElevation = 8.dp
                     ) {
                         if (!isExpanded) {
@@ -816,7 +824,7 @@ fun FloatingSwitcherWidget(
                                 Icon(
                                     imageVector = pillIcon,
                                     contentDescription = if (tapOpensOverview) L.components.floatingSwitcherWidget.openPageOverview else L.components.floatingSwitcherWidget.expandSwitcher,
-                                    tint = ClaudeTerracotta,
+                                    tint = glowPalette.gold,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 if (positionLocked) {
@@ -826,13 +834,13 @@ fun FloatingSwitcherWidget(
                                             .padding(bottom = 2.dp)
                                             .size(12.dp)
                                             .clip(CircleShape)
-                                            .background(ClaudeTerracotta),
+                                            .background(glowPalette.gold),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Lock,
                                             contentDescription = null,
-                                            tint = Color.White,
+                                            tint = glowPalette.onAccent,
                                             modifier = Modifier.size(8.dp)
                                         )
                                     }
@@ -911,10 +919,11 @@ private fun FloatingSwitcherItemButton(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = rememberGlowPalette()
     Surface(
         shape = CircleShape,
-        color = if (isSelected) ClaudeTerracotta.copy(alpha = 0.20f) else Color.Transparent,
-        border = if (isSelected) BorderStroke(1.dp, ClaudeTerracotta.copy(alpha = 0.5f)) else null,
+        color = if (isSelected) palette.gold.copy(alpha = 0.18f) else Color.Transparent,
+        border = if (isSelected) BorderStroke(1.2.dp, palette.glowBrush(alpha = 0.9f)) else null,
         modifier = modifier
             .size(36.dp)
             .clip(CircleShape)
@@ -930,7 +939,7 @@ private fun FloatingSwitcherItemButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                tint = if (isSelected) palette.gold else palette.text.copy(alpha = 0.78f),
                 modifier = Modifier.size(20.dp)
             )
         }

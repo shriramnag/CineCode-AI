@@ -2,6 +2,9 @@ package ai.antigem.ui.settings
 
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.i18n.L
+import ai.antigem.myraa.GlowCapsuleBox
+import ai.antigem.myraa.GlowPillButton
+import ai.antigem.myraa.rememberGlowPalette
 import ai.antigem.ui.settings.search.SearchableSetting
 import ai.antigem.ui.settings.search.searchableSetting
 import ai.antigem.ui.components.PetPreview
@@ -470,46 +473,56 @@ private fun PetCard(
     onEdit: () -> Unit,
     modifier: Modifier
 ) {
-    val accent = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(16.dp)
+    val palette = rememberGlowPalette()
     // only the cards on screen move: one scrolled out of view holds its pose and costs nothing
     var visible by remember { mutableStateOf(false) }
-    Column(
-        modifier
-            .clip(shape)
-            .background(if (selected) accent.copy(alpha = 0.1f) else cardColor)
-            .border(if (selected) BorderStroke(1.5.dp, accent) else BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)), shape)
-            .onGloballyPositioned { c ->
-                val b = c.boundsInWindow()
-                val v = b.height > 1f && b.width > 1f
-                if (v != visible) visible = v
-            }
-            .padding(bottom = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    GlowCapsuleBox(
+        modifier = modifier.onGloballyPositioned { c ->
+            val b = c.boundsInWindow()
+            val v = b.height > 1f && b.width > 1f
+            if (v != visible) visible = v
+        },
+        cornerRadius = 24.dp,
+        active = selected,
+        animateSweep = selected,
+        containerColor = if (selected) palette.gold.copy(alpha = 0.08f) else cardColor.copy(alpha = 0.94f),
+        contentPadding = PaddingValues(bottom = 10.dp)
     ) {
-        Box(Modifier.fillMaxWidth().height(110.dp)) {
-            PetPreview(kind, look, zoom = 1.05f, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 0.dp), live = visible, startDelayMs = startDelayMs)
-            IconButton(onClick = onEdit, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).align(Alignment.TopEnd).size(36.dp)) {
-                Icon(Icons.Outlined.Settings, contentDescription = L.pets.settings.customize, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(Modifier.fillMaxWidth().height(110.dp)) {
+                PetPreview(kind, look, zoom = 1.05f, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 0.dp), live = visible, startDelayMs = startDelayMs)
+                IconButton(onClick = onEdit, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).align(Alignment.TopEnd).size(36.dp)) {
+                    Icon(Icons.Outlined.Settings, contentDescription = L.pets.settings.customize, tint = palette.muted, modifier = Modifier.size(19.dp))
+                }
+                if (selected) {
+                    Icon(
+                        Icons.Filled.CheckCircle, contentDescription = L.pets.settings.inUse, tint = palette.gold,
+                        modifier = Modifier.align(Alignment.TopStart).padding(10.dp).size(18.dp)
+                    )
+                }
             }
+            Text(look.name(kind), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(kind.tag, fontSize = 11.5.sp, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(8.dp))
             if (selected) {
-                Icon(
-                    Icons.Filled.CheckCircle, contentDescription = L.pets.settings.inUse, tint = accent,
-                    modifier = Modifier.align(Alignment.TopStart).padding(9.dp).size(18.dp)
+                GlowPillButton(
+                    text = L.pets.settings.inUse,
+                    selected = true,
+                    onClick = {},
+                    height = 32.dp,
+                    modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).padding(horizontal = 10.dp)
                 )
-            }
-        }
-        Text(look.name(kind), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(kind.tag, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(8.dp))
-        if (selected) {
-            Text(
-                L.pets.settings.inUse, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = accent,
-                modifier = Modifier.height(32.dp).padding(top = 7.dp)
-            )
-        } else {
-            OutlinedButton(onClick = onUse, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).height(32.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp)) {
-                Text(L.pets.settings.use, fontSize = 12.5.sp)
+            } else {
+                GlowPillButton(
+                    text = L.pets.settings.use,
+                    selected = false,
+                    onClick = onUse,
+                    height = 32.dp,
+                    modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).padding(horizontal = 10.dp)
+                )
             }
         }
     }
@@ -1264,27 +1277,29 @@ private fun StoreBanner(cardColor: Color, onOpen: () -> Unit) {
     val sources by ai.antigem.ui.components.pet.pack.PetStore.sources.collectAsState()
     val updates = ai.antigem.ui.components.pet.pack.PetStore.all(catalogs, sources)
         .count { ai.antigem.ui.components.pet.pack.PetStore.stateOf(it, packs) == ai.antigem.ui.components.pet.pack.PetStore.State.UPDATE }
-    val accent = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(16.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.18f), cardColor)))
-            .border(BorderStroke(1.dp, accent.copy(alpha = 0.3f)), shape)
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val palette = rememberGlowPalette()
+    GlowCapsuleBox(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
+        active = updates > 0,
+        animateSweep = updates > 0,
+        onClick = onOpen,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        Text("🛍️", fontSize = 26.sp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(L.pets.store.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                if (updates > 0) L.pets.store.bannerUpdates(updates) else L.pets.store.bannerSub,
-                fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("🛍️", fontSize = 26.sp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(L.pets.store.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
+                Text(
+                    if (updates > 0) L.pets.store.bannerUpdates(updates) else L.pets.store.bannerSub,
+                    fontSize = 12.sp, lineHeight = 16.sp, color = palette.muted
+                )
+            }
+            Text(L.pets.store.open, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.gold)
         }
-        Text(L.pets.store.open, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
     }
 }

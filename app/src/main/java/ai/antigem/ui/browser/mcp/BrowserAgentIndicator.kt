@@ -48,7 +48,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.theme.ClaudeTerracotta
+import ai.antigem.myraa.rememberGlowPalette
+import ai.antigem.myraa.rememberGlowPhase
 import kotlinx.coroutines.delay
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -114,9 +115,11 @@ fun BrowserAgentOverlay(tabId: String, modifier: Modifier = Modifier, topInset: 
     val shown by animateFloatAsState(if (active) 1f else 0f, tween(if (active) 180 else 600), label = "agentShown")
     if (shown <= 0.01f) return
 
-    val accent = ClaudeTerracotta
+    val palette = rememberGlowPalette()
+    val accent = palette.gold
+    val sweepPhase = rememberGlowPhase(enabled = active, durationMillis = 2600)
     val pulse by rememberInfiniteTransition(label = "agentPulse").animateFloat(
-        0.55f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Reverse), label = "agentPulseValue"
+        0.6f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Reverse), label = "agentPulseValue"
     )
     val cx by animateFloatAsState(s.x, tween(260, easing = FastOutSlowInEasing), label = "agentX")
     val cy by animateFloatAsState(s.y, tween(260, easing = FastOutSlowInEasing), label = "agentY")
@@ -131,15 +134,15 @@ fun BrowserAgentOverlay(tabId: String, modifier: Modifier = Modifier, topInset: 
 
     BoxWithConstraints(modifier.fillMaxSize().alpha(shown)) {
         Canvas(Modifier.fillMaxSize()) {
-            // Glowing frame: a few strokes fading inwards
-            val glow = listOf(2.dp to 0.95f, 6.dp to 0.35f, 12.dp to 0.14f)
+            // Theme-aware animated Gold -> Cyan sweep glowing frame (zero blur shaders)
+            val glow = listOf(2.2.dp to 0.96f, 6.dp to 0.34f, 11.dp to 0.14f)
             for ((width, a) in glow) {
                 val w = width.toPx()
                 drawRoundRect(
-                    color = accent.copy(alpha = a * pulse),
+                    brush = palette.glowBrush(phase = sweepPhase, alpha = a * pulse),
                     topLeft = Offset(w / 2, w / 2),
                     size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
-                    cornerRadius = CornerRadius(6.dp.toPx()),
+                    cornerRadius = CornerRadius(10.dp.toPx()),
                     style = Stroke(width = w)
                 )
             }
@@ -201,7 +204,7 @@ fun BrowserAgentOverlay(tabId: String, modifier: Modifier = Modifier, topInset: 
                     .background(accent.copy(alpha = 0.95f), RoundedCornerShape(50))
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
-                Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(label, color = palette.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else {
             Box(
