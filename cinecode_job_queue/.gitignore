@@ -1,0 +1,6 @@
+temp_jobs/
+*.db
+*.db-*
+*.part
+__pycache__/
+*.py[cod]
