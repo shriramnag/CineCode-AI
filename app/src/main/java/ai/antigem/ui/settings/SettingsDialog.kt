@@ -1295,6 +1295,8 @@ private fun MainSettingsMenu(
     val filePickerOn = remember { ai.antigem.data.files.AntiGemDocumentsProvider.isEnabled(appContext) }
     var showFreeAssetsKeys by remember { mutableStateOf(false) }
     var freeAssetsCount by remember { mutableStateOf(ai.antigem.myraa.FreeAssetsApiKeysManager.status(appContext).countSet) }
+    var showGDrivePool by remember { mutableStateOf(false) }
+    var gDrivePoolBadge by remember { mutableStateOf(ai.antigem.myraa.GDriveStoragePoolManager.statusBadge(appContext)) }
     fun row(section: SettingsSection, icon: ImageVector, tint: Color, value: String? = null, valueColor: Color? = null) =
         SettingsRowItem(icon, tint, section.title, value, valueColor) { onNavigate(section) }
     fun agentRow(section: SettingsSection, agent: AgentKind, value: String? = null, valueColor: Color? = null) =
@@ -1453,7 +1455,14 @@ private fun MainSettingsMenu(
                     "Free Assets API Keys",
                     if (freeAssetsCount > 0) "$freeAssetsCount/2" else "Not set",
                     if (freeAssetsCount > 0) QuotaGreen else null
-                ) { showFreeAssetsKeys = true }
+                ) { showFreeAssetsKeys = true },
+                SettingsRowItem(
+                    Icons.Outlined.CloudQueue,
+                    c.info,
+                    "Google Drive Storage Pool",
+                    gDrivePoolBadge,
+                    if (gDrivePoolBadge != "Not set") QuotaGreen else null
+                ) { showGDrivePool = true }
             ),
             listOfNotNull(
                 // backups are of the phone's own Linux environment, so only with it installed and not in server mode
@@ -1479,6 +1488,12 @@ private fun MainSettingsMenu(
         ai.antigem.myraa.FreeAssetsApiKeysDialog(
             onDismiss = { showFreeAssetsKeys = false },
             onSaved = { freeAssetsCount = ai.antigem.myraa.FreeAssetsApiKeysManager.status(appContext).countSet }
+        )
+    }
+    if (showGDrivePool) {
+        ai.antigem.myraa.GDriveStoragePoolDialog(
+            onDismiss = { showGDrivePool = false },
+            onSaved = { gDrivePoolBadge = ai.antigem.myraa.GDriveStoragePoolManager.statusBadge(appContext) }
         )
     }
 }
