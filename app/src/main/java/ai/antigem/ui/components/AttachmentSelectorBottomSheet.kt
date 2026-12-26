@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
@@ -32,6 +33,7 @@ fun AttachmentSelectorBottomSheet(
     onTakePhoto: () -> Unit,
     onPickFile: () -> Unit,
     onPickFromFiles: () -> Unit,
+    onImportSkill: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(
@@ -106,6 +108,20 @@ fun AttachmentSelectorBottomSheet(
                     onPickFromFiles()
                 }
             )
+
+            if (onImportSkill != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                AttachmentOptionRow(
+                    icon = Icons.Outlined.AutoAwesome,
+                    iconColor = Color(0xFFF5A623),
+                    title = "स्किल फ़ाइल जोड़ें",
+                    subtitle = ".zip, SKILL.md, .md, .txt या .json से स्थायी स्किल बनाएँ",
+                    onClick = {
+                        onDismiss()
+                        onImportSkill()
+                    }
+                )
+            }
         }
     }
 }

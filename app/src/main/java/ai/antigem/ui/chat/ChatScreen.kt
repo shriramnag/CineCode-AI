@@ -686,6 +686,7 @@ fun ChatScreen(
         }
     }
     var showAttachmentSelector by remember { mutableStateOf(false) }
+    var showLocalSkillImporter by remember { mutableStateOf(false) }
     var showAttachFromFiles by remember { mutableStateOf(false) }
     var showProjectPickerDialog by remember { mutableStateOf(false) }
     var showGitCloneDialog by remember { mutableStateOf(false) }
@@ -4708,7 +4709,19 @@ fun ChatScreen(
             onTakePhoto = onTakePhotoClick,
             onPickFile = { filePickerLauncher.launch("*/*") },
             onPickFromFiles = { showAttachFromFiles = true },
+            onImportSkill = { showLocalSkillImporter = true },
             onDismiss = { showAttachmentSelector = false }
+        )
+    }
+
+    if (showLocalSkillImporter) {
+        ai.antigem.myraa.LocalSkillImportDialog(
+            onDismiss = { showLocalSkillImporter = false },
+            onImported = { sk ->
+                showLocalSkillImporter = false
+                android.widget.Toast.makeText(context, "स्किल जुड़ गई: ${sk.name}", android.widget.Toast.LENGTH_SHORT).show()
+                viewModel.loadAllSkills()
+            }
         )
     }
 

@@ -185,6 +185,7 @@ fun SkillsAndPluginsSubScreen(
             // Tab Content
             when (selectedTab) {
                 0 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ai.antigem.myraa.LocalSkillsManagerCard(onSkillsChanged = onRefreshSkills)
                     SearchableSetting(SettingsSection.SKILLS_PLUGINS, L.settings.skillsAndPlugins.addSkillsFromGithub, hint = L.settings.skillsAndPlugins.pickSkillsFromAnyRepositoryUpdate, keywords = "repository install skill") {
                         GitHubActionRow(
                             L.settings.skillsAndPlugins.addSkillsFromGithub, L.settings.skillsAndPlugins.pickSkillsFromAnyRepositoryUpdate,
