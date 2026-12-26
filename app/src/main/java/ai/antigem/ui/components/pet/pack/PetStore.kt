@@ -115,7 +115,7 @@ object PetStore {
         val p = path.trim('/').let { if (it.isEmpty()) "" else "$it/" }
         val key = "$owner/$r" + (if (ref != "HEAD" || p.isNotEmpty()) "@$ref/$p".trimEnd('/') else "")
         return Source(
-            key = key, name = if (builtIn) "AntiGem Pets" else "$owner/$r",
+            key = key, name = if (builtIn) "CineCode-AI Pets" else "$owner/$r",
             rawRepo = "https://raw.githubusercontent.com/$owner/$r", ref = ref, path = p, baseUrl = null,
             page = "https://github.com/$owner/$r" + if (ref != "HEAD" || p.isNotEmpty()) "/tree/$ref/$p".trimEnd('/') else "",
             builtIn = builtIn
@@ -198,7 +198,7 @@ object PetStore {
         val old = _catalogs.value[s.key]
         _catalogs.value = _catalogs.value + (s.key to Catalog(old?.entries.orEmpty(), null, old?.fetchedAt ?: 0L, true))
         val result = try {
-            val req = Request.Builder().url(s.indexUrl).header("Cache-Control", "no-cache").header("User-Agent", "AntiGem").build()
+            val req = Request.Builder().url(s.indexUrl).header("Cache-Control", "no-cache").header("User-Agent", "CineCode-AI").build()
             val text = client.newCall(req).execute().use { r ->
                 if (r.code == 404) throw IllegalStateException("no index.json there")
                 if (!r.isSuccessful) throw IllegalStateException("the server answered ${r.code}")
@@ -219,7 +219,7 @@ object PetStore {
     private fun parse(s: Source, text: String): List<Entry> {
         val o = JSONObject(text)
         if (o.optString("format") != INDEX_FORMAT) throw IllegalStateException("not a pet list (format must be $INDEX_FORMAT)")
-        if (o.optInt("format_version", 1) > 1) throw IllegalStateException("this list needs a newer AntiGem")
+        if (o.optInt("format_version", 1) > 1) throw IllegalStateException("this list needs a newer CineCode-AI")
         val arr = o.optJSONArray("pets") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.mapNotNull { p -> runCatching { entry(s, p) }.getOrNull() }
             .distinctBy { it.id }
@@ -303,7 +303,7 @@ object PetStore {
     }
 
     private fun download(url: String, to: File, e: Entry): Boolean {
-        val req = Request.Builder().url(url).header("User-Agent", "AntiGem").build()
+        val req = Request.Builder().url(url).header("User-Agent", "CineCode-AI").build()
         return client.newCall(req).execute().use { r ->
             if (!r.isSuccessful) return false
             val body = r.body ?: return false

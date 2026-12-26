@@ -12,6 +12,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,14 +53,8 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.data.jarvis.JarvisVoice
 import kotlinx.coroutines.launch
 
-private val BarCyan = Color(0xFF38BDF8)
-private val BarGold = Color(0xFFF5A623)
-private val BarGreen = Color(0xFF34D399)
 private val BarAmber = Color(0xFFF59E0B)
 private val BarRed = Color(0xFFF43F5E)
-private val BarBgTop = Color(0xF2141926)
-private val BarBgBottom = Color(0xEC0E121D)
-private val BarDarkInk = Color(0xFF0B0E16)
 
 /**
  * Compact collapsible MYRAA Live bar shown at the top of the Chat screen while
@@ -91,14 +85,19 @@ fun MyraaChatLiveBar(
 
     if (!hasContent || snap.bannerDismissed) return
 
+    val palette = rememberGlowPalette()
+    val hasLiveWork = snap.running.isNotEmpty() ||
+        snap.editingNow.isNotEmpty() ||
+        snap.waitingTimerLabel != null ||
+        snap.isBackgroundWaiting
     val completion = snap.lastCompletion
     val accent = when {
         snap.attention.isNotEmpty() -> BarAmber
-        snap.editingNow.isNotEmpty() -> BarGreen
-        snap.waitingTimerLabel != null || snap.isBackgroundWaiting -> BarCyan
-        snap.running.isNotEmpty() -> BarGreen
+        snap.editingNow.isNotEmpty() -> palette.green
+        snap.waitingTimerLabel != null || snap.isBackgroundWaiting -> palette.cyan
+        snap.running.isNotEmpty() -> palette.green
         snap.errors.isNotEmpty() || completion?.errorSummary != null -> BarRed
-        else -> BarCyan
+        else -> palette.cyan
     }
 
     val headline = when {
@@ -124,30 +123,34 @@ fun MyraaChatLiveBar(
         else -> "MYRAA Live"
     }
 
-    Column(
+    GlowCapsuleBox(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 5.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Brush.verticalGradient(listOf(BarBgTop, BarBgBottom)))
-            .border(1.dp, accent.copy(alpha = 0.50f), RoundedCornerShape(18.dp))
-            .padding(horizontal = 11.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        cornerRadius = 22.dp,
+        active = hasLiveWork,
+        animateSweep = hasLiveWork,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
     ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Lightweight Cinema Obsidian glowing orb (pure Compose gradient, zero blur shader)
+            // Lightweight Cinema glowing orb (pure Compose gradient, zero blur shader)
             Box(
                 modifier = Modifier
                     .size(28.dp)
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
-                            colors = listOf(BarGold, accent, BarCyan.copy(alpha = 0.35f))
+                            colors = listOf(palette.gold, accent, palette.cyan.copy(alpha = 0.35f))
                         )
                     )
-                    .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                    .border(1.dp, palette.goldRim.copy(alpha = 0.45f), CircleShape)
             )
             Spacer(Modifier.width(9.dp))
             Column(
@@ -157,7 +160,7 @@ fun MyraaChatLiveBar(
             ) {
                 Text(
                     text = headline,
-                    color = Color(0xFFF4F6FB),
+                    color = palette.text,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -168,14 +171,14 @@ fun MyraaChatLiveBar(
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.padding(top = 2.dp)
                 ) {
-                    // Micro waveform accent (static low-RAM bars matching Cinema Obsidian mockup)
+                    // Micro waveform accent (static low-RAM bars)
                     listOf(5, 10, 7, 11, 6).forEachIndexed { idx, h ->
                         Box(
                             modifier = Modifier
                                 .width(2.dp)
                                 .height(h.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(if (idx % 2 == 0) BarGold else BarCyan)
+                                .background(if (idx % 2 == 0) palette.gold else palette.cyan)
                         )
                     }
                     val sub = buildList {
@@ -188,7 +191,7 @@ fun MyraaChatLiveBar(
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = sub,
-                            color = Color(0xFF9AA4B8),
+                            color = palette.muted,
                             fontSize = 10.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -200,20 +203,20 @@ fun MyraaChatLiveBar(
             Icon(
                 imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                 contentDescription = "Details",
-                tint = Color(0xFF9AA4B8),
+                tint = palette.muted,
                 modifier = Modifier
                     .size(20.dp)
                     .clickable { expanded = !expanded }
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
 
             Icon(
                 imageVector = if (autoAnnounce) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                 contentDescription = "Speak status / One-tap stop speaking",
                 tint = when {
-                    isSpeaking -> BarGold
-                    autoAnnounce -> BarCyan
-                    else -> Color(0xFF9AA4B8).copy(alpha = 0.6f)
+                    isSpeaking -> palette.gold
+                    autoAnnounce -> palette.cyan
+                    else -> palette.muted.copy(alpha = 0.6f)
                 },
                 modifier = Modifier
                     .size(18.dp)
@@ -225,19 +228,26 @@ fun MyraaChatLiveBar(
                         }
                     }
             )
-            Spacer(Modifier.width(7.dp))
+            Spacer(Modifier.width(6.dp))
+
+            GlowActivePill(
+                label = if (hasLiveWork) "Active" else "Idle",
+                active = hasLiveWork
+            )
+            Spacer(Modifier.width(5.dp))
 
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(Brush.horizontalGradient(listOf(BarGold, BarCyan)))
+                    .background(palette.goldFillBrush())
+                    .border(1.dp, palette.goldRim.copy(alpha = 0.65f), RoundedCornerShape(50))
                     .clickable { onOpenMyraa() }
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = BarDarkInk, modifier = Modifier.size(12.dp))
+                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(12.dp))
                 Spacer(Modifier.width(3.dp))
-                Text("MYRAA", color = BarDarkInk, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("MYRAA", color = palette.onAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
 
             if (snap.running.isEmpty()) {
@@ -245,12 +255,16 @@ fun MyraaChatLiveBar(
                 Icon(
                     Icons.Default.Close,
                     contentDescription = "Dismiss",
-                    tint = Color(0xFF9AA4B8),
+                    tint = palette.muted,
                     modifier = Modifier
                         .size(17.dp)
                         .clickable { MyraaAgentMonitor.dismissBanner() }
                 )
             }
+        }
+
+        if (snap.totalSteps > 0 && snap.progressPercent != null) {
+            GlowProgressBar(progress = (snap.progressPercent ?: 0) / 100f, height = 5.dp)
         }
 
         AnimatedVisibility(
@@ -261,25 +275,13 @@ fun MyraaChatLiveBar(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp),
+                    .padding(top = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                if (snap.totalSteps > 0 && snap.progressPercent != null) {
-                    LinearProgressIndicator(
-                        progress = { (snap.progressPercent ?: 0) / 100f },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(4.dp)),
-                        color = accent,
-                        trackColor = Color.White.copy(alpha = 0.12f)
-                    )
-                }
-
                 if (snap.waitingTimerLabel != null) {
                     Text(
                         text = "Wait / Timer: ${snap.waitingTimerLabel}",
-                        color = BarCyan,
+                        color = palette.cyan,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -290,7 +292,7 @@ fun MyraaChatLiveBar(
                 if (snap.latestAgentNote.isNotBlank()) {
                     Text(
                         text = "Latest: ${snap.latestAgentNote}",
-                        color = Color.White.copy(alpha = 0.88f),
+                        color = palette.text.copy(alpha = 0.88f),
                         fontSize = 10.5.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -298,20 +300,20 @@ fun MyraaChatLiveBar(
                 }
 
                 if (snap.changedFiles.isNotEmpty()) {
-                    Text("Main Files Changing / Changed:", color = BarCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("Main Files Changing / Changed:", color = palette.cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         snap.changedFiles.take(10).forEach { f ->
                             val chipColor = when (f.status) {
-                                "editing" -> BarGreen
+                                "editing" -> palette.green
                                 "failed" -> BarRed
-                                else -> BarCyan
+                                else -> palette.cyan
                             }
                             Text(
                                 text = "${f.name} (${f.status})",
-                                color = Color.White,
+                                color = palette.text,
                                 fontSize = 10.sp,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
@@ -337,7 +339,7 @@ fun MyraaChatLiveBar(
                 if (snap.remainingItems.isNotEmpty()) {
                     Text(
                         text = "Next / Remaining: ${snap.remainingItems.take(2).joinToString(" • ")}",
-                        color = Color.White.copy(alpha = 0.8f),
+                        color = palette.text.copy(alpha = 0.8f),
                         fontSize = 10.5.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -351,7 +353,7 @@ fun MyraaChatLiveBar(
                 ) {
                     Text(
                         text = if (autoAnnounce) "Auto-Speak: ON" else "Auto-Speak: OFF",
-                        color = if (autoAnnounce) BarCyan else Color.White.copy(alpha = 0.5f),
+                        color = if (autoAnnounce) palette.cyan else palette.muted,
                         fontSize = 10.sp,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -360,13 +362,13 @@ fun MyraaChatLiveBar(
                     )
                     Text(
                         text = voiceBadge,
-                        color = BarGold,
+                        color = palette.gold,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(BarGold.copy(alpha = 0.14f))
-                            .border(1.dp, BarGold.copy(alpha = 0.4f), RoundedCornerShape(50))
+                            .background(palette.gold.copy(alpha = 0.14f))
+                            .border(1.dp, palette.gold.copy(alpha = 0.4f), RoundedCornerShape(50))
                             .padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                     Text(
@@ -376,6 +378,7 @@ fun MyraaChatLiveBar(
                     )
                 }
             }
+        }
         }
     }
 }

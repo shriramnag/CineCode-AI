@@ -2,6 +2,10 @@ package ai.antigem.ui.settings
 
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.i18n.L
+import ai.antigem.myraa.GlowCapsuleBox
+import ai.antigem.myraa.GlowPillButton
+import ai.antigem.myraa.GlowProgressBar
+import ai.antigem.myraa.rememberGlowPalette
 import ai.antigem.ui.components.PetSession
 import ai.antigem.ui.components.pet.PetKind
 import ai.antigem.ui.components.pet.PetSettings
@@ -142,21 +146,36 @@ fun PetStoreScreen() {
     }
 
     Column(Modifier.fillMaxSize()) {
+        val palette = rememberGlowPalette()
         // ----- sources -----
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (sources.size > 1) FilterChip(selected = sourceFilter.isEmpty(), onClick = { sourceFilter = "" }, label = { Text(L.pets.store.allSources) })
+            if (sources.size > 1) {
+                GlowPillButton(
+                    text = L.pets.store.allSources,
+                    selected = sourceFilter.isEmpty(),
+                    onClick = { sourceFilter = "" },
+                    height = 32.dp
+                )
+            }
             sources.forEach { s ->
+                val shownName = displayCineBrand(s.name)
                 if (s.builtIn) {
-                    FilterChip(selected = sourceFilter == s.key, onClick = { sourceFilter = if (sourceFilter == s.key) "" else s.key }, label = { Text(s.name) })
+                    GlowPillButton(
+                        text = shownName,
+                        selected = sourceFilter == s.key,
+                        onClick = { sourceFilter = if (sourceFilter == s.key) "" else s.key },
+                        height = 32.dp
+                    )
                 } else {
                     InputChip(
                         selected = sourceFilter == s.key,
                         onClick = { sourceFilter = if (sourceFilter == s.key) "" else s.key },
-                        label = { Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        shape = RoundedCornerShape(50),
+                        label = { Text(shownName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         trailingIcon = {
                             Text("✕", fontSize = 12.sp, modifier = Modifier.clickable {
                                 if (sourceFilter == s.key) sourceFilter = ""
@@ -166,14 +185,47 @@ fun PetStoreScreen() {
                     )
                 }
             }
-            TextButton(onClick = { adding = true }) { Text(L.pets.store.addSource) }
+            GlowPillButton(
+                text = L.pets.store.addSource,
+                selected = false,
+                onClick = { adding = true },
+                height = 32.dp
+            )
         }
 
-        // ----- tabs (swipe) -----
-        TabRow(selectedTabIndex = pager.currentPage) {
-            Tab(selected = pager.currentPage == TAB_ALL, onClick = { tab = TAB_ALL }, text = { Text(L.pets.store.tabAll) })
-            Tab(selected = pager.currentPage == TAB_INSTALLED, onClick = { tab = TAB_INSTALLED }, text = { Text(L.pets.store.tabInstalled(installed.size)) })
-            Tab(selected = pager.currentPage == TAB_UPDATES, onClick = { tab = TAB_UPDATES }, text = { Text(L.pets.store.tabUpdates(updates.size)) })
+        // ----- tabs (GlowCapsule pill row, swipe pager below) -----
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(50))
+                .background(palette.pillBg)
+                .border(1.dp, palette.border.copy(alpha = 0.7f), RoundedCornerShape(50))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GlowPillButton(
+                text = L.pets.store.tabAll,
+                selected = pager.currentPage == TAB_ALL,
+                onClick = { tab = TAB_ALL },
+                height = 34.dp,
+                modifier = Modifier.weight(1f)
+            )
+            GlowPillButton(
+                text = L.pets.store.tabInstalled(installed.size),
+                selected = pager.currentPage == TAB_INSTALLED,
+                onClick = { tab = TAB_INSTALLED },
+                height = 34.dp,
+                modifier = Modifier.weight(1f)
+            )
+            GlowPillButton(
+                text = L.pets.store.tabUpdates(updates.size),
+                selected = pager.currentPage == TAB_UPDATES,
+                onClick = { tab = TAB_UPDATES },
+                height = 34.dp,
+                modifier = Modifier.weight(1f)
+            )
         }
         HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { page ->
             val list = when (page) {
@@ -249,7 +301,7 @@ private fun StoreStatus(
         Spacer(Modifier.height(6.dp))
         sources.forEach { s ->
             catalogs[s.key]?.error?.let { err ->
-                Text(L.pets.store.sourceError(s.name, err), fontSize = 12.sp, lineHeight = 16.sp, color = ai.antigem.theme.AppColors.warning)
+                Text(L.pets.store.sourceError(displayCineBrand(s.name), err), fontSize = 12.sp, lineHeight = 16.sp, color = ai.antigem.theme.AppColors.warning)
             }
         }
         if (empty && !refreshing) {
@@ -266,34 +318,41 @@ private fun StoreStatus(
     }
 }
 
-/** Where the store's pets live: the AntiGem Pets repository on GitHub, how to make and share your own pet there. */
+/** Where the store's pets live: the CineCode-AI Pets repository on GitHub, how to make and share your own pet there. */
 @Composable
 private fun RepoCard() {
     val context = LocalContext.current
-    val accent = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(14.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(accent.copy(alpha = 0.08f))
-            .border(BorderStroke(1.dp, accent.copy(alpha = 0.25f)), shape)
-            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val palette = rememberGlowPalette()
+    GlowCapsuleBox(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
+        active = false,
+        contentPadding = PaddingValues(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp)
     ) {
-        Text("🐾", fontSize = 22.sp)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(L.pets.store.shareTitle, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-            Text(L.pets.store.shareSub, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        TextButton(onClick = {
-            runCatching {
-                context.startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${PetStore.DEFAULT_REPO}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("🐾", fontSize = 22.sp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(displayCineBrand(L.pets.store.shareTitle), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
+                Text(displayCineBrand(L.pets.store.shareSub), fontSize = 11.5.sp, lineHeight = 15.5.sp, color = palette.muted)
             }
-        }) { Text(L.pets.store.openGithub) }
+            Spacer(Modifier.width(6.dp))
+            GlowPillButton(
+                text = L.pets.store.openGithub,
+                selected = false,
+                height = 32.dp,
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${PetStore.DEFAULT_REPO}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }
+            )
+        }
     }
 }
 
@@ -329,49 +388,59 @@ private fun StoreCard(
     onGet: () -> Unit,
     onUse: () -> Unit
 ) {
-    val shape = RoundedCornerShape(16.dp)
-    val accent = MaterialTheme.colorScheme.primary
-    Column(
-        Modifier
-            .clip(shape)
-            .background(ai.antigem.theme.AppColors.card)
-            .border(if (inUse) BorderStroke(1.5.dp, accent) else BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)), shape)
-            .clickable(onClick = onOpen)
-            .padding(bottom = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    val palette = rememberGlowPalette()
+    GlowCapsuleBox(
+        cornerRadius = 24.dp,
+        active = inUse,
+        animateSweep = inUse,
+        onClick = onOpen
     ) {
-        StorePicture(e, Modifier.fillMaxWidth().height(116.dp))
-        Spacer(Modifier.height(6.dp))
-        Text(
-            (e.name + " " + e.emoji).trim(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 8.dp)
-        )
-        Text(
-            listOfNotNull(e.authors.firstOrNull(), sizeLabel(e.size)).joinToString(" · "), fontSize = 11.5.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 8.dp)
-        )
-        Spacer(Modifier.height(8.dp))
-        StoreButton(state, inUse, progress, onGet, onUse, Modifier.padding(horizontal = 10.dp).fillMaxWidth())
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            StorePicture(e, Modifier.fillMaxWidth().height(114.dp))
+            Spacer(Modifier.height(7.dp))
+            Text(
+                (e.name + " " + e.emoji).trim(),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
+            Text(
+                listOfNotNull(e.authors.firstOrNull()?.let(::displayCineBrand), sizeLabel(e.size)).joinToString(" · "),
+                fontSize = 11.5.sp,
+                color = palette.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
+            Spacer(Modifier.height(8.dp))
+            StoreButton(state, inUse, progress, onGet, onUse, Modifier.padding(horizontal = 10.dp).fillMaxWidth())
+        }
     }
 }
 
 /** Get / downloading / Use / In use / Update / Replace (a pet with this id from somewhere else is installed). */
 @Composable
 private fun StoreButton(state: PetStore.State, inUse: Boolean, progress: Float?, onGet: () -> Unit, onUse: () -> Unit, modifier: Modifier) {
-    val small = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+    val palette = rememberGlowPalette()
     when {
         progress != null -> Column(modifier.height(34.dp), verticalArrangement = Arrangement.Center) {
-            Text(L.pets.store.downloading((progress * 100).toInt()), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(L.pets.store.downloading((progress * 100).toInt()), fontSize = 11.sp, color = palette.muted)
             Spacer(Modifier.height(4.dp))
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            GlowProgressBar(progress = progress, height = 5.dp)
         }
-        state == PetStore.State.GET -> Button(onClick = onGet, modifier = modifier.height(34.dp), contentPadding = small) { Text(L.pets.store.get, fontSize = 12.5.sp) }
-        state == PetStore.State.UPDATE -> Button(onClick = onGet, modifier = modifier.height(34.dp), contentPadding = small) { Text(L.pets.store.update, fontSize = 12.5.sp) }
-        state == PetStore.State.OTHER -> OutlinedButton(onClick = onGet, modifier = modifier.height(34.dp), contentPadding = small) { Text(L.pets.store.replace, fontSize = 12.5.sp) }
-        inUse -> Box(modifier.height(34.dp), contentAlignment = Alignment.Center) {
-            Text(L.pets.settings.inUse, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-        }
-        else -> OutlinedButton(onClick = onUse, modifier = modifier.height(34.dp), contentPadding = small) { Text(L.pets.settings.use, fontSize = 12.5.sp) }
+        state == PetStore.State.GET -> GlowPillButton(text = L.pets.store.get, selected = true, onClick = onGet, height = 34.dp, modifier = modifier)
+        state == PetStore.State.UPDATE -> GlowPillButton(text = L.pets.store.update, selected = true, onClick = onGet, height = 34.dp, modifier = modifier)
+        state == PetStore.State.OTHER -> GlowPillButton(text = L.pets.store.replace, selected = false, onClick = onGet, height = 34.dp, modifier = modifier)
+        inUse -> GlowPillButton(text = L.pets.settings.inUse, selected = true, onClick = {}, enabled = true, height = 34.dp, modifier = modifier)
+        else -> GlowPillButton(text = L.pets.settings.use, selected = false, onClick = onUse, height = 34.dp, modifier = modifier)
     }
 }
 
@@ -399,7 +468,7 @@ private fun StoreDetail(
                 Spacer(Modifier.height(10.dp))
                 if (e.description.isNotBlank()) Text(e.description, fontSize = 13.sp, lineHeight = 18.sp)
                 Spacer(Modifier.height(8.dp))
-                val by = e.authors.joinToString(", ")
+                val by = e.authors.joinToString(", ") { displayCineBrand(it) }
                 if (by.isNotEmpty()) Text(L.pets.packs.by(by), fontSize = 12.5.sp, color = muted)
                 Text(listOfNotNull(L.pets.store.version(e.version), e.license, sizeLabel(e.size)).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.5.sp, color = muted)
                 Text(L.pets.store.stats(e.animations, e.frames, e.states.size), fontSize = 12.5.sp, color = muted)
@@ -417,7 +486,7 @@ private fun StoreDetail(
                 TextButton(
                     onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(e.link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
                     contentPadding = PaddingValues(0.dp)
-                ) { Text(L.pets.store.viewSource(e.source.name), fontSize = 12.5.sp) }
+                ) { Text(L.pets.store.viewSource(displayCineBrand(e.source.name)), fontSize = 12.5.sp) }
                 if (progress != null) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
             }
         },
@@ -480,6 +549,9 @@ private fun AddSourceDialog(onDismiss: () -> Unit) {
         dismissButton = { TextButton(onClick = onDismiss) { Text(L.common.cancel) } }
     )
 }
+
+private fun displayCineBrand(raw: String): String =
+    raw.replace(Regex("antigem", RegexOption.IGNORE_CASE), "CineCode-AI")
 
 private fun sizeLabel(bytes: Long): String? = when {
     bytes <= 0 -> null

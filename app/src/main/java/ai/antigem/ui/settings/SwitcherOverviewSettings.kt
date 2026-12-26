@@ -54,6 +54,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import ai.antigem.i18n.L
+import ai.antigem.myraa.GlowPillButton
+import ai.antigem.myraa.rememberGlowPalette
 import ai.antigem.ui.settings.search.SearchableSetting
 
 private const val MIN_PILL_SCALE = 0.6f
@@ -378,31 +380,13 @@ private fun ChoiceRow(
         ) {
             options.forEach { (id, label, _) ->
                 val isSelected = id == current.first
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { if (!isSelected) onSelect(id) },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isSelected) ClaudeTerracotta.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-                    )
-                ) {
-                    Box(
-                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = label,
-                            fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isSelected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1
-                        )
-                    }
-                }
+                GlowPillButton(
+                    text = label,
+                    selected = isSelected,
+                    onClick = { if (!isSelected) onSelect(id) },
+                    height = 38.dp,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
@@ -434,12 +418,17 @@ private fun SettingSwitchRow(
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
             )
         }
+        val palette = rememberGlowPalette()
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = ClaudeTerracotta
+                checkedThumbColor = palette.onAccent,
+                checkedTrackColor = palette.activeSwitchTrackColor(),
+                checkedBorderColor = palette.goldRim.copy(alpha = 0.85f),
+                uncheckedThumbColor = palette.muted,
+                uncheckedTrackColor = palette.pillBg,
+                uncheckedBorderColor = palette.border
             ),
             modifier = Modifier.mergedIntoRow()
         )
@@ -458,6 +447,7 @@ private fun PillSizeSlider(
     value: Float,
     onValueChange: (Float) -> Unit
 ) {
+    val palette = rememberGlowPalette()
     var dragValue by remember(value) { mutableFloatStateOf(value.coerceIn(MIN_PILL_SCALE, MAX_PILL_SCALE)) }
     // saved once the slider rests, not on every step of the drag
     LaunchedEffect(dragValue) {
@@ -479,7 +469,7 @@ private fun PillSizeSlider(
                 text = "${(dragValue * 100).roundToInt()}%",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = ClaudeTerracotta
+                color = palette.gold
             )
         }
         Spacer(modifier = Modifier.height(2.dp))
@@ -493,8 +483,8 @@ private fun PillSizeSlider(
             Box(modifier = Modifier.size(64.dp), contentAlignment = Alignment.Center) {
                 Surface(
                     shape = RoundedCornerShape(24.dp * dragValue),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
+                    color = palette.card,
+                    border = BorderStroke(1.3.dp, palette.glowBrush(alpha = 0.88f)),
                     shadowElevation = 4.dp,
                     modifier = Modifier.size(44.dp * dragValue)
                 ) {
@@ -502,7 +492,7 @@ private fun PillSizeSlider(
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
-                            tint = ClaudeTerracotta,
+                            tint = palette.gold,
                             modifier = Modifier.size(20.dp * dragValue)
                         )
                     }
@@ -515,8 +505,9 @@ private fun PillSizeSlider(
                 valueRange = MIN_PILL_SCALE..MAX_PILL_SCALE,
                 steps = 15,
                 colors = SliderDefaults.colors(
-                    thumbColor = ClaudeTerracotta,
-                    activeTrackColor = ClaudeTerracotta
+                    thumbColor = palette.gold,
+                    activeTrackColor = palette.gold,
+                    inactiveTrackColor = palette.border.copy(alpha = 0.55f)
                 ),
                 modifier = Modifier.weight(1f)
             )
@@ -534,6 +525,7 @@ private fun EdgeHandleSizeSlider(
     value: Float,
     onValueChange: (Float) -> Unit
 ) {
+    val palette = rememberGlowPalette()
     var dragValue by remember(value) { mutableFloatStateOf(value.coerceIn(MIN_EDGE_HANDLE_SCALE, MAX_EDGE_HANDLE_SCALE)) }
     LaunchedEffect(dragValue) {
         if (dragValue != value) {
@@ -561,7 +553,7 @@ private fun EdgeHandleSizeSlider(
                 text = "${(dragValue * 100).roundToInt()}%",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = ClaudeTerracotta
+                color = palette.gold
             )
         }
         Spacer(modifier = Modifier.height(2.dp))
@@ -579,8 +571,8 @@ private fun EdgeHandleSizeSlider(
             ) {
                 Surface(
                     shape = edgeShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)),
+                    color = palette.card,
+                    border = BorderStroke(1.3.dp, palette.glowBrush(alpha = 0.88f)),
                     shadowElevation = 4.dp,
                     modifier = Modifier
                         .width(24.dp * previewScale)
@@ -594,12 +586,12 @@ private fun EdgeHandleSizeSlider(
                                 .width(3.dp * previewScale)
                                 .height(18.dp * previewScale)
                                 .clip(CircleShape)
-                                .background(ClaudeTerracotta.copy(alpha = 0.75f))
+                                .background(palette.gold)
                         )
                         Icon(
                             imageVector = Icons.Outlined.ChevronLeft,
                             contentDescription = null,
-                            tint = ClaudeTerracotta,
+                            tint = palette.gold,
                             modifier = Modifier
                                 .align(Alignment.Center)
                                 .padding(start = 3.dp * previewScale)
@@ -615,8 +607,9 @@ private fun EdgeHandleSizeSlider(
                 valueRange = MIN_EDGE_HANDLE_SCALE..MAX_EDGE_HANDLE_SCALE,
                 steps = 25,
                 colors = SliderDefaults.colors(
-                    thumbColor = ClaudeTerracotta,
-                    activeTrackColor = ClaudeTerracotta
+                    thumbColor = palette.gold,
+                    activeTrackColor = palette.gold,
+                    inactiveTrackColor = palette.border.copy(alpha = 0.55f)
                 ),
                 modifier = Modifier.weight(1f)
             )
@@ -666,14 +659,16 @@ private fun LockHoldDurationSlider(
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
         )
+        val palette = rememberGlowPalette()
         Slider(
             value = dragMs,
             onValueChange = { dragMs = ((it / 100f).roundToInt() * 100).coerceIn(MIN_LOCK_HOLD_MS, MAX_LOCK_HOLD_MS).toFloat() },
             valueRange = MIN_LOCK_HOLD_MS.toFloat()..MAX_LOCK_HOLD_MS.toFloat(),
             steps = 24,
             colors = SliderDefaults.colors(
-                thumbColor = ClaudeTerracotta,
-                activeTrackColor = ClaudeTerracotta
+                thumbColor = palette.gold,
+                activeTrackColor = palette.gold,
+                inactiveTrackColor = palette.border.copy(alpha = 0.55f)
             ),
             modifier = Modifier.fillMaxWidth()
         )

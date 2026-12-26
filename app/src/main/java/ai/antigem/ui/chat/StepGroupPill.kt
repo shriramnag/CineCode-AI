@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
+import ai.antigem.myraa.rememberGlowPalette
+import ai.antigem.myraa.rememberGlowPhase
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.ClaudeTerracotta
 import ai.antigem.theme.QuotaGreen
@@ -68,7 +70,9 @@ import ai.antigem.ui.components.a11yMinTouchTarget
 @Composable
 fun StepGroupPill(group: ChatFeedItem.StepGroup, onToggle: () -> Unit, modifier: Modifier = Modifier) {
     val summary = remember(group.steps) { summarize(group.steps) }
-    val accent = ClaudeTerracotta
+    val palette = rememberGlowPalette()
+    val liveSweepPhase = rememberGlowPhase(enabled = group.live, durationMillis = 2800)
+    val accent = if (group.live) palette.gold else ClaudeTerracotta
     val danger = AppColors.danger
     val worked = !group.live && group.startedAt > 0 && group.endedAt > group.startedAt
     val hasClock = group.live || worked
@@ -101,9 +105,15 @@ fun StepGroupPill(group: ChatFeedItem.StepGroup, onToggle: () -> Unit, modifier:
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = onSurface.copy(alpha = 0.04f),
-        border = BorderStroke(1.dp, onSurface.copy(alpha = 0.08f)),
+        shape = RoundedCornerShape(16.dp),
+        color = if (group.live) palette.card.copy(alpha = 0.94f) else onSurface.copy(alpha = 0.04f),
+        border = BorderStroke(
+            width = if (group.live) 1.3.dp else 1.dp,
+            brush = palette.glowBrush(
+                phase = liveSweepPhase,
+                alpha = if (group.live) 0.92f else palette.idleBorderAlpha
+            )
+        ),
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
@@ -111,7 +121,7 @@ fun StepGroupPill(group: ChatFeedItem.StepGroup, onToggle: () -> Unit, modifier:
         Row(
             modifier = Modifier
                 .a11yMinTouchTarget(LocalTalkBackOn.current)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .clickable(
                     onClickLabel = if (group.expanded) L.chat.stepGroupPill.hideSteps else L.chat.stepGroupPill.showSteps,
                     role = Role.Button,
@@ -126,8 +136,8 @@ fun StepGroupPill(group: ChatFeedItem.StepGroup, onToggle: () -> Unit, modifier:
                 when {
                     group.live -> Box(
                         modifier = Modifier
-                            .size(7.dp)
-                            .background(accent, CircleShape)
+                            .size(8.dp)
+                            .background(palette.cyan, CircleShape)
                     )
                     summary.failed > 0 -> Icon(Icons.Default.Warning, contentDescription = null, tint = danger, modifier = Modifier.size(14.dp))
                     else -> Icon(Icons.Default.DoneAll, contentDescription = null, tint = QuotaGreen, modifier = Modifier.size(14.dp))

@@ -393,17 +393,17 @@ object GDriveStoragePoolManager {
     fun statusBadge(context: Context): String = load(context).summaryBadge
 }
 
-private val PoolBg = Color(0xFF0B0E16)
-private val PoolCard = Color(0xFF141926)
-private val PoolBorder = Color(0xFF263044)
-private val PoolGold = Color(0xFFF5A623)
-private val PoolAmber = Color(0xFFD97706)
-private val PoolCyan = Color(0xFF38BDF8)
-private val PoolGreen = Color(0xFF34D399)
-private val PoolRed = Color(0xFFF87171)
-private val PoolText = Color(0xFFF4F6FB)
-private val PoolMuted = Color(0xFF9AA4B8)
-private val PoolDarkInk = Color(0xFF0B0E16)
+private val PoolBg get() = CinemaUiPalette.Bg
+private val PoolCard get() = CinemaUiPalette.Card
+private val PoolBorder get() = CinemaUiPalette.Border
+private val PoolGold get() = CinemaUiPalette.Gold
+private val PoolAmber get() = CinemaUiPalette.Amber
+private val PoolCyan get() = CinemaUiPalette.Cyan
+private val PoolGreen get() = CinemaUiPalette.Green
+private val PoolRed get() = CinemaUiPalette.Red
+private val PoolText get() = CinemaUiPalette.Text
+private val PoolMuted get() = CinemaUiPalette.Muted
+private val PoolDarkInk get() = CinemaUiPalette.DarkInk
 
 @Composable
 fun GDriveStoragePoolDialog(
@@ -421,92 +421,81 @@ fun GDriveStoragePoolDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Column(
+        CinemaAnimatedDialogCard(
+            horizontalPadding = 14.dp,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 20.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(PoolBg)
-                .border(1.dp, PoolBorder, RoundedCornerShape(22.dp))
-                .padding(14.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(vertical = 18.dp)
+                .verticalScroll(rememberScrollState())
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.CloudQueue, null, tint = PoolCyan, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CinemaUiPalette.Capsule)
+                        .background(PoolCyan.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Outlined.CloudQueue, null, tint = PoolCyan, modifier = Modifier.size(17.dp))
+                }
+                Spacer(Modifier.width(9.dp))
                 Text(
                     text = "Google Drive Storage Pool",
                     color = PoolText,
-                    fontSize = 15.5.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
+                CinemaPulseBadge(
+                    label = "${slots.count { it.isLinked }}/${slots.size}",
+                    active = slots.any { it.isLinked }
+                )
+                Spacer(Modifier.width(4.dp))
                 IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.Default.Close, contentDescription = "बंद करें", tint = PoolMuted, modifier = Modifier.size(18.dp))
                 }
             }
 
-            // Honest privacy / multi-user note
+            // Animated capsule preset selector
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(PoolCard)
-                    .border(1.dp, PoolBorder, RoundedCornerShape(10.dp))
-                    .padding(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Outlined.Lock, null, tint = PoolGreen, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "हर यूज़र अपने Drive फ़ोल्डर जोड़ सकता है (AES-256-GCM एन्क्रिप्टेड · 90% पर ऑटो-स्विच · कैश सीमा 512 MB)। सिर्फ़ Gmail लिखने से Google सुरक्षा कारण से Drive नहीं खुलता — लिंक/ID पेस्ट करें या OAuth (`drive.file`) से फ़ोल्डर बनाएँ।",
-                    color = PoolMuted,
-                    fontSize = 10.5.sp,
-                    lineHeight = 14.5.sp
-                )
-            }
-
-            // Preset chips
-            Text("ड्राइव पैक चुनें", color = PoolMuted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .clip(CinemaUiPalette.Capsule)
+                    .background(CinemaUiPalette.PillBg)
+                    .border(1.dp, PoolBorder, CinemaUiPalette.Capsule)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 GDriveStoragePoolManager.PRESETS.forEach { preset ->
-                    val selected = activePreset == preset.key
-                    Column(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) PoolGold else PoolCard)
-                            .border(1.dp, if (selected) PoolGold else PoolBorder, RoundedCornerShape(12.dp))
-                            .clickable {
-                                activePreset = preset.key
-                                val oldById = slots.associateBy { it.slotId }
-                                slots = preset.slots.map { base ->
-                                    val prev = oldById[base.slotId]
-                                    if (prev != null) base.copy(accountLabel = prev.accountLabel, folderId = prev.folderId, usedGb = prev.usedGb) else base
-                                }
-                                feedback = "${preset.label} चुना गया।"
+                    CinemaCapsulePillOption(
+                        label = preset.shortLabel,
+                        selected = activePreset == preset.key,
+                        onClick = {
+                            activePreset = preset.key
+                            val oldById = slots.associateBy { it.slotId }
+                            slots = preset.slots.map { base ->
+                                val prev = oldById[base.slotId]
+                                if (prev != null) base.copy(accountLabel = prev.accountLabel, folderId = prev.folderId, usedGb = prev.usedGb) else base
                             }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = preset.shortLabel,
-                            color = if (selected) PoolDarkInk else PoolText,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = preset.bestFor,
-                            color = if (selected) PoolDarkInk.copy(alpha = 0.8f) else PoolMuted,
-                            fontSize = 9.5.sp,
-                            maxLines = 1
-                        )
-                    }
+                            feedback = "${preset.label} चुना गया।"
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
+            }
+
+            // Honest compact privacy note
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Outlined.Lock, null, tint = PoolGreen, modifier = Modifier.size(12.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "AES-256-GCM निजी · 90% पर ऑटो-स्विच · कैश 512 MB · लिंक/ID पेस्ट करें या OAuth (`drive.file`)",
+                    color = PoolMuted,
+                    fontSize = 10.sp,
+                    lineHeight = 13.5.sp
+                )
             }
 
             // Slot cards
@@ -515,9 +504,9 @@ fun GDriveStoragePoolDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(PoolCard)
-                        .border(1.dp, if (slot.isLinked) PoolGreen.copy(alpha = 0.45f) else PoolBorder, RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(CinemaUiPalette.Card)
+                        .border(1.dp, if (slot.isLinked) PoolGreen.copy(alpha = 0.45f) else PoolBorder, RoundedCornerShape(18.dp))
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
@@ -526,13 +515,13 @@ fun GDriveStoragePoolDialog(
                             Text(
                                 text = "${idx + 1}. ${slot.title}",
                                 color = PoolText,
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${slot.rootFolder}/ · ${slot.subfolders.size} सबफ़ोल्डर · ${String.format(Locale.US, "%.0f", slot.safeQuotaGb)} GB सुरक्षित",
+                                text = "${slot.rootFolder}/ · ${slot.subfolders.size} सबफ़ोल्डर · ${String.format(Locale.US, "%.0f", slot.safeQuotaGb)} GB",
                                 color = PoolCyan,
                                 fontSize = 10.sp,
                                 maxLines = 1
@@ -554,51 +543,29 @@ fun GDriveStoragePoolDialog(
                         }
                     }
 
-                    OutlinedTextField(
+                    CinemaCapsuleInput(
                         value = slot.accountLabel,
                         onValueChange = { v ->
                             slots = slots.map { if (it.slotId == slot.slotId) it.copy(accountLabel = v) else it }
                         },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        placeholder = { Text("Gmail लेबल (वैकल्पिक — सिर्फ़ आपकी पहचान हेतु)", color = PoolMuted, fontSize = 11.sp) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = PoolBg,
-                            unfocusedContainerColor = PoolBg,
-                            focusedBorderColor = PoolGold,
-                            unfocusedBorderColor = PoolBorder,
-                            focusedTextColor = PoolText,
-                            unfocusedTextColor = PoolText,
-                            cursorColor = PoolGold
-                        )
+                        placeholder = "Gmail लेबल (वैकल्पिक — पहचान हेतु)",
+                        accent = PoolGold
                     )
 
-                    OutlinedTextField(
+                    CinemaCapsuleInput(
                         value = slot.folderId,
                         onValueChange = { v ->
                             slots = slots.map { if (it.slotId == slot.slotId) it.copy(folderId = v) else it }
                         },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        placeholder = { Text("Drive Folder लिंक या ID पेस्ट करें...", color = PoolMuted, fontSize = 11.sp) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = PoolBg,
-                            unfocusedContainerColor = PoolBg,
-                            focusedBorderColor = PoolCyan,
-                            unfocusedBorderColor = PoolBorder,
-                            focusedTextColor = PoolText,
-                            unfocusedTextColor = PoolText,
-                            cursorColor = PoolCyan
-                        )
+                        placeholder = "Drive Folder लिंक या ID पेस्ट करें...",
+                        accent = PoolCyan
                     )
 
                     if (isExpanded) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(PoolBg)
                                 .padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -612,79 +579,60 @@ fun GDriveStoragePoolDialog(
                 }
             }
 
-            // Add extra drive slot (6+)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(PoolCard)
-                    .border(1.dp, PoolCyan.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                    .clickable {
-                        val n = slots.size + 1
-                        slots = slots + GDriveStoragePoolManager.SlotConfig(
-                            slotId = "slot_$n",
-                            role = "extra_storage",
-                            title = "अतिरिक्त ड्राइव $n",
-                            rootFolder = "CineCode_Extra_$n",
-                            subfolders = listOf("backups", "exports")
-                        )
-                    }
-                    .padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Icon(Icons.Outlined.Add, null, tint = PoolCyan, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("अतिरिक्त Google Drive स्लॉट जोड़ें (6+)", color = PoolCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
+            // Animated capsule button: Add extra drive slot (6+)
+            CinemaCapsuleButton(
+                text = "अतिरिक्त Google Drive स्लॉट जोड़ें (6+)",
+                icon = Icons.Outlined.Add,
+                style = CapsuleStyle.CYAN,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val n = slots.size + 1
+                    slots = slots + GDriveStoragePoolManager.SlotConfig(
+                        slotId = "slot_$n",
+                        role = "extra_storage",
+                        title = "अतिरिक्त ड्राइव $n",
+                        rootFolder = "CineCode_Extra_$n",
+                        subfolders = listOf("backups", "exports")
+                    )
+                }
+            )
 
             if (feedback.isNotBlank()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
                     Icon(Icons.Default.Check, null, tint = PoolGreen, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(5.dp))
                     Text(feedback, color = PoolGreen, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                 }
             }
 
-            Spacer(Modifier.height(2.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(PoolCard)
-                        .border(1.dp, PoolBorder, RoundedCornerShape(12.dp))
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("बंद करें", color = PoolMuted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Brush.horizontalGradient(listOf(PoolGold, PoolAmber)))
-                        .clickable {
-                            val newState = GDriveStoragePoolManager.PoolState(
-                                activePreset = activePreset,
-                                slots = slots
-                            )
-                            GDriveStoragePoolManager.save(context, newState)
-                            val linked = GDriveStoragePoolManager.load(context).linkedCount
-                            feedback = "सुरक्षित सेव व सिंक ($linked/${slots.size} जुड़े हुए)।"
-                            onSaved()
-                        }
-                        .padding(vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(Icons.Default.Check, null, tint = PoolDarkInk, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("सुरक्षित सेव करें", color = PoolDarkInk, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                }
+                CinemaCapsuleButton(
+                    text = "बंद करें",
+                    style = CapsuleStyle.GHOST,
+                    onClick = onDismiss
+                )
+                CinemaCapsuleButton(
+                    text = "सुरक्षित सेव करें",
+                    icon = Icons.Default.Check,
+                    style = CapsuleStyle.GOLD,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        val newState = GDriveStoragePoolManager.PoolState(
+                            activePreset = activePreset,
+                            slots = slots
+                        )
+                        GDriveStoragePoolManager.save(context, newState)
+                        val linked = GDriveStoragePoolManager.load(context).linkedCount
+                        feedback = "सुरक्षित सेव व सिंक ($linked/${slots.size} जुड़े हुए)।"
+                        onSaved()
+                    }
+                )
             }
         }
     }

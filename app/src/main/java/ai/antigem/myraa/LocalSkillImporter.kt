@@ -782,17 +782,17 @@ object LocalSkillImporter {
     }
 }
 
-private val SkillBg = Color(0xFF0B0E16)
-private val SkillCard = Color(0xFF141926)
-private val SkillBorder = Color(0xFF263044)
-private val SkillGold = Color(0xFFF5A623)
-private val SkillAmber = Color(0xFFD97706)
-private val SkillCyan = Color(0xFF38BDF8)
-private val SkillGreen = Color(0xFF34D399)
-private val SkillRed = Color(0xFFF87171)
-private val SkillText = Color(0xFFF4F6FB)
-private val SkillMuted = Color(0xFF9AA4B8)
-private val SkillDarkInk = Color(0xFF0B0E16)
+private val SkillBg get() = CinemaUiPalette.Bg
+private val SkillCard get() = CinemaUiPalette.Card
+private val SkillBorder get() = CinemaUiPalette.Border
+private val SkillGold get() = CinemaUiPalette.Gold
+private val SkillAmber get() = CinemaUiPalette.Amber
+private val SkillCyan get() = CinemaUiPalette.Cyan
+private val SkillGreen get() = CinemaUiPalette.Green
+private val SkillRed get() = CinemaUiPalette.Red
+private val SkillText get() = CinemaUiPalette.Text
+private val SkillMuted get() = CinemaUiPalette.Muted
+private val SkillDarkInk get() = CinemaUiPalette.DarkInk
 
 /**
  * Compact Settings card shown at the top of Settings -> Skills & Plugins -> Skills tab.
@@ -851,66 +851,38 @@ fun LocalSkillsManagerCard(onSkillsChanged: () -> Unit = {}) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Brush.horizontalGradient(listOf(SkillGold, SkillAmber)))
-                    .clickable { showImportDialog = true }
-                    .padding(horizontal = 10.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Icon(Icons.Outlined.UploadFile, null, tint = SkillDarkInk, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "फ़ोन से स्किल जोड़ें",
-                    color = SkillDarkInk,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(SkillBg)
-                    .border(1.dp, SkillCyan.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                    .clickable(enabled = !isBackingUp) {
-                        isBackingUp = true
-                        feedback = ""
-                        isError = false
-                        scope.launch {
-                            LocalSkillImporter.exportBackupZip(context)
-                                .onSuccess { dest ->
-                                    feedback = "बैकअप सेव: $dest"
-                                    isError = false
-                                }
-                                .onFailure { err ->
-                                    feedback = err.message ?: "बैकअप विफल रहा।"
-                                    isError = true
-                                }
-                            isBackingUp = false
-                        }
+            CinemaCapsuleButton(
+                text = "फ़ोन से स्किल जोड़ें",
+                icon = Icons.Outlined.UploadFile,
+                style = CapsuleStyle.GOLD,
+                modifier = Modifier.weight(1f),
+                height = 38.dp,
+                onClick = { showImportDialog = true }
+            )
+            CinemaCapsuleButton(
+                text = if (isBackingUp) "बैकअप..." else "बैकअप (.zip)",
+                icon = Icons.Outlined.Backup,
+                style = CapsuleStyle.CYAN,
+                enabled = !isBackingUp,
+                height = 38.dp,
+                onClick = {
+                    isBackingUp = true
+                    feedback = ""
+                    isError = false
+                    scope.launch {
+                        LocalSkillImporter.exportBackupZip(context)
+                            .onSuccess { dest ->
+                                feedback = "बैकअप सेव: $dest"
+                                isError = false
+                            }
+                            .onFailure { err ->
+                                feedback = err.message ?: "बैकअप विफल रहा।"
+                                isError = true
+                            }
+                        isBackingUp = false
                     }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (isBackingUp) {
-                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = SkillCyan)
-                } else {
-                    Icon(Icons.Outlined.Backup, null, tint = SkillCyan, modifier = Modifier.size(16.dp))
                 }
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    text = "बैकअप (.zip)",
-                    color = SkillCyan,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
-            }
+            )
         }
 
         if (feedback.isNotBlank()) {
@@ -1061,27 +1033,30 @@ fun LocalSkillImportDialog(
         },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(SkillBg)
-                .border(1.dp, SkillBorder, RoundedCornerShape(22.dp))
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(11.dp)
+        CinemaAnimatedDialogCard(
+            horizontalPadding = 16.dp,
+            modifier = Modifier.verticalScroll(rememberScrollState())
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.AutoAwesome, null, tint = SkillGold, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CinemaUiPalette.Capsule)
+                        .background(SkillGold.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.AutoAwesome, null, tint = SkillGold, modifier = Modifier.size(17.dp))
+                }
+                Spacer(Modifier.width(9.dp))
                 Text(
-                    text = "लोकल स्किल जोड़ें",
+                    text = "लोकल स्किल / नोटबुक जोड़ें",
                     color = SkillText,
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
+                CinemaPulseBadge(label = "25 MB", active = preview != null)
+                Spacer(Modifier.width(4.dp))
                 IconButton(
                     onClick = {
                         LocalSkillImporter.discardPreview(preview)
@@ -1093,49 +1068,36 @@ fun LocalSkillImportDialog(
                 }
             }
 
-            // Security badge
+            // Compact Security pill
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(SkillCard)
-                    .border(1.dp, SkillBorder, RoundedCornerShape(10.dp))
-                    .padding(10.dp),
+                    .clip(CinemaUiPalette.Capsule)
+                    .background(CinemaUiPalette.Card)
+                    .border(1.dp, SkillBorder, CinemaUiPalette.Capsule)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Outlined.Security, null, tint = SkillGreen, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Outlined.Security, null, tint = SkillGreen, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "सुरक्षित जाँच: .zip / SKILL.md / .ipynb / .md / .txt / .json · अधिकतम 25 MB · Zip-Slip सुरक्षा चालू",
+                    text = ".zip · SKILL.md · .ipynb · .md · .txt · .json · Zip-Slip सुरक्षित",
                     color = SkillMuted,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp
-                )
-            }
-
-            // Pick file button
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(SkillCard)
-                    .border(1.dp, SkillGold.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                    .clickable(enabled = !isBusy) { docPicker.launch(arrayOf("*/*")) }
-                    .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Icon(Icons.Outlined.UploadFile, null, tint = SkillGold, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (preview == null) "फ़ोन से स्किल फ़ाइल चुनें" else "दूसरी फ़ाइल चुनें (${preview!!.sourceFileName})",
-                    color = SkillGold,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 10.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+
+            // Animated capsule file picker button
+            CinemaCapsuleButton(
+                text = if (preview == null) "फ़ोन से स्किल / नोटबुक चुनें" else "दूसरी फ़ाइल (${preview!!.sourceFileName})",
+                icon = Icons.Outlined.UploadFile,
+                style = CapsuleStyle.CYAN,
+                enabled = !isBusy,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { docPicker.launch(arrayOf("*/*")) }
+            )
 
             if (isBusy) {
                 Row(
@@ -1157,11 +1119,11 @@ fun LocalSkillImportDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(SkillCard)
-                        .border(1.dp, SkillBorder, RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(CinemaUiPalette.Card)
+                        .border(1.dp, SkillBorder, RoundedCornerShape(16.dp))
                         .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
                         text = "प्रीव्यू: ${p.fileCount} फ़ाइलें · ${LocalSkillImporter.formatBytes(p.totalBytes)}",
@@ -1173,56 +1135,33 @@ fun LocalSkillImportDialog(
                         Text(
                             text = "SKILL.md अपने आप सही फ़ॉर्मैट में तैयार किया जाएगा।",
                             color = SkillGreen,
-                            fontSize = 11.sp
+                            fontSize = 10.5.sp
                         )
                     }
                     if (p.hasExistingLocal) {
                         Text(
-                            text = "इस नाम की लोकल स्किल पहले से है — सेव करने पर वह अपडेट हो जाएगी।",
+                            text = "इस नाम की लोकल स्किल पहले से है — सेव करने पर अपडेट हो जाएगी।",
                             color = SkillGold,
-                            fontSize = 11.sp
+                            fontSize = 10.5.sp
                         )
                     }
                 }
 
-                OutlinedTextField(
+                CinemaCapsuleInput(
                     value = nameInput,
                     onValueChange = { nameInput = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("स्किल का नाम", color = SkillMuted, fontSize = 11.5.sp) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = SkillCard,
-                        unfocusedContainerColor = SkillCard,
-                        focusedBorderColor = SkillGold,
-                        unfocusedBorderColor = SkillBorder,
-                        focusedTextColor = SkillText,
-                        unfocusedTextColor = SkillText,
-                        cursorColor = SkillGold
-                    )
+                    placeholder = "स्किल का नाम...",
+                    accent = SkillGold
                 )
 
-                OutlinedTextField(
+                CinemaCapsuleInput(
                     value = descInput,
                     onValueChange = { descInput = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("संक्षिप्त विवरण", color = SkillMuted, fontSize = 11.5.sp) },
-                    minLines = 2,
-                    maxLines = 3,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = SkillCard,
-                        unfocusedContainerColor = SkillCard,
-                        focusedBorderColor = SkillGold,
-                        unfocusedBorderColor = SkillBorder,
-                        focusedTextColor = SkillText,
-                        unfocusedTextColor = SkillText,
-                        cursorColor = SkillGold
-                    )
+                    placeholder = "संक्षिप्त विवरण...",
+                    accent = SkillCyan
                 )
 
-                Text("कैटेगरी चुनें", color = SkillMuted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                Text("कैटेगरी चुनें", color = SkillMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1230,22 +1169,12 @@ fun LocalSkillImportDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     LocalSkillImporter.CATEGORY_OPTIONS.forEach { (code, label) ->
-                        val active = category == code
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (active) SkillGold else SkillCard)
-                                .border(1.dp, if (active) SkillGold else SkillBorder, RoundedCornerShape(10.dp))
-                                .clickable { category = code }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (active) SkillDarkInk else SkillText,
-                                fontSize = 11.5.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
-                            )
-                        }
+                        CinemaCapsulePillOption(
+                            label = label,
+                            selected = category == code,
+                            onClick = { category = code },
+                            height = 32.dp
+                        )
                     }
                 }
 
@@ -1253,52 +1182,41 @@ fun LocalSkillImportDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(SkillCard)
-                            .border(1.dp, SkillBorder, RoundedCornerShape(12.dp))
-                            .clickable(enabled = !isBusy) {
-                                LocalSkillImporter.discardPreview(preview)
-                                onDismiss()
-                            }
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("रद्द करें", color = SkillMuted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Brush.horizontalGradient(listOf(SkillGold, SkillAmber)))
-                            .clickable(enabled = !isBusy) {
-                                isBusy = true
-                                errorMsg = ""
-                                scope.launch {
-                                    LocalSkillImporter.installPreparedSkill(
-                                        context = context,
-                                        preview = p,
-                                        customName = nameInput,
-                                        customDescription = descInput,
-                                        category = category
-                                    ).onSuccess { installed ->
-                                        preview = null
-                                        onImported(installed)
-                                    }.onFailure { err ->
-                                        errorMsg = err.message ?: "स्किल सेव करने में त्रुटि आई।"
-                                    }
-                                    isBusy = false
+                    CinemaCapsuleButton(
+                        text = "रद्द करें",
+                        style = CapsuleStyle.GHOST,
+                        enabled = !isBusy,
+                        onClick = {
+                            LocalSkillImporter.discardPreview(preview)
+                            onDismiss()
+                        }
+                    )
+                    CinemaCapsuleButton(
+                        text = "स्किल इंस्टॉल करें",
+                        icon = Icons.Default.Check,
+                        style = CapsuleStyle.GOLD,
+                        enabled = !isBusy,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            isBusy = true
+                            errorMsg = ""
+                            scope.launch {
+                                LocalSkillImporter.installPreparedSkill(
+                                    context = context,
+                                    preview = p,
+                                    customName = nameInput,
+                                    customDescription = descInput,
+                                    category = category
+                                ).onSuccess { installed ->
+                                    preview = null
+                                    onImported(installed)
+                                }.onFailure { err ->
+                                    errorMsg = err.message ?: "स्किल सेव करने में त्रुटि आई।"
                                 }
+                                isBusy = false
                             }
-                            .padding(vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(Icons.Default.Check, null, tint = SkillDarkInk, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("स्किल इंस्टॉल करें", color = SkillDarkInk, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                    }
+                        }
+                    )
                 }
             }
         }
