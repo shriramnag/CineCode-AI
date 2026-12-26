@@ -1,5 +1,6 @@
 .env
 .cache/
+temp_edit_cache/
 *.part
 __pycache__/
 *.py[cod]

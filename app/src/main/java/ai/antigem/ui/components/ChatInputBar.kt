@@ -647,6 +647,20 @@ fun ChatInputBar(
     val familyColor = if (selectedModel.family == ModelFamily.CLAUDE) ClaudeTerracotta else GeminiBlue
     val fileLinkHandler = LocalFileLinkHandler.current
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
+    var skillImportAttachment by remember { mutableStateOf<ChatAttachment?>(null) }
+
+    skillImportAttachment?.let { skAtt ->
+        ai.antigem.myraa.LocalSkillImportDialog(
+            initialUri = skAtt.localUri?.let { runCatching { Uri.parse(it) }.getOrNull() },
+            initialPath = skAtt.path.takeIf { it.isNotBlank() },
+            initialName = skAtt.name,
+            onDismiss = { skillImportAttachment = null },
+            onImported = { sk ->
+                skillImportAttachment = null
+                Toast.makeText(context, "स्किल जुड़ गई: ${sk.name}", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
     // lines of the typed text (all of them, also those scrolled out of the 6-line box): the expand button from 3 on
     var textLineCount by remember { mutableIntStateOf(0) }
     val showExpandButton = expanded || textLineCount >= 3
@@ -1220,6 +1234,21 @@ fun ChatInputBar(
                                             }
                                         }
 
+                                        val canSaveAsSkill = !isImg && !att.isAudio &&
+                                            ai.antigem.myraa.LocalSkillImporter.isSupportedFileName(att.name.ifBlank { att.path })
+                                        if (canSaveAsSkill) {
+                                            IconButton(
+                                                onClick = { skillImportAttachment = att },
+                                                modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(24.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.AutoAwesome,
+                                                    contentDescription = "स्किल में सेव करें",
+                                                    tint = Color(0xFFF5A623),
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
                                         Spacer(modifier = Modifier.width(2.dp))
                                         IconButton(
                                             onClick = { onRemoveAttachment(att.id) },

@@ -1,0 +1,4 @@
+temp_plugin_cache/
+*.part
+__pycache__/
+*.py[cod]
