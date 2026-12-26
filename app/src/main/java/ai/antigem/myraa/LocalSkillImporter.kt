@@ -103,7 +103,7 @@ object LocalSkillImporter {
     private const val META_FILE = "meta.json"
     private const val BACKUP_SUBDIR = "CineCode-Skills"
 
-    val SUPPORTED_EXTENSIONS: Set<String> = setOf("zip", "md", "txt", "json")
+    val SUPPORTED_EXTENSIONS: Set<String> = setOf("zip", "md", "txt", "json", "ipynb")
     val CATEGORY_OPTIONS: List<Pair<String, String>> = listOf(
         "general" to "सामान्य",
         "horror" to "हॉरर",
@@ -170,7 +170,7 @@ object LocalSkillImporter {
 
     fun slugify(raw: String): String {
         val base = raw.lowercase(Locale.ROOT)
-            .replace(Regex("\\.(zip|md|txt|json)$"), "")
+            .replace(Regex("\\.(zip|md|txt|json|ipynb)$"), "")
             .replace(Regex("[^a-z0-9]+"), "-")
             .trim('-')
             .take(48)
@@ -456,7 +456,7 @@ object LocalSkillImporter {
     ): SkillPreview {
         val ext = displayName.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (ext !in SUPPORTED_EXTENSIONS) {
-            throw IllegalArgumentException("केवल .zip, SKILL.md, .md, .txt और .json फ़ाइलें समर्थित हैं।")
+            throw IllegalArgumentException("केवल .zip, SKILL.md, .md, .txt, .json और .ipynb फ़ाइलें समर्थित हैं।")
         }
 
         val contentDir = File(stagingBase, "content").apply { mkdirs() }
@@ -498,7 +498,15 @@ object LocalSkillImporter {
             val destOriginal = File(contentDir, displayName)
             tempInput.copyTo(destOriginal, overwrite = true)
 
-            if (ext == "json") {
+            if (ext == "ipynb") {
+                val nbObj = runCatching { JSONObject(rawText) }.getOrNull()
+                    ?: throw IllegalArgumentException("नोटबुक (.ipynb) का JSON फ़ॉर्मैट सही नहीं है।")
+                val cells = nbObj.optJSONArray("cells")
+                    ?: throw IllegalArgumentException("यह वैध Jupyter/Kaggle नोटबुक नहीं है (`cells` नहीं मिला)।")
+                category = "editing"
+                desc = "Kaggle/Colab नोटबुक टेम्पलेट ($displayName) · ${cells.length()} सेल्स।"
+                generated = true
+            } else if (ext == "json") {
                 val parsedObj = runCatching { JSONObject(rawText) }.getOrNull()
                 if (parsedObj != null) {
                     parsedObj.optString("name").takeIf { it.isNotBlank() }?.let { name = it }
@@ -579,6 +587,16 @@ object LocalSkillImporter {
             dest.mkdirs()
 
             preview.stagingDir.copyRecursively(dest, overwrite = true)
+
+            // Also store uploaded Kaggle/Colab `.ipynb` templates cleanly in `$HOME/.config/cinecode/kaggle_notebooks/`
+            val srcExt = preview.sourceFileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+            if (srcExt == "ipynb") {
+                val srcNb = File(dest, preview.sourceFileName)
+                if (srcNb.isFile) {
+                    val nbDir = File(homeDir(context), ".config/cinecode/kaggle_notebooks").apply { mkdirs() }
+                    srcNb.copyTo(File(nbDir, "$id.ipynb"), overwrite = true)
+                }
+            }
 
             // Guarantee SKILL.md exists at root
             val skillMd = File(dest, "SKILL.md")
@@ -822,7 +840,7 @@ fun LocalSkillsManagerCard(onSkillsChanged: () -> Unit = {}) {
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = ".zip · SKILL.md · .md · .txt · .json (25 MB सीमा)",
+                    text = ".zip · SKILL.md · .ipynb · .md · .txt · .json (25 MB सीमा)",
                     color = SkillMuted,
                     fontSize = 11.sp
                 )
@@ -1088,7 +1106,7 @@ fun LocalSkillImportDialog(
                 Icon(Icons.Outlined.Security, null, tint = SkillGreen, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "सुरक्षित जाँच: .zip / SKILL.md / .md / .txt / .json · अधिकतम 25 MB · Zip-Slip सुरक्षा चालू",
+                    text = "सुरक्षित जाँच: .zip / SKILL.md / .ipynb / .md / .txt / .json · अधिकतम 25 MB · Zip-Slip सुरक्षा चालू",
                     color = SkillMuted,
                     fontSize = 11.sp,
                     lineHeight = 15.sp
