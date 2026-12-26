@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.27 (beta) · 2026-12-26
+
+1. merge: multi-user Kaggle Dual T4 GPU Video Bridge (3-mode selector, chat prompt, SKILL.md, 3 rebranded notebooks & encrypted Settings UI)
+2. merge: Google Drive Storage Pool (1/3/5/6+ presets, encrypted Settings UI, >=90% auto-switch & OAuth folder provisioner)
+3. merge: local skill importer (.zip/.md/.txt/.json, backup to Download/CineCode-Skills) + Google Drive on-demand asset & plugin streamers
+4. merge: Free Assets & Auto-Audio/Transition module (Pixabay + Freesound CC0, 11 folders, 24h cache, encrypted Settings API keys UI)
+5. merge: browser multi-account session fix, tab & cookie persistence, device browser bridge & live WebView sync
+6. merge: MYRAA voice upgrade (Jarvis->MYRAA UI, Gemini Live compression/resumption/goAway/auto-reconnect, 3-tier voice router & barge-in)
+
 ## 2.0.9-beta.26 (beta) · 2026-12-26
 
 1. merge: Google Drive Storage Pool (1/3/5/6+ presets, encrypted Settings UI, >=90% auto-switch & OAuth folder provisioner)
