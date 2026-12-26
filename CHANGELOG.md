@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.30 (beta) · 2026-12-26
+
+1. fix(ui): resolve Brush/Color BorderStroke type mismatch in SettingsDialog.kt
+2. merge: compact gold-pill Video Generator Bridge UI [Flow | Kaggle T4 | दोनों], slim URL pill & direct SKILL.md/.ipynb/.zip upload
+3. merge: cinecode_core (immutable identity, 3-layer FTS5 memory, critic, checkpoints, HITL gate, scheduler, 2050 registry) & research-first Hindi script engine
+4. merge: multi-user Kaggle Dual T4 GPU Video Bridge (3-mode selector, chat prompt, SKILL.md, 3 rebranded notebooks & encrypted Settings UI)
+5. merge: Google Drive Storage Pool (1/3/5/6+ presets, encrypted Settings UI, >=90% auto-switch & OAuth folder provisioner)
+6. merge: local skill importer (.zip/.md/.txt/.json, backup to Download/CineCode-Skills) + Google Drive on-demand asset & plugin streamers
+
 ## 2.0.9-beta.29 (beta) · 2026-12-26
 
 1. merge: compact gold-pill Video Generator Bridge UI [Flow | Kaggle T4 | दोनों], slim URL pill & direct SKILL.md/.ipynb/.zip upload
