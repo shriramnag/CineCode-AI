@@ -208,18 +208,18 @@ object KaggleVideoBridgeManager {
     fun badge(context: Context): String = load(context).badgeLabel
 }
 
-private val KbBg = Color(0xFF0E121B)
-private val KbPillBg = Color(0xFF171D2B)
-private val KbBorder = Color(0xFF2B354B)
-private val KbGold = Color(0xFFF5A623)
-private val KbAmber = Color(0xFFD97706)
-private val KbGoldRim = Color(0xFFFCD34D)
-private val KbCyan = Color(0xFF38BDF8)
-private val KbGreen = Color(0xFF34D399)
-private val KbRed = Color(0xFFF87171)
-private val KbText = Color(0xFFF4F6FB)
-private val KbMuted = Color(0xFF94A0B8)
-private val KbDarkInk = Color(0xFF0B0E16)
+private val KbBg get() = CinemaUiPalette.Bg
+private val KbPillBg get() = CinemaUiPalette.PillBg
+private val KbBorder get() = CinemaUiPalette.Border
+private val KbGold get() = CinemaUiPalette.Gold
+private val KbAmber get() = CinemaUiPalette.Amber
+private val KbGoldRim get() = CinemaUiPalette.GoldRim
+private val KbCyan get() = CinemaUiPalette.Cyan
+private val KbGreen get() = CinemaUiPalette.Green
+private val KbRed get() = CinemaUiPalette.Red
+private val KbText get() = CinemaUiPalette.Text
+private val KbMuted get() = CinemaUiPalette.Muted
+private val KbDarkInk get() = CinemaUiPalette.DarkInk
 private val CapsuleShape = RoundedCornerShape(50)
 
 /**

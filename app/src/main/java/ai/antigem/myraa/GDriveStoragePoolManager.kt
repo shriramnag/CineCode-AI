@@ -393,17 +393,17 @@ object GDriveStoragePoolManager {
     fun statusBadge(context: Context): String = load(context).summaryBadge
 }
 
-private val PoolBg = Color(0xFF0B0E16)
-private val PoolCard = Color(0xFF141926)
-private val PoolBorder = Color(0xFF263044)
-private val PoolGold = Color(0xFFF5A623)
-private val PoolAmber = Color(0xFFD97706)
-private val PoolCyan = Color(0xFF38BDF8)
-private val PoolGreen = Color(0xFF34D399)
-private val PoolRed = Color(0xFFF87171)
-private val PoolText = Color(0xFFF4F6FB)
-private val PoolMuted = Color(0xFF9AA4B8)
-private val PoolDarkInk = Color(0xFF0B0E16)
+private val PoolBg get() = CinemaUiPalette.Bg
+private val PoolCard get() = CinemaUiPalette.Card
+private val PoolBorder get() = CinemaUiPalette.Border
+private val PoolGold get() = CinemaUiPalette.Gold
+private val PoolAmber get() = CinemaUiPalette.Amber
+private val PoolCyan get() = CinemaUiPalette.Cyan
+private val PoolGreen get() = CinemaUiPalette.Green
+private val PoolRed get() = CinemaUiPalette.Red
+private val PoolText get() = CinemaUiPalette.Text
+private val PoolMuted get() = CinemaUiPalette.Muted
+private val PoolDarkInk get() = CinemaUiPalette.DarkInk
 
 @Composable
 fun GDriveStoragePoolDialog(

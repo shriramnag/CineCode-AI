@@ -20,7 +20,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import ai.antigem.myraa.rememberGlowPalette
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -2382,7 +2384,7 @@ fun ChatScreen(
                             val activeTitle = currentConv?.title?.takeIf {
                                 it.isNotBlank() && it != "New Chat" && it != "Conversation"
                             }
-                            listTitle ?: activeTitle ?: currentConv?.title?.takeIf { it.isNotBlank() } ?: L.chat.screen.antigravityChat
+                            listTitle ?: activeTitle ?: currentConv?.title?.takeIf { it.isNotBlank() } ?: "CineCode-AI"
                         }
 
                         val isChatStarted = messages.isNotEmpty()
@@ -2450,6 +2452,7 @@ fun ChatScreen(
                             }
                             }
                             Spacer(modifier = Modifier.width(10.dp))
+                            val topGlowPalette = rememberGlowPalette()
                             Box {
                                 // before the chat starts a tap picks the project; after, it shows the agents' status
                                 Row(
@@ -2457,7 +2460,14 @@ fun ChatScreen(
                                         .a11yMinTouchTarget(LocalTalkBackOn.current && (!isChatStarted || showStatusDot))
                                         .widthIn(max = 150.dp)
                                         .clip(RoundedCornerShape(50))
-                                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                                        .background(topGlowPalette.pillBg.copy(alpha = 0.88f))
+                                        .border(
+                                            width = 1.dp,
+                                            brush = topGlowPalette.glowBrush(
+                                                alpha = if (isAnyGenerationOrTaskActive) 0.88f else topGlowPalette.idleBorderAlpha
+                                            ),
+                                            shape = RoundedCornerShape(50)
+                                        )
                                         // nothing to open (chat started, no status dot): plain text for TalkBack, not a "disabled" button
                                         .then(
                                             if (!isChatStarted || showStatusDot) Modifier.clickable(

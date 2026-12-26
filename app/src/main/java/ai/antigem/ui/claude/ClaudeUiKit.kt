@@ -1,9 +1,14 @@
 package ai.antigem.ui.claude
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,12 +29,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import ai.antigem.myraa.rememberGlowPalette
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -149,26 +158,54 @@ fun ControlChip(
     onLongClick: (() -> Unit)? = null,
     onLongClickLabel: String? = null
 ) {
+    val palette = rememberGlowPalette()
+    val interactive = onClick != null || onLongClick != null
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (interactive && pressed) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessHigh),
+        label = "chip_scale"
+    )
+    val pillShape = RoundedCornerShape(50)
+    val borderStroke = if (highlighted) {
+        BorderStroke(1.15.dp, palette.glowBrush(alpha = 0.78f))
+    } else {
+        BorderStroke(1.dp, palette.border.copy(alpha = 0.65f))
+    }
     Surface(
         // TalkBack on: a tappable chip is at least 48dp (nothing changes otherwise)
-        modifier = modifier.a11yMinTouchTarget(LocalTalkBackOn.current && (onClick != null || onLongClick != null)).clip(RoundedCornerShape(14.dp)).then(
-            when {
-                onLongClick != null -> Modifier.combinedClickable(
-                    onLongClickLabel = onLongClickLabel,
-                    onLongClick = onLongClick,
-                    onClick = { onClick?.invoke() }
-                )
-                onClick != null -> Modifier.clickable { onClick() }
-                else -> Modifier
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
             }
-        ),
-        shape = RoundedCornerShape(14.dp),
+            .a11yMinTouchTarget(LocalTalkBackOn.current && interactive)
+            .clip(pillShape)
+            .then(
+                when {
+                    onLongClick != null -> Modifier.combinedClickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onLongClickLabel = onLongClickLabel,
+                        onLongClick = onLongClick,
+                        onClick = { onClick?.invoke() }
+                    )
+                    onClick != null -> Modifier.clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = { onClick() }
+                    )
+                    else -> Modifier
+                }
+            ),
+        shape = pillShape,
         // the tint mixed onto the background, solid: over a theme's wallpaper a see-through tint let the picture
         // show through and the chip's text got hard to read (OpenCode's green Thinking chip on Mountain Mist)
         color = if (highlighted) color.copy(alpha = 0.14f).compositeOver(MaterialTheme.colorScheme.background) else MaterialTheme.colorScheme.background,
-        border = BorderStroke(1.dp, if (highlighted) color.copy(alpha = 0.45f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+        border = borderStroke
     ) {
-        Row(Modifier.padding(horizontal = 9.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
                 Icon(icon, null, tint = color, modifier = Modifier.size(13.dp))
                 Spacer(Modifier.width(4.dp))

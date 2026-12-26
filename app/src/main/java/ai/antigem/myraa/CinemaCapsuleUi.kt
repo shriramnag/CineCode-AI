@@ -42,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,19 +60,19 @@ import androidx.compose.ui.unit.sp
  * and fade+scale dialog entrance — GPU-accelerated and safe for 4GB RAM Android phones.
  */
 object CinemaUiPalette {
-    val Bg = Color(0xFF0E121B)
-    val Card = Color(0xFF141A26)
-    val PillBg = Color(0xFF171D2B)
-    val Border = Color(0xFF2B354B)
-    val Gold = Color(0xFFF5A623)
-    val Amber = Color(0xFFD97706)
-    val GoldRim = Color(0xFFFCD34D)
-    val Cyan = Color(0xFF38BDF8)
-    val Green = Color(0xFF34D399)
-    val Red = Color(0xFFF87171)
-    val Text = Color(0xFFF4F6FB)
-    val Muted = Color(0xFF94A0B8)
-    val DarkInk = Color(0xFF0B0E16)
+    val Bg get() = currentGlowPalette().bg
+    val Card get() = currentGlowPalette().card
+    val PillBg get() = currentGlowPalette().pillBg
+    val Border get() = currentGlowPalette().border
+    val Gold get() = currentGlowPalette().gold
+    val Amber get() = currentGlowPalette().amber
+    val GoldRim get() = currentGlowPalette().goldRim
+    val Cyan get() = currentGlowPalette().cyan
+    val Green get() = currentGlowPalette().green
+    val Red get() = currentGlowPalette().red
+    val Text get() = currentGlowPalette().text
+    val Muted get() = currentGlowPalette().muted
+    val DarkInk get() = currentGlowPalette().onAccent
     val Capsule = RoundedCornerShape(50)
 }
 
@@ -99,6 +98,9 @@ fun CinemaAnimatedDialogCard(
         label = "dialog_alpha"
     )
 
+    val palette = rememberGlowPalette()
+    val phase = rememberGlowPhase(enabled = true, durationMillis = 3600)
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -109,8 +111,8 @@ fun CinemaAnimatedDialogCard(
                 this.alpha = alpha
             }
             .clip(RoundedCornerShape(26.dp))
-            .background(CinemaUiPalette.Bg)
-            .border(1.dp, CinemaUiPalette.Border, RoundedCornerShape(26.dp))
+            .background(palette.bg)
+            .border(1.2.dp, palette.glowBrush(phase = phase, alpha = 0.72f), RoundedCornerShape(26.dp))
             .animateContentSize(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium))
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp),
@@ -136,22 +138,23 @@ fun CinemaCapsuleButton(
         label = "btn_scale"
     )
 
+    val palette = rememberGlowPalette()
     val bgModifier = when (style) {
         CapsuleStyle.GOLD -> Modifier
-            .background(Brush.horizontalGradient(listOf(CinemaUiPalette.Gold, CinemaUiPalette.Amber)))
-            .border(1.dp, CinemaUiPalette.GoldRim.copy(alpha = 0.75f), CinemaUiPalette.Capsule)
+            .background(palette.goldFillBrush())
+            .border(1.dp, palette.goldRim.copy(alpha = 0.75f), CinemaUiPalette.Capsule)
         CapsuleStyle.CYAN -> Modifier
-            .background(CinemaUiPalette.Cyan.copy(alpha = 0.13f))
-            .border(1.dp, CinemaUiPalette.Cyan.copy(alpha = 0.6f), CinemaUiPalette.Capsule)
+            .background(palette.cyan.copy(alpha = 0.13f))
+            .border(1.dp, palette.cyan.copy(alpha = 0.6f), CinemaUiPalette.Capsule)
         CapsuleStyle.GHOST -> Modifier
-            .background(CinemaUiPalette.PillBg)
-            .border(1.dp, CinemaUiPalette.Border, CinemaUiPalette.Capsule)
+            .background(palette.pillBg)
+            .border(1.dp, palette.border, CinemaUiPalette.Capsule)
     }
 
     val fgColor = when (style) {
-        CapsuleStyle.GOLD -> CinemaUiPalette.DarkInk
-        CapsuleStyle.CYAN -> CinemaUiPalette.Cyan
-        CapsuleStyle.GHOST -> CinemaUiPalette.Muted
+        CapsuleStyle.GOLD -> palette.onAccent
+        CapsuleStyle.CYAN -> palette.cyan
+        CapsuleStyle.GHOST -> palette.muted
     }
 
     Row(
@@ -204,13 +207,14 @@ fun CinemaCapsulePillOption(
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessHigh),
         label = "pill_scale"
     )
+    val palette = rememberGlowPalette()
     val borderColor by animateColorAsState(
-        targetValue = if (selected) CinemaUiPalette.GoldRim else CinemaUiPalette.Border.copy(alpha = 0.7f),
+        targetValue = if (selected) palette.goldRim else palette.border.copy(alpha = 0.7f),
         animationSpec = tween(180),
         label = "pill_border"
     )
     val textColor by animateColorAsState(
-        targetValue = if (selected) CinemaUiPalette.DarkInk else CinemaUiPalette.Muted,
+        targetValue = if (selected) palette.onAccent else palette.muted,
         animationSpec = tween(180),
         label = "pill_text"
     )
@@ -225,7 +229,7 @@ fun CinemaCapsulePillOption(
             .clip(CinemaUiPalette.Capsule)
             .then(
                 if (selected) {
-                    Modifier.background(Brush.horizontalGradient(listOf(CinemaUiPalette.Gold, CinemaUiPalette.Amber)))
+                    Modifier.background(palette.goldFillBrush())
                 } else {
                     Modifier.background(Color.Transparent)
                 }

@@ -435,6 +435,38 @@ object BuiltInThemes {
     }
 
     /**
+     * CineCode-AI vibrant studio look ("Cinema Colorful"): deep violet-obsidian canvas with
+     * animated Gold -> Magenta/Violet -> Cyan capsule highlights.
+     */
+    private fun cinemaColorful(): AppTheme {
+        val m = mutableMapOf(
+            "background" to 0xFF0E0A1B, "surface" to 0xFF130E24, "card" to 0xFF191230, "surface_variant" to 0xFF231942,
+            "on_background" to 0xFFF8F6FF, "on_surface" to 0xFFF8F6FF, "on_surface_variant" to 0xFFB6AED6, "text_secondary" to 0xFFB6AED6,
+            "primary" to 0xFFF5A623, "on_primary" to 0xFF100B20, "primary_container" to 0xFF3A2518, "on_primary_container" to 0xFFFDE68A,
+            "secondary" to 0xFF06B6D4, "on_secondary" to 0xFF06161D, "secondary_container" to 0xFF102A3A, "on_secondary_container" to 0xFFBAE6FD,
+            "tertiary" to 0xFFEC4899, "on_tertiary" to 0xFF1D0915,
+            "accent_alt" to 0xFFA855F7, "inverse_primary" to 0xFFF5A623,
+            "success" to 0xFF4ADE80, "warning" to 0xFFFBBF24, "danger" to 0xFFFB7185, "info" to 0xFF06B6D4,
+            "error" to 0xFFE11D48, "on_error" to 0xFFFFFFFF,
+            "surface_container_lowest" to 0xFF090612, "surface_container_low" to 0xFF120D22, "surface_container" to 0xFF191230,
+            "surface_container_high" to 0xFF21183D, "surface_container_highest" to 0xFF2A204C,
+            "outline" to 0xFF4A3A7A, "outline_variant" to 0xFF2E234E, "border" to 0xFF3E2E68, "fill" to 0xFF231942,
+            "user_bubble" to 0xFF261C48, "thinking_bg" to 0xFF130E24, "warning_container" to 0xFF352414,
+            "inverse_surface" to 0xFF32275A, "inverse_on_surface" to 0xFFF8F6FF,
+            "accent_indigo" to 0xFFA855F7, "accent_teal" to 0xFF06B6D4, "accent_pink" to 0xFFEC4899,
+            "code_bg" to 0xFF0B0716, "code_text" to 0xFFF2EEFF,
+            "syntax_keyword" to 0xFFA855F7, "syntax_type" to 0xFF06B6D4, "syntax_string" to 0xFF4ADE80, "syntax_number" to 0xFFF5A623,
+            "syntax_comment" to 0xFF7B709E, "syntax_function" to 0xFF38BDF8, "syntax_annotation" to 0xFFEC4899,
+            "syntax_punctuation" to 0xFFD8D2F0, "syntax_tag" to 0xFFFB7185, "syntax_attribute" to 0xFFFBBF24
+        )
+        ThemeTokens.derive(m, m.keys.toSet(), true)
+        return AppTheme(
+            id = "cinema_colorful", name = "Cinema Colorful", dark = true, builtIn = true,
+            about = "Vibrant CineCode-AI studio with Gold, Magenta, Violet and Cyan glow accents.", colors = m
+        )
+    }
+
+    /**
      * Discord's dark look: greys sampled from the Discord app (made darker so the app's dimmed text stays readable),
      * blurple accent, yellow mentions. The colors below are set by hand; the IDE editor, the terminal and the soft
      * status fills are worked out from them.
@@ -556,6 +588,7 @@ object BuiltInThemes {
                 0xFF002B36, listOf(0xFF859900, 0xFFB58900, 0xFF2AA198, 0xFFD33682, 0xFF657B83, 0xFF268BD2, 0xFFCB4B16, 0xFF93A1A1)),
             // dark: the same
             cinemaObsidian(),
+            cinemaColorful(),
             discord(),
             seeded("obsidian", L.theme.appTheme.obsidian, L.theme.appTheme.refinedDeepBlackWithLayeredSurfaces, true,
                 0xFF0D0E12, 0xFF0D0E12, 0xFF16181D, 0xFF1F2229, 0xFFECEDF0, 0xFF9297A3,

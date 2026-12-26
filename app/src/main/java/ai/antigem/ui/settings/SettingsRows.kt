@@ -26,6 +26,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.antigem.myraa.GlowThemeMode
+import ai.antigem.myraa.rememberGlowPalette
 import ai.antigem.ui.components.bouncyVerticalScroll
 
 /**
@@ -79,24 +81,26 @@ fun SettingsRowList(
     }
 }
 
-/** Rows in one rounded card, split by thin dividers that start after the icon. */
+/** Rows in one rounded glass card (`24.dp`), split by thin dividers that start after the icon pill. */
 @Composable
 fun SettingsRowGroup(items: List<SettingsRowItem>, cardBg: Color) {
-    val shape = RoundedCornerShape(18.dp)
+    val palette = rememberGlowPalette()
+    val shape = RoundedCornerShape(24.dp)
+    val glassBg = if (palette.mode == GlowThemeMode.LIGHT) cardBg.copy(alpha = 0.98f) else cardBg.copy(alpha = 0.88f)
     Column(
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(cardBg)
-            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)), shape)
+            .background(glassBg)
+            .border(BorderStroke(1.dp, palette.glowBrush(alpha = palette.idleBorderAlpha)), shape)
     ) {
         items.forEachIndexed { i, item ->
             SettingsRow(item)
             if (i < items.lastIndex) {
                 HorizontalDivider(
-                    modifier = Modifier.padding(start = 60.dp),
+                    modifier = Modifier.padding(start = 62.dp, end = 14.dp),
                     thickness = 0.6.dp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
                 )
             }
         }
@@ -110,12 +114,16 @@ private fun SettingsRow(item: SettingsRowItem) {
         Modifier
             .fillMaxWidth()
             .clickable(onClick = item.onClick)
-            .heightIn(min = 56.dp)
-            .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+            .heightIn(min = 58.dp)
+            .padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(item.tint.copy(alpha = 0.14f)),
+            Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(item.tint.copy(alpha = 0.14f))
+                .border(0.8.dp, item.tint.copy(alpha = 0.30f), RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center
         ) {
             item.icon(Modifier.size(19.dp))

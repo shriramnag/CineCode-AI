@@ -191,16 +191,16 @@ object FreeAssetsApiKeysManager {
     }
 }
 
-private val KeysBg = Color(0xFF0B0E16)
-private val KeysCard = Color(0xFF141926)
-private val KeysBorder = Color(0xFF263044)
-private val KeysGold = Color(0xFFF5A623)
-private val KeysAmber = Color(0xFFD97706)
-private val KeysCyan = Color(0xFF38BDF8)
-private val KeysGreen = Color(0xFF34D399)
-private val KeysText = Color(0xFFF4F6FB)
-private val KeysMuted = Color(0xFF9AA4B8)
-private val KeysDarkInk = Color(0xFF0B0E16)
+private val KeysBg get() = CinemaUiPalette.Bg
+private val KeysCard get() = CinemaUiPalette.Card
+private val KeysBorder get() = CinemaUiPalette.Border
+private val KeysGold get() = CinemaUiPalette.Gold
+private val KeysAmber get() = CinemaUiPalette.Amber
+private val KeysCyan get() = CinemaUiPalette.Cyan
+private val KeysGreen get() = CinemaUiPalette.Green
+private val KeysText get() = CinemaUiPalette.Text
+private val KeysMuted get() = CinemaUiPalette.Muted
+private val KeysDarkInk get() = CinemaUiPalette.DarkInk
 
 @Composable
 fun FreeAssetsApiKeysDialog(

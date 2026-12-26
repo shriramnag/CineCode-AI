@@ -4,11 +4,13 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -50,6 +52,9 @@ import ai.antigem.data.skills.AgentSkillsClient
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import kotlinx.coroutines.launch
+import ai.antigem.myraa.GlowCapsuleBox
+import ai.antigem.myraa.GlowPillButton
+import ai.antigem.myraa.rememberGlowPalette
 import ai.antigem.ui.components.LocalTalkBackOn
 import ai.antigem.ui.components.a11yMinTouchTarget
 
@@ -596,6 +601,10 @@ private fun InstalledPluginsTabView(
                 Text(L.settings.skillsAndPlugins.noPluginBundlesInstalledInGemini, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
             }
         } else {
+            val palette = rememberGlowPalette()
+            val uniquePlugins = remember(plugins) { plugins.distinctBy { it.name } }
+            val activePlugins = remember(uniquePlugins, states) { uniquePlugins.filter { states[it.name] != false } }
+            val availablePlugins = remember(uniquePlugins, states) { uniquePlugins.filter { states[it.name] == false } }
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
             val bounce = ai.antigem.ui.components.rememberBouncyLazyScroll(listState)
             LazyColumn(
@@ -605,30 +614,110 @@ private fun InstalledPluginsTabView(
                 userScrollEnabled = bounce.userScrollEnabled,
                 overscrollEffect = bounce.overscrollEffect
             ) {
-                items(plugins.distinctBy { it.name }, key = { it.name }) { plugin ->
-                    val title = plugin.displayName.ifBlank { plugin.name }
-                    InstalledPluginCard(
-                        plugin = plugin,
-                        isDeleting = deletingPluginId == plugin.name,
-                        onDelete = { onDeletePlugin(plugin.name, title) },
-                        onSkillClick = onSkillClick,
-                        enabled = states[plugin.name] != false,
-                        toggling = toggling == plugin.name,
-                        onToggle = { on ->
-                            toggling = plugin.name
-                            scope.launch {
-                                AgentSkillsClient.setAgyPluginEnabled(plugin.name, on)
-                                    .onSuccess {
-                                        AppToastHelper.showToast(if (on) L.settings.skillsAndPlugins.nameTurnedOnStartANew(title) else L.settings.skillsAndPlugins.nameTurnedOffNewChatsWont(title), ChatToastType.SUCCESS)
-                                    }
-                                    .onFailure { AppToastHelper.showToast(L.settings.skillsAndPlugins.couldNotChangeNameError(title, it.message.orEmpty()), ChatToastType.ERROR) }
-                                AgentSkillsClient.agyPluginStates().onSuccess { states = it }
-                                toggling = null
+                if (activePlugins.isNotEmpty()) {
+                    item(key = "header_active") {
+                        PluginGroupHeader(title = "Active (चालू)", count = activePlugins.size, active = true, accent = palette.gold)
+                    }
+                    items(activePlugins, key = { "active_${it.name}" }) { plugin ->
+                        val title = plugin.displayName.ifBlank { plugin.name }
+                        InstalledPluginCard(
+                            plugin = plugin,
+                            isDeleting = deletingPluginId == plugin.name,
+                            onDelete = { onDeletePlugin(plugin.name, title) },
+                            onSkillClick = onSkillClick,
+                            enabled = true,
+                            toggling = toggling == plugin.name,
+                            onToggle = { on ->
+                                toggling = plugin.name
+                                scope.launch {
+                                    AgentSkillsClient.setAgyPluginEnabled(plugin.name, on)
+                                        .onSuccess {
+                                            AppToastHelper.showToast(if (on) L.settings.skillsAndPlugins.nameTurnedOnStartANew(title) else L.settings.skillsAndPlugins.nameTurnedOffNewChatsWont(title), ChatToastType.SUCCESS)
+                                        }
+                                        .onFailure { AppToastHelper.showToast(L.settings.skillsAndPlugins.couldNotChangeNameError(title, it.message.orEmpty()), ChatToastType.ERROR) }
+                                    AgentSkillsClient.agyPluginStates().onSuccess { states = it }
+                                    toggling = null
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
+                }
+                if (availablePlugins.isNotEmpty()) {
+                    item(key = "header_available") {
+                        PluginGroupHeader(
+                            title = "Available (उपलब्ध)",
+                            count = availablePlugins.size,
+                            active = false,
+                            accent = palette.muted,
+                            modifier = Modifier.padding(top = if (activePlugins.isNotEmpty()) 6.dp else 0.dp)
+                        )
+                    }
+                    items(availablePlugins, key = { "avail_${it.name}" }) { plugin ->
+                        val title = plugin.displayName.ifBlank { plugin.name }
+                        InstalledPluginCard(
+                            plugin = plugin,
+                            isDeleting = deletingPluginId == plugin.name,
+                            onDelete = { onDeletePlugin(plugin.name, title) },
+                            onSkillClick = onSkillClick,
+                            enabled = false,
+                            toggling = toggling == plugin.name,
+                            onToggle = { on ->
+                                toggling = plugin.name
+                                scope.launch {
+                                    AgentSkillsClient.setAgyPluginEnabled(plugin.name, on)
+                                        .onSuccess {
+                                            AppToastHelper.showToast(if (on) L.settings.skillsAndPlugins.nameTurnedOnStartANew(title) else L.settings.skillsAndPlugins.nameTurnedOffNewChatsWont(title), ChatToastType.SUCCESS)
+                                        }
+                                        .onFailure { AppToastHelper.showToast(L.settings.skillsAndPlugins.couldNotChangeNameError(title, it.message.orEmpty()), ChatToastType.ERROR) }
+                                    AgentSkillsClient.agyPluginStates().onSuccess { states = it }
+                                    toggling = null
+                                }
+                            }
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PluginGroupHeader(
+    title: String,
+    count: Int,
+    active: Boolean,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(accent)
+        )
+        Text(
+            text = title,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (active) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+            modifier = Modifier.semantics { heading() }
+        )
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = accent.copy(alpha = 0.14f)
+        ) {
+            Text(
+                text = count.toString(),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = accent,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+            )
         }
     }
 }
@@ -671,17 +760,17 @@ private fun InstalledPluginCard(
         )
     }
 
-    Card(
+    val palette = rememberGlowPalette()
+    GlowCapsuleBox(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        cornerRadius = 24.dp,
+        active = enabled,
+        animateSweep = false,
+        contentPadding = PaddingValues(14.dp)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -692,79 +781,81 @@ private fun InstalledPluginCard(
                     AsyncImage(
                         model = plugin.logo,
                         contentDescription = null,
-                        modifier = Modifier.size(36.dp)
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
                     )
                 } else {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(GeminiBlue.copy(alpha = 0.12f)),
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background((if (enabled) palette.gold else palette.cyan).copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Outlined.Extension, contentDescription = null, tint = GeminiBlue, modifier = Modifier.size(20.dp))
+                        Icon(
+                            Icons.Outlined.Extension,
+                            contentDescription = null,
+                            tint = if (enabled) palette.gold else palette.cyan,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
 
-                Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                Column(modifier = Modifier.weight(1f).padding(end = 4.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             text = plugin.displayName.ifBlank { plugin.name },
-                            fontSize = 14.5.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = palette.text,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         if (plugin.version.isNotBlank()) {
                             Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                                shape = RoundedCornerShape(50),
+                                color = palette.pillBg
                             ) {
                                 Text(
                                     text = "v${plugin.version}",
-                                    fontSize = 10.sp,
+                                    fontSize = 9.5.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                    color = palette.muted,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                 )
                             }
                         }
                     }
                     Text(
-                        text = plugin.name,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                        text = plugin.description.ifBlank { plugin.name },
+                        fontSize = 11.5.sp,
+                        color = palette.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                if (plugin.isGlobal) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = GeminiBlue.copy(alpha = 0.12f)
-                    ) {
-                        Text(
-                            text = L.common.global,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = GeminiBlue,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-
-                // off: agy keeps it installed but loads it in no chat
+                // Gold-Round Switch (off: agy keeps it installed but loads it in no chat)
                 if (onToggle != null) {
-                    if (toggling) CircularProgressIndicator(Modifier.size(18.dp).semantics { contentDescription = L.common.working }, strokeWidth = 2.dp, color = AgyAccent)
+                    if (toggling) CircularProgressIndicator(Modifier.size(18.dp).semantics { contentDescription = L.common.working }, strokeWidth = 2.dp, color = palette.gold)
                     else Switch(
-                        checked = enabled, onCheckedChange = onToggle, enabled = !isDeleting, colors = SwitchDefaults.colors(checkedTrackColor = AgyAccent),
+                        checked = enabled,
+                        onCheckedChange = onToggle,
+                        enabled = !isDeleting,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = palette.onAccent,
+                            checkedTrackColor = palette.activeSwitchTrackColor(),
+                            checkedBorderColor = palette.goldRim.copy(alpha = 0.85f),
+                            uncheckedThumbColor = palette.muted,
+                            uncheckedTrackColor = palette.pillBg,
+                            uncheckedBorderColor = palette.border
+                        ),
                         // TalkBack: which plugin this turns on or off
                         modifier = Modifier.semantics { contentDescription = plugin.displayName.ifBlank { plugin.name } }
                     )
@@ -773,7 +864,7 @@ private fun InstalledPluginCard(
                 IconButton(
                     onClick = { showDeleteConfirmDialog = true },
                     enabled = !isDeleting,
-                    modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(32.dp)
+                    modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(30.dp)
                 ) {
                     if (isDeleting) {
                         CircularProgressIndicator(
@@ -786,37 +877,22 @@ private fun InstalledPluginCard(
                             Icons.Outlined.Delete,
                             contentDescription = L.settings.skillsAndPlugins.deletePlugin2,
                             tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
             }
 
-            Text(
-                text = plugin.description,
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-            )
-
             // Exposed Skills
             if (plugin.skills.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Bundled Skills (${plugin.skills.size}):",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(plugin.skills) { s ->
-                            AssistChip(
-                                onClick = { onSkillClick(s.name) },
-                                label = { Text("/${s.name}", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
-                                leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(12.dp)) },
-                                shape = RoundedCornerShape(6.dp)
-                            )
-                        }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(plugin.skills) { s ->
+                        AssistChip(
+                            onClick = { onSkillClick(s.name) },
+                            label = { Text("/${s.name}", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace) },
+                            leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(12.dp)) },
+                            shape = RoundedCornerShape(50)
+                        )
                     }
                 }
             }
@@ -825,6 +901,14 @@ private fun InstalledPluginCard(
 }
 
 // ==================== TAB 3: GOOGLE PLUGINS STORE ====================
+
+private enum class StoreCategory(val label: String, val keywords: List<String>) {
+    ALL("सभी", emptyList()),
+    VIDEO("वीडियो", listOf("video", "film", "cinema", "render", "flow", "animation", "ffmpeg", "media", "image", "visual", "vision")),
+    AUDIO("ऑडियो", listOf("audio", "voice", "sound", "tts", "music", "speech", "whisper", "lip", "podcast")),
+    SCRIPT("स्क्रिप्ट", listOf("script", "story", "write", "docs", "markdown", "prompt", "search", "web", "seo", "text", "content")),
+    NOTEBOOK("नोटबुक", listOf("notebook", "jupyter", "colab", "kaggle", "gpu", "python", "data", "science", "code", "git", "github", "cloud"))
+}
 
 @Composable
 private fun GooglePluginsStoreTabView(
@@ -835,6 +919,16 @@ private fun GooglePluginsStoreTabView(
     onRefresh: () -> Unit,
     onInstall: (String, String) -> Unit
 ) {
+    var selectedCategory by remember { mutableStateOf(StoreCategory.ALL) }
+    val filteredCatalog = remember(catalog, selectedCategory) {
+        val unique = catalog.distinctBy { it.plugin?.uid ?: "" }
+        if (selectedCategory == StoreCategory.ALL) unique
+        else unique.filter { item ->
+            val p = item.plugin ?: return@filter false
+            val hay = "${p.name} ${p.uid} ${p.description}".lowercase()
+            selectedCategory.keywords.any { kw -> hay.contains(kw) }
+        }
+    }
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -860,6 +954,24 @@ private fun GooglePluginsStoreTabView(
             }
         }
 
+        // Single-row horizontal Category Pill Tabs
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            StoreCategory.entries.forEach { cat ->
+                GlowPillButton(
+                    text = cat.label,
+                    selected = selectedCategory == cat,
+                    onClick = { selectedCategory = cat },
+                    height = 32.dp
+                )
+            }
+        }
+
         if (isLoading && catalog.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(modifier = Modifier.semantics { contentDescription = L.common.loading }, color = GeminiBlue)
@@ -867,6 +979,25 @@ private fun GooglePluginsStoreTabView(
         } else if (catalog.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(L.settings.skillsAndPlugins.noOfficialGooglePluginsCatalogAvailable, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+            }
+        } else if (filteredCatalog.isEmpty()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "\"${selectedCategory.label}\" श्रेणी में अभी कोई प्लगइन नहीं मिला",
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                    )
+                    GlowPillButton(
+                        text = "सभी दिखाएँ",
+                        selected = true,
+                        onClick = { selectedCategory = StoreCategory.ALL },
+                        height = 32.dp
+                    )
+                }
             }
         } else {
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -878,7 +1009,7 @@ private fun GooglePluginsStoreTabView(
                 userScrollEnabled = bounce.userScrollEnabled,
                 overscrollEffect = bounce.overscrollEffect
             ) {
-                items(catalog.distinctBy { it.plugin?.uid ?: "" }, key = { it.plugin?.uid ?: "" }) { item ->
+                items(filteredCatalog, key = { it.plugin?.uid ?: "" }) { item ->
                     val p = item.plugin ?: return@items
                     val isInstalled = installedPlugins.any { it.name.equals(p.uid, ignoreCase = true) }
                     val isInstalling = installingPluginId == p.uid
@@ -903,17 +1034,17 @@ private fun GoogleCatalogPluginCard(
     onInstall: () -> Unit
 ) {
     val p = item.plugin ?: return
+    val palette = rememberGlowPalette()
 
-    Card(
+    GlowCapsuleBox(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        cornerRadius = 24.dp,
+        active = isInstalling,
+        animateSweep = isInstalling,
+        contentPadding = PaddingValues(14.dp)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
@@ -921,6 +1052,21 @@ private fun GoogleCatalogPluginCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(palette.cyan.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Extension,
+                        contentDescription = null,
+                        tint = palette.cyan,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -928,23 +1074,23 @@ private fun GoogleCatalogPluginCard(
                     ) {
                         Text(
                             text = p.name,
-                            fontSize = 14.5.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = palette.text,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         if (p.trustLevel.isNotBlank()) {
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = GeminiBlue.copy(alpha = 0.12f)
+                                shape = RoundedCornerShape(50),
+                                color = palette.cyan.copy(alpha = 0.14f)
                             ) {
                                 Text(
                                     text = p.trustLevel,
-                                    fontSize = 9.5.sp,
+                                    fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = GeminiBlue,
+                                    color = palette.cyan,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
@@ -952,9 +1098,9 @@ private fun GoogleCatalogPluginCard(
                     }
                     Text(
                         text = p.uid,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                        color = palette.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -962,44 +1108,53 @@ private fun GoogleCatalogPluginCard(
 
                 if (isInstalled) {
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = QuotaGreen.copy(alpha = 0.15f),
-                        border = BorderStroke(1.dp, QuotaGreen.copy(alpha = 0.4f))
+                        shape = RoundedCornerShape(50),
+                        color = palette.green.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, palette.green.copy(alpha = 0.45f))
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Default.Check, contentDescription = null, tint = QuotaGreen, modifier = Modifier.size(14.dp))
-                            Text(L.common.installed, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = QuotaGreen)
+                            Icon(Icons.Default.Check, contentDescription = null, tint = palette.green, modifier = Modifier.size(13.dp))
+                            Text(L.common.installed, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.green)
+                        }
+                    }
+                } else if (isInstalling) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = palette.gold.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.55f)),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp).semantics { contentDescription = L.common.installing },
+                                strokeWidth = 2.dp,
+                                color = palette.gold
+                            )
                         }
                     }
                 } else {
-                    Button(
+                    GlowPillButton(
+                        text = L.common.install,
+                        icon = Icons.Default.Download,
+                        selected = true,
                         onClick = onInstall,
-                        enabled = !isInstalling,
-                        shape = RoundedCornerShape(8.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = GeminiBlue),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).height(32.dp)
-                    ) {
-                        if (isInstalling) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp).semantics { contentDescription = L.common.installing }, strokeWidth = 2.dp, color = Color.White)
-                        } else {
-                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(L.common.install, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                        height = 34.dp,
+                        modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current)
+                    )
                 }
             }
 
             Text(
                 text = p.description,
-                fontSize = 12.5.sp,
-                lineHeight = 17.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                fontSize = 12.sp,
+                lineHeight = 16.5.sp,
+                color = palette.muted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
 
             // Available versions or tool bindings
@@ -1010,14 +1165,14 @@ private fun GoogleCatalogPluginCard(
                 ) {
                     Text(
                         text = L.settings.skillsAndPlugins.versions,
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                        fontSize = 10.5.sp,
+                        color = palette.muted.copy(alpha = 0.8f)
                     )
                     Text(
                         text = item.versionShas.keys.take(3).joinToString(", ") + if (item.versionShas.size > 3) "..." else "",
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                        color = palette.text.copy(alpha = 0.72f)
                     )
                 }
             }

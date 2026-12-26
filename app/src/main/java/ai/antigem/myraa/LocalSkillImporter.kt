@@ -782,17 +782,17 @@ object LocalSkillImporter {
     }
 }
 
-private val SkillBg = Color(0xFF0B0E16)
-private val SkillCard = Color(0xFF141926)
-private val SkillBorder = Color(0xFF263044)
-private val SkillGold = Color(0xFFF5A623)
-private val SkillAmber = Color(0xFFD97706)
-private val SkillCyan = Color(0xFF38BDF8)
-private val SkillGreen = Color(0xFF34D399)
-private val SkillRed = Color(0xFFF87171)
-private val SkillText = Color(0xFFF4F6FB)
-private val SkillMuted = Color(0xFF9AA4B8)
-private val SkillDarkInk = Color(0xFF0B0E16)
+private val SkillBg get() = CinemaUiPalette.Bg
+private val SkillCard get() = CinemaUiPalette.Card
+private val SkillBorder get() = CinemaUiPalette.Border
+private val SkillGold get() = CinemaUiPalette.Gold
+private val SkillAmber get() = CinemaUiPalette.Amber
+private val SkillCyan get() = CinemaUiPalette.Cyan
+private val SkillGreen get() = CinemaUiPalette.Green
+private val SkillRed get() = CinemaUiPalette.Red
+private val SkillText get() = CinemaUiPalette.Text
+private val SkillMuted get() = CinemaUiPalette.Muted
+private val SkillDarkInk get() = CinemaUiPalette.DarkInk
 
 /**
  * Compact Settings card shown at the top of Settings -> Skills & Plugins -> Skills tab.

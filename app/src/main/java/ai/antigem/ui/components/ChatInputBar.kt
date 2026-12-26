@@ -73,6 +73,9 @@ import androidx.compose.ui.semantics.stateDescription
 import android.net.Uri
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import ai.antigem.myraa.rememberGlowPalette
+import ai.antigem.myraa.rememberGlowPhase
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -696,18 +699,25 @@ fun ChatInputBar(
                 modifier = Modifier.padding(bottom = 6.dp)
             )
 
-            // Claude-style unified rounded input card
+            // Animated Gold-Round / Theme-aware pill input container (`28.dp`)
             val cardColor = AppColors.card
+            val glowPalette = rememberGlowPalette()
+            var isInputFocused by remember { mutableStateOf(false) }
+            val inputGlowActive = isInputFocused || isRecordingAudio || isLiveDictating || isStreaming
+            val inputGlowPhase = rememberGlowPhase(enabled = inputGlowActive, durationMillis = 3000)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (expanded) Modifier.weight(1f) else Modifier),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(28.dp),
                 color = if (hasThemeWallpaper()) cardColor.copy(alpha = cardColor.alpha * 0.72f) else cardColor,
                 contentColor = contentColorFor(cardColor),
                 border = BorderStroke(
-                    1.dp,
-                    if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                    width = if (inputGlowActive) 1.35.dp else 1.dp,
+                    brush = glowPalette.glowBrush(
+                        phase = inputGlowPhase,
+                        alpha = if (inputGlowActive) 0.9f else glowPalette.idleBorderAlpha
+                    )
                 )
             ) {
                 if (isRecordingAudio) {
@@ -1009,6 +1019,7 @@ fun ChatInputBar(
                             .fillMaxWidth()
                             .then(if (expanded) Modifier.fillMaxHeight() else Modifier)
                             .focusRequester(focusRequester)
+                            .onFocusChanged { isInputFocused = it.isFocused }
                             .then(pasteReceiver)
                             .padding(horizontal = 4.dp, vertical = 2.dp),
                         colors = TextFieldDefaults.colors(
@@ -1306,8 +1317,8 @@ fun ChatInputBar(
                         Surface(
                             onClick = onAttachClick,
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.background,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+                            color = glowPalette.pillBg,
+                            border = BorderStroke(1.dp, glowPalette.border.copy(alpha = 0.8f)),
                             modifier = Modifier.size(34.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -1333,11 +1344,11 @@ fun ChatInputBar(
                                     keyboardController?.hide()
                                     onOpenModelSelector()
                                 },
-                                shape = RoundedCornerShape(18.dp),
-                                color = MaterialTheme.colorScheme.background,
+                                shape = RoundedCornerShape(50),
+                                color = glowPalette.pillBg,
                                 border = BorderStroke(
                                     1.dp,
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                                    glowPalette.border.copy(alpha = 0.75f)
                                 )
                             ) {
                                 Row(
