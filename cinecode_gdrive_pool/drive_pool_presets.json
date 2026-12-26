@@ -1,0 +1,157 @@
+{
+  "schema_version": "1.0.0",
+  "default_safe_quota_gb": 12.0,
+  "auto_switch_threshold_percent": 90,
+  "default_temp_cache_limit_mb": 512,
+  "presets": {
+    "1_account_lite": {
+      "label": "लाइट (1 खाता ~12 GB)",
+      "best_for": "4GB RAM मोबाइल यूज़र्स",
+      "slots": [
+        {
+          "slot_id": "slot_1",
+          "role": "all_in_one_lite",
+          "title": "एसेट्स + सिस्टम + हल्के मॉडल",
+          "root_folder": "CineCode_Lite_Pool",
+          "subfolders": [
+            "sfx/transitions",
+            "sfx/horror",
+            "sfx/mythology_history",
+            "sfx/cartoon_2d",
+            "bgm/mythology_devotional",
+            "bgm/history_documentary",
+            "bgm/horror_suspense",
+            "visual_effects/paper_cut_overlays",
+            "CineCode_Plugins",
+            "CineCode_Skills_Backup",
+            "CineCode_Exports",
+            "llm_gguf"
+          ]
+        }
+      ]
+    },
+    "3_account_balanced": {
+      "label": "बैलेंस्ड (3 खाते ~36 GB)",
+      "best_for": "मोबाइल + पीसी दोनों",
+      "slots": [
+        {
+          "slot_id": "slot_1",
+          "role": "assets_and_system",
+          "title": "एसेट्स + प्लगइन्स + बैकअप",
+          "root_folder": "CineCode_Assets_System",
+          "subfolders": [
+            "sfx/transitions",
+            "sfx/horror",
+            "sfx/mythology_history",
+            "bgm/mythology_devotional",
+            "bgm/horror_suspense",
+            "visual_effects/paper_cut_overlays",
+            "CineCode_Plugins",
+            "CineCode_Skills_Backup",
+            "CineCode_Exports"
+          ]
+        },
+        {
+          "slot_id": "slot_2",
+          "role": "light_models",
+          "title": "ऑफ़लाइन LLM + वॉइस + लिप-सिंक",
+          "root_folder": "CineCode_Models_Light",
+          "subfolders": [
+            "llm_gguf",
+            "tts_voice",
+            "lipsync",
+            "whisper_stt"
+          ]
+        },
+        {
+          "slot_id": "slot_3",
+          "role": "image_models",
+          "title": "इमेज मॉडल (SD 1.5 / SDXL)",
+          "root_folder": "CineCode_Models_Image",
+          "subfolders": [
+            "sd15",
+            "sdxl",
+            "loras",
+            "controlnet"
+          ]
+        }
+      ]
+    },
+    "5_account_pro": {
+      "label": "प्रो फुल स्टूडियो (5 खाते ~60 GB)",
+      "best_for": "फुल क्रिएटर स्टूडियो",
+      "slots": [
+        {
+          "slot_id": "slot_1",
+          "role": "assets",
+          "title": "एसेट्स व ऑडियो",
+          "root_folder": "CineCode_Assets",
+          "subfolders": [
+            "sfx/transitions",
+            "sfx/horror",
+            "sfx/mythology_history",
+            "sfx/cartoon_2d",
+            "sfx/text_animation",
+            "bgm/mythology_devotional",
+            "bgm/history_documentary",
+            "bgm/horror_suspense",
+            "bgm/storytelling_calm",
+            "visual_effects/paper_cut_overlays",
+            "visual_effects/light_leaks_transitions",
+            "fonts",
+            "templates"
+          ]
+        },
+        {
+          "slot_id": "slot_2",
+          "role": "system",
+          "title": "प्लगइन्स व बैकअप",
+          "root_folder": "CineCode_System",
+          "subfolders": [
+            "CineCode_Plugins",
+            "CineCode_Skills_Backup",
+            "CineCode_Manifests",
+            "CineCode_Exports"
+          ]
+        },
+        {
+          "slot_id": "slot_3",
+          "role": "light_models",
+          "title": "हल्के मॉडल (वॉइस, लिप-सिंक, LLM)",
+          "root_folder": "CineCode_Models_Light",
+          "subfolders": [
+            "llm_gguf",
+            "tts_voice",
+            "lipsync",
+            "whisper_stt"
+          ]
+        },
+        {
+          "slot_id": "slot_4",
+          "role": "image_models",
+          "title": "इमेज मॉडल",
+          "root_folder": "CineCode_Models_Image",
+          "subfolders": [
+            "sd15",
+            "sdxl",
+            "flux_gguf",
+            "loras",
+            "controlnet"
+          ]
+        },
+        {
+          "slot_id": "slot_5",
+          "role": "video_models",
+          "title": "वीडियो मॉडल",
+          "root_folder": "CineCode_Models_Video",
+          "subfolders": [
+            "ltx_video",
+            "wan2_1",
+            "animatediff",
+            "upscalers"
+          ]
+        }
+      ]
+    }
+  }
+}

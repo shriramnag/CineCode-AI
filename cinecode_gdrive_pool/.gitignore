@@ -1,0 +1,5 @@
+drive_pool.json
+*.token
+*.part
+__pycache__/
+*.py[cod]
