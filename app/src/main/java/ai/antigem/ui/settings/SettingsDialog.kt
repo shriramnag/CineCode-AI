@@ -3153,7 +3153,7 @@ private fun FloatingPillsSubScreen(
                             .selectable(selected = isVert, role = Role.RadioButton) { onSetFloatingSwitcherOrientation("VERTICAL") },
                         shape = RoundedCornerShape(50),
                         color = if (isVert) orientPalette.gold.copy(alpha = 0.18f) else orientPalette.pillBg,
-                        border = BorderStroke(1.dp, if (isVert) orientPalette.glowBrush(alpha = 0.9f) else orientPalette.border)
+                        border = if (isVert) BorderStroke(1.dp, orientPalette.glowBrush(alpha = 0.9f)) else BorderStroke(1.dp, orientPalette.border)
                     ) {
                         Row(
                             modifier = Modifier.padding(vertical = 9.dp, horizontal = 10.dp),
@@ -3173,7 +3173,7 @@ private fun FloatingPillsSubScreen(
                             .selectable(selected = !isVert, role = Role.RadioButton) { onSetFloatingSwitcherOrientation("HORIZONTAL") },
                         shape = RoundedCornerShape(50),
                         color = if (!isVert) orientPalette.gold.copy(alpha = 0.18f) else orientPalette.pillBg,
-                        border = BorderStroke(1.dp, if (!isVert) orientPalette.glowBrush(alpha = 0.9f) else orientPalette.border)
+                        border = if (!isVert) BorderStroke(1.dp, orientPalette.glowBrush(alpha = 0.9f)) else BorderStroke(1.dp, orientPalette.border)
                     ) {
                         Row(
                             modifier = Modifier.padding(vertical = 9.dp, horizontal = 10.dp),
@@ -3950,10 +3950,11 @@ private fun ChatHeaderIconsCard(
                         .padding(vertical = 4.dp),
                     shape = RoundedCornerShape(50),
                     color = if (isEnabled) headerPalette.gold.copy(alpha = 0.10f) else headerPalette.pillBg,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isEnabled) headerPalette.glowBrush(alpha = 0.7f) else headerPalette.border.copy(alpha = 0.6f)
-                    )
+                    border = if (isEnabled) {
+                        BorderStroke(1.dp, headerPalette.glowBrush(alpha = 0.7f))
+                    } else {
+                        BorderStroke(1.dp, headerPalette.border.copy(alpha = 0.6f))
+                    }
                 ) {
                     Row(
                         modifier = Modifier
