@@ -1,0 +1,259 @@
+{
+  "schema_version": "1.0.0",
+  "project": "CineCode-AI",
+  "locked_main_commit": "281d41f",
+  "baseline_beta": "v2.0.9-beta.27",
+  "architecture_rules": {
+    "target_device": "4GB RAM Android smartphone",
+    "heavy_files_location": "User-owned Google Drive / Cloud (on-demand streaming only)",
+    "temp_cache_limit_mb": 512,
+    "auto_clean_temp_cache": true,
+    "hardcoded_personal_accounts": false,
+    "per_user_encrypted_settings": "Android Keystore AES-256-GCM + local 0600 ~/.config/cinecode/",
+    "default_video_format": "9:16 (1080x1920)",
+    "subtitles_default": "off_opt_in"
+  },
+  "total_phases": 6,
+  "total_features": 22,
+  "phases": [
+    {
+      "phase": 1,
+      "title": "मल्टी-क्लाउड व ऑटो-रिकवरी",
+      "priority": "P0_next",
+      "status": "planned",
+      "branch": "feature/phase1-cloud-gpu-queue",
+      "features": [
+        {
+          "id": 1,
+          "key": "multi_cloud_gpu",
+          "name": "मल्टी-क्लाउड GPU सपोर्ट (Flow + Kaggle + Colab + HF ZeroGPU)",
+          "module_path": "cinecode_cloud_gpu/provider_router.py",
+          "ui_hook": "app/src/main/java/ai/antigem/myraa/KaggleVideoBridgeManager.kt",
+          "storage_mode": "zero_local_weights",
+          "ram_profile": "light"
+        },
+        {
+          "id": 2,
+          "key": "smart_auto_retry_queue",
+          "name": "स्मार्ट Auto-Retry जॉब क्यू",
+          "module_path": "cinecode_job_queue/job_queue.py",
+          "ui_hook": "optional_status_card",
+          "storage_mode": "tiny_sqlite_json_and_temp_cache",
+          "ram_profile": "light"
+        }
+      ],
+      "starter_tasks": [
+        "Create branch feature/phase1-cloud-gpu-queue from latest feature/myraa-integration (keep main 281d41f locked).",
+        "Implement cinecode_cloud_gpu/provider_router.py unifying Google Flow, Kaggle T4x2, Google Colab, and HF ZeroGPU with zero hardcoded personal URLs.",
+        "Add cinecode_cloud_gpu/colab_bridge.md and lightweight HF ZeroGPU fallback adapter.",
+        "Implement cinecode_job_queue/job_queue.py with persistent states, exponential backoff retry, HTTP 429/disconnect failover, and auto-clean hook for temp_edit_cache/.",
+        "Add offline stdlib unit tests for provider routing, retry limits, failover order, and mandatory Kaggle shutdown verification flag."
+      ]
+    },
+    {
+      "phase": 2,
+      "title": "कंसिस्टेंसी व स्मार्ट एडिटिंग",
+      "priority": "P1",
+      "status": "planned",
+      "branch": "feature/phase2-consistency-editing",
+      "features": [
+        {
+          "id": 3,
+          "key": "character_voice_lock_bank",
+          "name": "कैरेक्टर व वॉइस लॉक बैंक",
+          "module_path": "cinecode_cast_bank/cast_bank.py",
+          "storage_mode": "drive_refs_json_index",
+          "ram_profile": "light"
+        },
+        {
+          "id": 4,
+          "key": "script_to_timeline_storyboard",
+          "name": "स्क्रिप्ट-टू-टाइमलाइन (Storyboard Preview सहित)",
+          "module_path": "cinecode_storyboard/timeline_builder.py",
+          "storage_mode": "json_and_lowres_previews",
+          "ram_profile": "light"
+        },
+        {
+          "id": 5,
+          "key": "auto_caption_presets",
+          "name": "ऑटो-कैप्शन / सबटाइटल प्रीसेट (डिफ़ॉल्ट बंद, ऑप्ट-इन)",
+          "module_path": "cinecode_captions/caption_presets.py",
+          "storage_mode": "json_srt_ass",
+          "ram_profile": "light"
+        },
+        {
+          "id": 6,
+          "key": "one_click_auto_dubbing",
+          "name": "वन-क्लिक ऑटो-डबिंग",
+          "module_path": "cinecode_dubbing/auto_dub.py",
+          "storage_mode": "temp_audio_cache_auto_clean",
+          "ram_profile": "medium_cloud_assisted"
+        }
+      ]
+    },
+    {
+      "phase": 3,
+      "title": "सेफ़्टी, SEO व पब्लिशिंग",
+      "priority": "P2",
+      "status": "planned",
+      "branch": "feature/phase3-safety-seo-publish",
+      "features": [
+        {
+          "id": 7,
+          "key": "copyright_watermark_guard",
+          "name": "रीयल-टाइम कॉपीराइट / वॉटरमार्क गार्ड",
+          "module_path": "cinecode_safety_guard/media_guard.py",
+          "storage_mode": "metadata_rules_only",
+          "ram_profile": "light"
+        },
+        {
+          "id": 8,
+          "key": "auto_thumbnail_youtube_seo",
+          "name": "ऑटो थंबनेल + YouTube SEO पैक",
+          "module_path": "cinecode_seo_pack/seo_generator.py",
+          "storage_mode": "json_txt_and_temp_jpg",
+          "ram_profile": "light"
+        },
+        {
+          "id": 9,
+          "key": "direct_youtube_draft_upload",
+          "name": "डायरेक्ट YouTube ड्राफ्ट अपलोड (यूज़र OAuth)",
+          "module_path": "cinecode_publisher/youtube_draft.py",
+          "storage_mode": "streaming_upload_no_copy",
+          "ram_profile": "light"
+        }
+      ]
+    },
+    {
+      "phase": 4,
+      "title": "ऐप मैनेजमेंट व कम-RAM अनुकूलन",
+      "priority": "P1",
+      "status": "planned",
+      "branch": "feature/phase4-storage-skill-store",
+      "features": [
+        {
+          "id": 10,
+          "key": "auto_cleanup_dashboard",
+          "name": "Auto-Cleanup Dashboard (Storage Meter + वन-क्लिक कैश साफ़)",
+          "module_path": "app/src/main/java/ai/antigem/myraa/StorageCleanupDashboard.kt",
+          "storage_mode": "read_only_scan_with_confirm",
+          "ram_profile": "light"
+        },
+        {
+          "id": 11,
+          "key": "cloud_skill_store",
+          "name": "Cloud Skill Store",
+          "module_path": "cinecode_skill_store/store_client.py",
+          "storage_mode": "on_demand_zip_max_25mb",
+          "ram_profile": "light"
+        }
+      ]
+    },
+    {
+      "phase": 5,
+      "title": "प्रो स्टूडियो फ़िनिशिंग",
+      "priority": "P2",
+      "status": "planned",
+      "branch": "feature/phase5-pro-studio",
+      "features": [
+        {
+          "id": 12,
+          "key": "scene_continuity_chainer",
+          "name": "सीन-टू-सीन कंटिन्यूटी (Last-Frame -> First-Frame)",
+          "module_path": "cinecode_continuity/frame_chainer.py",
+          "storage_mode": "single_temp_frame_png",
+          "ram_profile": "light"
+        },
+        {
+          "id": 13,
+          "key": "long_to_shorts_clipper",
+          "name": "लॉन्ग-टू-शॉर्ट्स ऑटो क्लिपर (9:16)",
+          "module_path": "cinecode_clipper/shorts_clipper.py",
+          "storage_mode": "temp_edit_cache_auto_clean",
+          "ram_profile": "medium_ffmpeg"
+        },
+        {
+          "id": 14,
+          "key": "auto_audio_ducking_cleaner",
+          "name": "ऑटो-ऑडियो डकिंग व वॉइस क्लीनर",
+          "module_path": "cinecode_audio_mix/ducking_cleaner.py",
+          "storage_mode": "streaming_ffmpeg_filter",
+          "ram_profile": "light"
+        },
+        {
+          "id": 15,
+          "key": "multi_channel_brand_kit",
+          "name": "मल्टी-चैनल ब्रांड किट",
+          "module_path": "cinecode_brand_kit/brand_kit.py",
+          "storage_mode": "json_and_drive_ids",
+          "ram_profile": "light"
+        },
+        {
+          "id": 16,
+          "key": "ai_director_mode",
+          "name": "AI Director Mode",
+          "module_path": "cinecode_director/director_mode.py",
+          "storage_mode": "json_beat_sheet",
+          "ram_profile": "light"
+        },
+        {
+          "id": 17,
+          "key": "json_cloud_project_sync",
+          "name": "हल्का JSON क्लाउड प्रोजेक्ट सिंक",
+          "module_path": "cinecode_project_sync/json_sync.py",
+          "storage_mode": "tiny_json_under_1mb",
+          "ram_profile": "light"
+        }
+      ]
+    },
+    {
+      "phase": 6,
+      "title": "फ़्यूचर AI टेक्नोलॉजी",
+      "priority": "P3",
+      "status": "planned",
+      "branch": "feature/phase6-future-ai",
+      "features": [
+        {
+          "id": 18,
+          "key": "multi_agent_studio_crew",
+          "name": "मल्टी-एजेंट स्टूडियो क्रू (राइटर/डायरेक्टर/एडिटर/साउंड)",
+          "module_path": "cinecode_crew/studio_crew.py",
+          "storage_mode": "json_handoff_state",
+          "ram_profile": "light"
+        },
+        {
+          "id": 19,
+          "key": "local_to_cloud_hybrid_router",
+          "name": "लोकल-टू-क्लाउड हाइब्रिड राउटर",
+          "module_path": "cinecode_hybrid_router/hybrid_router.py",
+          "storage_mode": "config_only",
+          "ram_profile": "light"
+        },
+        {
+          "id": 20,
+          "key": "cinematic_camera_presets",
+          "name": "सिनेमैटिक कैमरा मूवमेंट प्रीसेट्स",
+          "module_path": "cinecode_camera_presets/presets.json",
+          "storage_mode": "tiny_json",
+          "ram_profile": "light"
+        },
+        {
+          "id": 21,
+          "key": "talk_to_edit_voice_directing",
+          "name": "Talk-to-Edit वॉइस डायरेक्टिंग",
+          "module_path": "cinecode_voice_edit/talk_to_edit.py",
+          "storage_mode": "command_json_to_ffmpeg",
+          "ram_profile": "light"
+        },
+        {
+          "id": 22,
+          "key": "open_model_registry_adapter",
+          "name": "ओपन-मॉडल प्लग-एंड-प्ले एडेप्टर (model_registry.json)",
+          "module_path": "cinecode_models/model_registry.json",
+          "storage_mode": "registry_json_no_weights",
+          "ram_profile": "light"
+        }
+      ]
+    }
+  ]
+}
