@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "project": "CineCode-AI",
+  "drive_folder": "CineCode_Assets",
+  "notes": "यहाँ अपनी Google Drive `CineCode_Assets/` फ़ोल्डर की फ़ाइलों के File ID या शेयर लिंक जोड़ें (यह केवल उदाहरण फ़ॉर्मैट है)।",
+  "items": [
+    {
+      "id": "sfx_whoosh_soft",
+      "name": "Whoosh Soft Transition",
+      "category": "sfx/transitions",
+      "drive_file_id": "REPLACE_WITH_DRIVE_FILE_ID",
+      "drive_url": "https://drive.google.com/file/d/REPLACE_WITH_DRIVE_FILE_ID/view",
+      "filename": "whoosh_soft.mp3",
+      "size_bytes": 0,
+      "sha256": "",
+      "license": "CC0"
+    },
+    {
+      "id": "sfx_horror_creak",
+      "name": "Door Creak Horror",
+      "category": "sfx/horror",
+      "drive_file_id": "REPLACE_WITH_DRIVE_FILE_ID",
+      "drive_url": "https://drive.google.com/file/d/REPLACE_WITH_DRIVE_FILE_ID/view",
+      "filename": "door_creak.mp3",
+      "size_bytes": 0,
+      "sha256": "",
+      "license": "CC0"
+    },
+    {
+      "id": "bgm_shankh_divine",
+      "name": "Shankh Temple Intro",
+      "category": "sfx/mythology_history",
+      "drive_file_id": "REPLACE_WITH_DRIVE_FILE_ID",
+      "drive_url": "https://drive.google.com/file/d/REPLACE_WITH_DRIVE_FILE_ID/view",
+      "filename": "shankh.mp3",
+      "size_bytes": 0,
+      "sha256": "",
+      "license": "CC0"
+    }
+  ]
+}

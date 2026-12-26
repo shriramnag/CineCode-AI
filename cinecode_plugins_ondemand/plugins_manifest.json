@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "project": "CineCode-AI",
+  "drive_folder": "CineCode_Plugins",
+  "threshold_kb": 1024,
+  "notes": "Audit-based manifest: < 1 MB plugins stay `local`; > 1 MB plugins support `on_demand` loading into `temp_plugin_cache/` from Google Drive (`CineCode_Plugins/`) or GitHub (`shriramnag/cinecode_plugins`). No existing plugin is removed.",
+  "plugins": [
+    {
+      "id": "blender-forge",
+      "approx_size_kb": 2970,
+      "mode": "on_demand",
+      "drive_file_id": "REPLACE_WITH_DRIVE_FILE_ID",
+      "github_zip_url": "https://github.com/shriramnag/cinecode_plugins/archive/refs/heads/main.zip",
+      "github_subpath": "blender-forge",
+      "sha256": ""
+    },
+    {
+      "id": "rea-video-src",
+      "approx_size_kb": 2560,
+      "mode": "on_demand",
+      "drive_file_id": "REPLACE_WITH_DRIVE_FILE_ID",
+      "github_zip_url": "https://github.com/shriramnag/cinecode_plugins/archive/refs/heads/main.zip",
+      "github_subpath": "rea-video-src",
+      "sha256": ""
+    },
+    {
+      "id": "cinecode-motion",
+      "approx_size_kb": 2560,
+      "mode": "on_demand",
+      "drive_file_id": "REPLACE_WITH_DRIVE_FILE_ID",
+      "github_zip_url": "https://github.com/shriramnag/cinecode_plugins/archive/refs/heads/main.zip",
+      "github_subpath": "cinecode-motion",
+      "sha256": ""
+    },
+    {
+      "id": "cinecode-desi-horror",
+      "approx_size_kb": 2355,
+      "mode": "on_demand",
+      "drive_file_id": "REPLACE_WITH_DRIVE_FILE_ID",
+      "github_zip_url": "https://github.com/shriramnag/cinecode_plugins/archive/refs/heads/main.zip",
+      "github_subpath": "cinecode-desi-horror",
+      "sha256": ""
+    },
+    {
+      "id": "cinecode-mythology-puppet",
+      "approx_size_kb": 1126,
+      "mode": "on_demand",
+      "drive_file_id": "REPLACE_WITH_DRIVE_FILE_ID",
+      "github_zip_url": "https://github.com/shriramnag/cinecode_plugins/archive/refs/heads/main.zip",
+      "github_subpath": "cinecode-mythology-puppet",
+      "sha256": ""
+    },
+    {
+      "id": "cinecode-hindi-story",
+      "approx_size_kb": 1126,
+      "mode": "on_demand",
+      "drive_file_id": "REPLACE_WITH_DRIVE_FILE_ID",
+      "github_zip_url": "https://github.com/shriramnag/cinecode_plugins/archive/refs/heads/main.zip",
+      "github_subpath": "cinecode-hindi-story",
+      "sha256": ""
+    },
+    {
+      "id": "cinecode-animestudio",
+      "approx_size_kb": 852,
+      "mode": "local",
+      "drive_file_id": "",
+      "github_zip_url": "https://github.com/shriramnag/cinecode_plugins/archive/refs/heads/main.zip",
+      "github_subpath": "cinecode-animestudio",
+      "sha256": ""
+    },
+    {
+      "id": "rea-video",
+      "approx_size_kb": 268,
+      "mode": "local",
+      "drive_file_id": "",
+      "github_zip_url": "https://github.com/shriramnag/cinecode_plugins/archive/refs/heads/main.zip",
+      "github_subpath": "rea-video",
+      "sha256": ""
+    },
+    {
+      "id": "myraa-mobile-skills",
+      "approx_size_kb": 248,
+      "mode": "local",
+      "drive_file_id": "",
+      "github_zip_url": "https://github.com/shriramnag/cinecode_plugins/archive/refs/heads/main.zip",
+      "github_subpath": "myraa-mobile-skills",
+      "sha256": ""
+    },
+    {
+      "id": "rea",
+      "approx_size_kb": 240,
+      "mode": "local",
+      "drive_file_id": "",
+      "github_zip_url": "https://github.com/shriramnag/cinecode_plugins/archive/refs/heads/main.zip",
+      "github_subpath": "rea",
+      "sha256": ""
+    },
+    {
+      "id": "android-dev",
+      "approx_size_kb": 220,
+      "mode": "local",
+      "drive_file_id": "",
+      "github_zip_url": "https://github.com/shriramnag/cinecode_plugins/archive/refs/heads/main.zip",
+      "github_subpath": "android-dev",
+      "sha256": ""
+    },
+    {
+      "id": "clippolish",
+      "approx_size_kb": 168,
+      "mode": "local",
+      "drive_file_id": "",
+      "github_zip_url": "https://github.com/shriramnag/cinecode_plugins/archive/refs/heads/main.zip",
+      "github_subpath": "clippolish",
+      "sha256": ""
+    },
+    {
+      "id": "cinecode-utilities",
+      "approx_size_kb": 136,
+      "mode": "local",
+      "drive_file_id": "",
+      "github_zip_url": "https://github.com/shriramnag/cinecode_plugins/archive/refs/heads/main.zip",
+      "github_subpath": "cinecode-utilities",
+      "sha256": ""
+    },
+    {
+      "id": "cinecode-arushi-voice",
+      "approx_size_kb": 112,
+      "mode": "local",
+      "drive_file_id": "",
+      "github_zip_url": "https://github.com/shriramnag/cinecode_plugins/archive/refs/heads/main.zip",
+      "github_subpath": "cinecode-arushi-voice",
+      "sha256": ""
+    },
+    {
+      "id": "browser_skill",
+      "approx_size_kb": 84,
+      "mode": "local",
+      "drive_file_id": "",
+      "github_zip_url": "https://github.com/shriramnag/cinecode_plugins/archive/refs/heads/main.zip",
+      "github_subpath": "browser_skill",
+      "sha256": ""
+    },
+    {
+      "id": "cinecode-book-rag",
+      "approx_size_kb": 80,
+      "mode": "local",
+      "drive_file_id": "",
+      "github_zip_url": "https://github.com/shriramnag/cinecode_plugins/archive/refs/heads/main.zip",
+      "github_subpath": "cinecode-book-rag",
+      "sha256": ""
+    }
+  ]
+}
