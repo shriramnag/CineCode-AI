@@ -219,34 +219,33 @@ fun FreeAssetsApiKeysDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(KeysBg)
-                .border(1.dp, KeysBorder, RoundedCornerShape(22.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        CinemaAnimatedDialogCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Default.Key,
-                    contentDescription = null,
-                    tint = KeysGold,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CinemaUiPalette.Capsule)
+                        .background(KeysGold.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Key, contentDescription = null, tint = KeysGold, modifier = Modifier.size(16.dp))
+                }
+                Spacer(Modifier.width(9.dp))
                 Text(
                     text = "Free Assets API Keys",
                     color = KeysText,
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
+                CinemaPulseBadge(
+                    label = "${(if (pixabaySaved) 1 else 0) + (if (freesoundSaved) 1 else 0)}/2",
+                    active = pixabaySaved || freesoundSaved
+                )
+                Spacer(Modifier.width(6.dp))
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = "Close",
@@ -257,146 +256,93 @@ fun FreeAssetsApiKeysDialog(
                 )
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(KeysCard)
-                    .border(1.dp, KeysBorder, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
-            ) {
-                Icon(Icons.Default.Lock, contentDescription = null, tint = KeysCyan, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Stored encrypted on this phone only (never uploaded to GitHub). Auto-syncs to asset_fetcher.py.",
-                    color = KeysMuted,
-                    fontSize = 11.sp
-                )
-            }
-
             // Pixabay Key
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text("Pixabay API Key", color = KeysText, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text(
-                    text = if (pixabaySaved) "Saved" else "Not set",
-                    color = if (pixabaySaved) KeysGreen else KeysMuted,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Text("Pixabay API Key", color = KeysText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                CinemaPulseBadge(label = if (pixabaySaved) "Saved" else "Not set", active = pixabaySaved)
             }
-            OutlinedTextField(
+            CinemaCapsuleInput(
                 value = pixabayInput,
                 onValueChange = { pixabayInput = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                shape = RoundedCornerShape(12.dp),
-                placeholder = {
-                    Text(
-                        text = if (pixabaySaved) "Leave blank to keep saved key" else "Paste free Pixabay key...",
-                        color = KeysMuted,
-                        fontSize = 12.sp
-                    )
-                },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = KeysCard,
-                    unfocusedContainerColor = KeysCard,
-                    focusedBorderColor = KeysGold,
-                    unfocusedBorderColor = KeysBorder,
-                    focusedTextColor = KeysText,
-                    unfocusedTextColor = KeysText,
-                    cursorColor = KeysGold
-                )
+                placeholder = if (pixabaySaved) "Leave blank to keep saved key" else "Paste free Pixabay key...",
+                leadingIcon = Icons.Default.Key,
+                accent = KeysGold,
+                visualTransformation = PasswordVisualTransformation()
             )
 
             // Freesound Key
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text("Freesound API Key (CC0)", color = KeysText, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text(
-                    text = if (freesoundSaved) "Saved" else "Not set",
-                    color = if (freesoundSaved) KeysGreen else KeysMuted,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Text("Freesound API Key (CC0)", color = KeysText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                CinemaPulseBadge(label = if (freesoundSaved) "Saved" else "Not set", active = freesoundSaved)
             }
-            OutlinedTextField(
+            CinemaCapsuleInput(
                 value = freesoundInput,
                 onValueChange = { freesoundInput = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                shape = RoundedCornerShape(12.dp),
-                placeholder = {
-                    Text(
-                        text = if (freesoundSaved) "Leave blank to keep saved key" else "Paste free Freesound key...",
-                        color = KeysMuted,
-                        fontSize = 12.sp
-                    )
-                },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = KeysCard,
-                    unfocusedContainerColor = KeysCard,
-                    focusedBorderColor = KeysGold,
-                    unfocusedBorderColor = KeysBorder,
-                    focusedTextColor = KeysText,
-                    unfocusedTextColor = KeysText,
-                    cursorColor = KeysGold
-                )
+                placeholder = if (freesoundSaved) "Leave blank to keep saved key" else "Paste free Freesound key...",
+                leadingIcon = Icons.Default.Key,
+                accent = KeysCyan,
+                visualTransformation = PasswordVisualTransformation()
             )
 
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.Lock, contentDescription = null, tint = KeysGreen, modifier = Modifier.size(12.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = "AES-256-GCM निजी · फ़ोन पर ही एन्क्रिप्टेड · GitHub पर कभी नहीं",
+                    color = KeysMuted,
+                    fontSize = 10.sp
+                )
+            }
+
             if (feedback.isNotBlank()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                ) {
                     Icon(Icons.Default.Check, contentDescription = null, tint = KeysGreen, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(5.dp))
                     Text(feedback, color = KeysGreen, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                 }
             }
 
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(1.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(KeysCard)
-                        .border(1.dp, KeysBorder, RoundedCornerShape(12.dp))
-                        .clickable {
-                            FreeAssetsApiKeysManager.clearKeys(context)
-                            pixabayInput = ""
-                            freesoundInput = ""
-                            pixabaySaved = false
-                            freesoundSaved = false
-                            feedback = "Keys cleared."
-                            onSaved()
-                        }
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Clear", color = KeysMuted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Brush.horizontalGradient(listOf(KeysGold, KeysAmber)))
-                        .clickable {
-                            FreeAssetsApiKeysManager.saveKeys(context, pixabayInput, freesoundInput)
-                            val st = FreeAssetsApiKeysManager.status(context)
-                            pixabaySaved = st.pixabaySet
-                            freesoundSaved = st.freesoundSet
-                            pixabayInput = ""
-                            freesoundInput = ""
-                            feedback = "Encrypted & synced (${st.countSet}/2 active)."
-                            onSaved()
-                        }
-                        .padding(vertical = 11.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Save Keys Securely", color = KeysDarkInk, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                }
+                CinemaCapsuleButton(
+                    text = "Clear",
+                    style = CapsuleStyle.GHOST,
+                    onClick = {
+                        FreeAssetsApiKeysManager.clearKeys(context)
+                        pixabayInput = ""
+                        freesoundInput = ""
+                        pixabaySaved = false
+                        freesoundSaved = false
+                        feedback = "Keys cleared."
+                        onSaved()
+                    }
+                )
+                CinemaCapsuleButton(
+                    text = "Save Keys Securely",
+                    style = CapsuleStyle.GOLD,
+                    icon = Icons.Default.Check,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        FreeAssetsApiKeysManager.saveKeys(context, pixabayInput, freesoundInput)
+                        val st = FreeAssetsApiKeysManager.status(context)
+                        pixabaySaved = st.pixabaySet
+                        freesoundSaved = st.freesoundSet
+                        pixabayInput = ""
+                        freesoundInput = ""
+                        feedback = "Encrypted & synced (${st.countSet}/2 active)."
+                        onSaved()
+                    }
+                )
             }
         }
     }

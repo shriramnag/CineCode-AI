@@ -1299,6 +1299,12 @@ private fun MainSettingsMenu(
     var gDrivePoolBadge by remember { mutableStateOf(ai.antigem.myraa.GDriveStoragePoolManager.statusBadge(appContext)) }
     var showKaggleBridge by remember { mutableStateOf(false) }
     var kaggleBridgeBadge by remember { mutableStateOf(ai.antigem.myraa.KaggleVideoBridgeManager.badge(appContext)) }
+    var showSkillUploadDialog by remember { mutableStateOf(false) }
+    var localSkillUploadBadge by remember {
+        val sk = ai.antigem.myraa.LocalSkillImporter.listLocalSkills(appContext).size
+        val nb = ai.antigem.myraa.KaggleVideoBridgeManager.savedNotebookCount(appContext)
+        mutableStateOf(if (sk > 0 || nb > 0) "$sk स्किल · $nb .ipynb" else "Upload")
+    }
     fun row(section: SettingsSection, icon: ImageVector, tint: Color, value: String? = null, valueColor: Color? = null) =
         SettingsRowItem(icon, tint, section.title, value, valueColor) { onNavigate(section) }
     fun agentRow(section: SettingsSection, agent: AgentKind, value: String? = null, valueColor: Color? = null) =
@@ -1471,7 +1477,14 @@ private fun MainSettingsMenu(
                     "Video Generator Bridge",
                     kaggleBridgeBadge,
                     QuotaGreen
-                ) { showKaggleBridge = true }
+                ) { showKaggleBridge = true },
+                SettingsRowItem(
+                    Icons.Outlined.UploadFile,
+                    c.accentTeal,
+                    "स्किल / नोटबुक अपलोड",
+                    localSkillUploadBadge,
+                    if (localSkillUploadBadge != "Upload") QuotaGreen else null
+                ) { showSkillUploadDialog = true }
             ),
             listOfNotNull(
                 // backups are of the phone's own Linux environment, so only with it installed and not in server mode
@@ -1507,8 +1520,24 @@ private fun MainSettingsMenu(
     }
     if (showKaggleBridge) {
         ai.antigem.myraa.KaggleVideoBridgeDialog(
-            onDismiss = { showKaggleBridge = false },
+            onDismiss = {
+                showKaggleBridge = false
+                val sk = ai.antigem.myraa.LocalSkillImporter.listLocalSkills(appContext).size
+                val nb = ai.antigem.myraa.KaggleVideoBridgeManager.savedNotebookCount(appContext)
+                localSkillUploadBadge = if (sk > 0 || nb > 0) "$sk स्किल · $nb .ipynb" else "Upload"
+            },
             onSaved = { kaggleBridgeBadge = ai.antigem.myraa.KaggleVideoBridgeManager.badge(appContext) }
+        )
+    }
+    if (showSkillUploadDialog) {
+        ai.antigem.myraa.LocalSkillImportDialog(
+            onDismiss = { showSkillUploadDialog = false },
+            onImported = {
+                showSkillUploadDialog = false
+                val sk = ai.antigem.myraa.LocalSkillImporter.listLocalSkills(appContext).size
+                val nb = ai.antigem.myraa.KaggleVideoBridgeManager.savedNotebookCount(appContext)
+                localSkillUploadBadge = "$sk स्किल · $nb .ipynb"
+            }
         )
     }
 }

@@ -254,22 +254,13 @@ fun KaggleVideoBridgeDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(KbBg)
-                .border(1.dp, KbBorder, RoundedCornerShape(24.dp))
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        CinemaAnimatedDialogCard {
             // Compact Header
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(30.dp)
-                        .clip(CapsuleShape)
+                        .clip(CinemaUiPalette.Capsule)
                         .background(KbGold.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -285,18 +276,27 @@ fun KaggleVideoBridgeDialog(
                         maxLines = 1
                     )
                 }
+                CinemaPulseBadge(
+                    label = when (selectedProvider) {
+                        KaggleVideoBridgeManager.PROVIDER_GOOGLE_FLOW -> "Flow"
+                        KaggleVideoBridgeManager.PROVIDER_KAGGLE_T4X2 -> "T4 x2"
+                        else -> "Auto"
+                    },
+                    active = true
+                )
+                Spacer(Modifier.width(4.dp))
                 IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.Default.Close, contentDescription = "बंद करें", tint = KbMuted, modifier = Modifier.size(18.dp))
                 }
             }
 
-            // 1. Single-row rounded pill selector: [Flow] · [Kaggle T4] · [दोनों]
+            // 1. Animated single-row capsule selector: [Flow] · [Kaggle T4] · [दोनों]
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(CapsuleShape)
+                    .clip(CinemaUiPalette.Capsule)
                     .background(KbPillBg)
-                    .border(1.dp, KbBorder, CapsuleShape)
+                    .border(1.dp, KbBorder, CinemaUiPalette.Capsule)
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -305,34 +305,12 @@ fun KaggleVideoBridgeDialog(
                     KaggleVideoBridgeManager.PROVIDER_KAGGLE_T4X2 to "Kaggle T4",
                     KaggleVideoBridgeManager.PROVIDER_BOTH to "दोनों"
                 ).forEach { (id, label) ->
-                    val active = selectedProvider == id
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .clip(CapsuleShape)
-                            .then(
-                                if (active) {
-                                    Modifier
-                                        .background(Brush.horizontalGradient(listOf(KbGold, KbAmber)))
-                                        .border(1.dp, KbGoldRim, CapsuleShape)
-                                } else {
-                                    Modifier
-                                        .background(Color.Transparent)
-                                        .border(1.dp, KbBorder.copy(alpha = 0.65f), CapsuleShape)
-                                }
-                            )
-                            .clickable { selectedProvider = id },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = label,
-                            color = if (active) KbDarkInk else KbMuted,
-                            fontSize = 12.5.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1
-                        )
-                    }
+                    CinemaCapsulePillOption(
+                        label = label,
+                        selected = selectedProvider == id,
+                        onClick = { selectedProvider = id },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 
@@ -349,64 +327,23 @@ fun KaggleVideoBridgeDialog(
                 overflow = TextOverflow.Ellipsis
             )
 
-            // 2. Slim single-line pill KAGGLE_NOTEBOOK_URL input
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(42.dp)
-                    .clip(CapsuleShape)
-                    .background(KbPillBg)
-                    .border(1.dp, KbBorder, CapsuleShape)
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Outlined.Link, null, tint = KbCyan, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(8.dp))
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (notebookUrl.isEmpty()) {
-                        Text(
-                            text = "KAGGLE_NOTEBOOK_URL (खाली → kaggle.com/code)",
-                            color = KbMuted.copy(alpha = 0.8f),
-                            fontSize = 11.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    BasicTextField(
-                        value = notebookUrl,
-                        onValueChange = { notebookUrl = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = KbText, fontSize = 12.sp),
-                        cursorBrush = SolidColor(KbCyan),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
+            // 2. Animated slim pill KAGGLE_NOTEBOOK_URL input
+            CinemaCapsuleInput(
+                value = notebookUrl,
+                onValueChange = { notebookUrl = it },
+                placeholder = "KAGGLE_NOTEBOOK_URL (खाली → kaggle.com/code)",
+                leadingIcon = Icons.Outlined.Link,
+                accent = KbCyan
+            )
 
-            // 3. Missing Skill / Notebook Upload Pill Button
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp)
-                    .clip(CapsuleShape)
-                    .background(KbCyan.copy(alpha = 0.11f))
-                    .border(1.dp, KbCyan.copy(alpha = 0.55f), CapsuleShape)
-                    .clickable { skillOrNotebookPicker.launch(arrayOf("*/*")) }
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Icon(Icons.Outlined.AttachFile, null, tint = KbCyan, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "स्किल / नोटबुक अपलोड करें (SKILL.md / .ipynb / .zip)",
-                    color = KbCyan,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            // 3. Animated Skill / Notebook Upload Pill Button
+            CinemaCapsuleButton(
+                text = "स्किल / नोटबुक अपलोड करें (SKILL.md / .ipynb / .zip)",
+                icon = Icons.Outlined.AttachFile,
+                style = CapsuleStyle.CYAN,
+                onClick = { skillOrNotebookPicker.launch(arrayOf("*/*")) },
+                modifier = Modifier.fillMaxWidth()
+            )
 
             // Compact privacy pill line
             Row(
@@ -434,49 +371,34 @@ fun KaggleVideoBridgeDialog(
                 )
             }
 
-            // Compact Bottom Capsule Actions
+            // Compact Animated Bottom Capsule Actions
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .height(40.dp)
-                        .clip(CapsuleShape)
-                        .background(KbPillBg)
-                        .border(1.dp, KbBorder, CapsuleShape)
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 18.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("बंद करें", color = KbMuted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(40.dp)
-                        .clip(CapsuleShape)
-                        .background(Brush.horizontalGradient(listOf(KbGold, KbAmber)))
-                        .border(1.dp, KbGoldRim.copy(alpha = 0.7f), CapsuleShape)
-                        .clickable {
-                            KaggleVideoBridgeManager.save(context, selectedProvider, notebookUrl)
-                                .onSuccess { cfg ->
-                                    feedback = "सेव हो गया: ${cfg.badgeLabel}"
-                                    isError = false
-                                    onSaved()
-                                }
-                                .onFailure { err ->
-                                    feedback = err.message ?: "गलत लिंक फ़ॉर्मैट।"
-                                    isError = true
-                                }
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(Icons.Default.Check, null, tint = KbDarkInk, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("सेव करें", color = KbDarkInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                }
+                CinemaCapsuleButton(
+                    text = "बंद करें",
+                    style = CapsuleStyle.GHOST,
+                    onClick = onDismiss
+                )
+                CinemaCapsuleButton(
+                    text = "सेव करें",
+                    style = CapsuleStyle.GOLD,
+                    icon = Icons.Default.Check,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        KaggleVideoBridgeManager.save(context, selectedProvider, notebookUrl)
+                            .onSuccess { cfg ->
+                                feedback = "सेव हो गया: ${cfg.badgeLabel}"
+                                isError = false
+                                onSaved()
+                            }
+                            .onFailure { err ->
+                                feedback = err.message ?: "गलत लिंक फ़ॉर्मैट।"
+                                isError = true
+                            }
+                    }
+                )
             }
         }
     }
