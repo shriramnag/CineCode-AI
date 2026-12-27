@@ -21,7 +21,9 @@ sealed interface ChatTurn {
         val voiceLine: String? = null,
         val rawText: String? = null,
         /** The app's id of the message when this app sent it (its `client_msg:` tag): its project checkpoint key. */
-        val clientMessageId: String? = null
+        val clientMessageId: String? = null,
+        /** True while this user turn is a local optimistic placeholder awaiting server confirmation. */
+        val isOptimistic: Boolean = false
     ) : ChatTurn {
         override val key: String get() = "user_turn_$stepIndex"
     }

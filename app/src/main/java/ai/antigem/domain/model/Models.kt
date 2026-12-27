@@ -154,7 +154,9 @@ data class ChatMessage(
     /** Unified Chat: compact badge shown below AI replies (e.g. "⚡ Antigravity", "🔄 OpenRouter (Backup)"). */
     val providerBadge: String? = null,
     /** True when this reply came from automatic failover after a quota / 429 / 403 / token limit error. */
-    val isBackupFallback: Boolean = false
+    val isBackupFallback: Boolean = false,
+    /** True for a local optimistic user turn before the backend confirms its real step index/id. */
+    val isOptimistic: Boolean = false
 )
 
 @Serializable

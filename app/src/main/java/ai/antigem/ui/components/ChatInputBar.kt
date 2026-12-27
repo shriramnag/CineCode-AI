@@ -1497,6 +1497,8 @@ fun ChatInputBar(
                                 !isOnline -> offlineMessage
                                 else -> null
                             }
+                            var lastSendTapMs by remember { mutableLongStateOf(0L) }
+                            var lastSentText by remember { mutableStateOf("") }
                             Surface(
                                 onClick = {
                                     if (!checkSendAccess()) return@Surface
@@ -1509,6 +1511,12 @@ fun ChatInputBar(
                                         return@Surface
                                     }
                                     val trimmed = textFieldState.text.toString().trim()
+                                    val nowMs = android.os.SystemClock.uptimeMillis()
+                                    if (trimmed.isNotEmpty() && trimmed == lastSentText && (nowMs - lastSendTapMs) < 650L) {
+                                        return@Surface
+                                    }
+                                    lastSendTapMs = nowMs
+                                    lastSentText = trimmed
                                     if (isLiveDictating) stopLiveDictation()
                                     onSendMessage(trimmed)
                                 },

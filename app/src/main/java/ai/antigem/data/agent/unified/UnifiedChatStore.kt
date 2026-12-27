@@ -277,16 +277,86 @@ object UnifiedChatStore {
         }
     }
 
+    /**
+     * Returns true when [stored] is a stale optimistic/ghost copy of the confirmed backend [USER] turn [confirmed]
+     * (for example, AGY inserted an intermediate step so `user_<conv>_24` shifted to `user_<conv>_25`).
+     */
+    internal fun isSameOptimisticUserDuplicate(
+        stored: ChatMessage,
+        confirmed: ChatMessage,
+        defaultProviderId: String
+    ): Boolean {
+        if (stored.id == confirmed.id) return false
+        if (stored.role != MessageRole.USER || confirmed.role != MessageRole.USER) return false
+        if (stored.providerId != null && stored.providerId != defaultProviderId) return false
+        val sText = stored.content.trim()
+        val cText = confirmed.content.trim()
+        if (sText.isEmpty() || sText != cText) return false
+        if (stored.isOptimistic) return true
+        val timeGap = kotlin.math.abs(stored.createdAt - confirmed.createdAt)
+        val stepClose = stored.stepIndex != null && confirmed.stepIndex != null &&
+            kotlin.math.abs(stored.stepIndex - confirmed.stepIndex) <= 3
+        if (stored.checkpointKey == null && confirmed.checkpointKey != null && (stepClose || timeGap <= 60_000L)) {
+            return true
+        }
+        return timeGap <= 20_000L
+    }
+
+    /** Removes persisted optimistic ghosts and adjacent shifted duplicate USER messages on disk reload. */
+    private fun cleanStoredDuplicates(messages: List<ChatMessage>): List<ChatMessage> {
+        if (messages.isEmpty()) return messages
+        val cleaned = mutableListOf<ChatMessage>()
+        for (raw in messages) {
+            if (raw.isOptimistic) continue
+            val m = if (raw.isStreaming) raw.copy(isStreaming = false) else raw
+            val prev = cleaned.lastOrNull()
+            if (prev != null &&
+                prev.role == MessageRole.USER &&
+                m.role == MessageRole.USER &&
+                prev.id != m.id &&
+                (prev.providerId == null || prev.providerId == m.providerId || m.providerId == null) &&
+                prev.content.trim().isNotEmpty() &&
+                prev.content.trim() == m.content.trim() &&
+                kotlin.math.abs(m.createdAt - prev.createdAt) <= 20_000L
+            ) {
+                // Keep the confirmed message (non-null checkpointKey), else replace with newer one.
+                if (prev.checkpointKey == null && m.checkpointKey != null) {
+                    cleaned[cleaned.lastIndex] = m
+                }
+                continue
+            }
+            cleaned.add(m)
+        }
+        return cleaned
+    }
+
     /** Syncs completed backend messages into the common store so switching away/back preserves complete history. */
     fun mirrorBackendMessages(conversationId: String, agent: AgentKind, backendMessages: List<ChatMessage>) {
         if (conversationId.isBlank() || backendMessages.isEmpty()) return
         ensureLoaded()
-        val finished = backendMessages.filter { !it.isStreaming && it.content.isNotBlank() && !isErrorMarker(it.content) }
+        // Never persist local optimistic placeholders; wait for the backend-confirmed step.
+        val finished = backendMessages.filter {
+            !it.isOptimistic && !it.isStreaming && it.content.isNotBlank() && !isErrorMarker(it.content)
+        }
         if (finished.isEmpty()) return
         val prev = cache[conversationId] ?: UnifiedConversationRecord(conversationId)
         val byId = prev.messages.associateBy { it.id }.toMutableMap()
+        val backendIds = backendMessages.mapTo(HashSet()) { it.id }
         var changed = false
         val defaultProvider = UnifiedProviderId.fromAgentKind(agent)
+
+        // Purge any previously-saved optimistic ghost duplicate once the confirmed USER turn arrives.
+        val confirmedUsers = finished.filter { it.role == MessageRole.USER }
+        if (confirmedUsers.isNotEmpty()) {
+            val staleIds = byId.values.filter { s ->
+                s.id !in backendIds && confirmedUsers.any { b -> isSameOptimisticUserDuplicate(s, b, defaultProvider.id) }
+            }.map { it.id }
+            for (sid in staleIds) {
+                byId.remove(sid)
+                changed = true
+            }
+        }
+
         for (m in finished) {
             val tagged = if (m.role == MessageRole.ASSISTANT && m.providerBadge.isNullOrBlank()) {
                 m.copy(
@@ -295,7 +365,7 @@ object UnifiedChatStore {
                 )
             } else m
             val cur = byId[tagged.id]
-            if (cur == null || cur.content != tagged.content || cur.toolCalls != tagged.toolCalls) {
+            if (cur == null || cur.content != tagged.content || cur.toolCalls != tagged.toolCalls || cur.checkpointKey != tagged.checkpointKey) {
                 byId[tagged.id] = tagged
                 changed = true
             }
@@ -321,12 +391,34 @@ object UnifiedChatStore {
     ): List<ChatMessage> {
         if (conversationId.isNullOrBlank()) return backendMessages
         ensureLoaded()
-        val stored = cache[conversationId]?.messages.orEmpty()
+        return mergeTimelineWithStored(
+            stored = cache[conversationId]?.messages.orEmpty(),
+            agent = agent,
+            backendMessages = backendMessages,
+            suppressedErrorMessageIds = suppressedErrorMessageIds
+        )
+    }
+
+    /** Pure JVM-testable timeline merge that hides stale optimistic duplicates without touching real turns. */
+    internal fun mergeTimelineWithStored(
+        stored: List<ChatMessage>,
+        agent: AgentKind?,
+        backendMessages: List<ChatMessage>,
+        suppressedErrorMessageIds: Set<String> = emptySet()
+    ): List<ChatMessage> {
         val defaultProvider = UnifiedProviderId.fromAgentKind(agent)
+        val backendIds = backendMessages.mapTo(HashSet()) { it.id }
+        val backendUsers = backendMessages.filter { it.role == MessageRole.USER && !it.isOptimistic }
         val merged = LinkedHashMap<String, ChatMessage>(backendMessages.size + stored.size)
 
         for (m in stored) {
             if (m.id in suppressedErrorMessageIds) continue
+            if (m.isOptimistic && m.id !in backendIds) continue
+            if (m.role == MessageRole.USER && m.id !in backendIds &&
+                backendUsers.any { b -> isSameOptimisticUserDuplicate(m, b, defaultProvider.id) }
+            ) {
+                continue
+            }
             merged[m.id] = m
         }
         for (m in backendMessages) {
@@ -392,8 +484,8 @@ object UnifiedChatStore {
             val raw = file.readText()
             val records = decodeRecordList(raw)
             for (r in records) {
-                // Never leave stale isStreaming=true flags after cold restart.
-                val cleanMsgs = r.messages.map { m -> if (m.isStreaming) m.copy(isStreaming = false) else m }
+                // Never leave stale isStreaming=true flags or ghost optimistic user duplicates after cold restart.
+                val cleanMsgs = cleanStoredDuplicates(r.messages)
                 cache[r.conversationId] = r.copy(messages = cleanMsgs)
             }
         }.onFailure {
