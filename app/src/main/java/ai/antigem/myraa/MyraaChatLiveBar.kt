@@ -134,8 +134,9 @@ fun MyraaChatLiveBar(
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
+        // Row 1: Full-width readable headline (no more cramped "MYRAA ...")
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -153,51 +154,71 @@ fun MyraaChatLiveBar(
                     .border(1.dp, palette.goldRim.copy(alpha = 0.45f), CircleShape)
             )
             Spacer(Modifier.width(9.dp))
-            Column(
+            Text(
+                text = headline,
+                color = palette.text,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { expanded = !expanded }
+            )
+            Spacer(Modifier.width(7.dp))
+            GlowActivePill(
+                label = if (hasLiveWork) "Active" else "Idle",
+                active = hasLiveWork
+            )
+            if (snap.running.isEmpty()) {
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    Icons.Default.Close,
+                    contentDescription = "Dismiss",
+                    tint = palette.muted,
+                    modifier = Modifier
+                        .size(17.dp)
+                        .clickable { MyraaAgentMonitor.dismissBanner() }
+                )
+            }
+        }
+
+        // Row 2: Waveform + readable step summary + details / voice / MYRAA button
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier
                     .weight(1f)
                     .clickable { expanded = !expanded }
             ) {
+                // Micro waveform accent (static low-RAM bars)
+                listOf(5, 10, 7, 11, 6).forEachIndexed { idx, h ->
+                    Box(
+                        modifier = Modifier
+                            .width(2.dp)
+                            .height(h.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(if (idx % 2 == 0) palette.gold else palette.cyan)
+                    )
+                }
+                val sub = buildList {
+                    if (snap.changedFiles.isNotEmpty()) add("${snap.changedFiles.size} files")
+                    if (snap.totalSteps > 0) add("${snap.doneSteps}/${snap.totalSteps} steps")
+                    if (snap.errors.isNotEmpty()) add("${snap.errors.size} err")
+                    if (snap.remainingItems.isNotEmpty()) add("${snap.remainingItems.size} left")
+                }.joinToString(" · ")
+                Spacer(Modifier.width(5.dp))
                 Text(
-                    text = headline,
-                    color = palette.text,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    text = if (sub.isNotBlank()) sub else voiceBadge,
+                    color = palette.muted,
+                    fontSize = 10.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = Modifier.padding(top = 2.dp)
-                ) {
-                    // Micro waveform accent (static low-RAM bars)
-                    listOf(5, 10, 7, 11, 6).forEachIndexed { idx, h ->
-                        Box(
-                            modifier = Modifier
-                                .width(2.dp)
-                                .height(h.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(if (idx % 2 == 0) palette.gold else palette.cyan)
-                        )
-                    }
-                    val sub = buildList {
-                        if (snap.changedFiles.isNotEmpty()) add("${snap.changedFiles.size} files")
-                        if (snap.totalSteps > 0) add("${snap.doneSteps}/${snap.totalSteps} steps")
-                        if (snap.errors.isNotEmpty()) add("${snap.errors.size} err")
-                        if (snap.remainingItems.isNotEmpty()) add("${snap.remainingItems.size} left")
-                    }.joinToString(" · ")
-                    if (sub.isNotBlank()) {
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = sub,
-                            color = palette.muted,
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
             }
 
             Icon(
@@ -208,7 +229,7 @@ fun MyraaChatLiveBar(
                     .size(20.dp)
                     .clickable { expanded = !expanded }
             )
-            Spacer(Modifier.width(5.dp))
+            Spacer(Modifier.width(8.dp))
 
             Icon(
                 imageVector = if (autoAnnounce) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
@@ -219,7 +240,7 @@ fun MyraaChatLiveBar(
                     else -> palette.muted.copy(alpha = 0.6f)
                 },
                 modifier = Modifier
-                    .size(18.dp)
+                    .size(19.dp)
                     .clickable {
                         // One-tap smart barge-in: stop immediately if speaking, else read Hindi-normalized status free
                         if (!MyraaVoiceRouter.oneTapBargeIn()) {
@@ -228,13 +249,7 @@ fun MyraaChatLiveBar(
                         }
                     }
             )
-            Spacer(Modifier.width(6.dp))
-
-            GlowActivePill(
-                label = if (hasLiveWork) "Active" else "Idle",
-                active = hasLiveWork
-            )
-            Spacer(Modifier.width(5.dp))
+            Spacer(Modifier.width(9.dp))
 
             Row(
                 modifier = Modifier
@@ -242,24 +257,12 @@ fun MyraaChatLiveBar(
                     .background(palette.goldFillBrush())
                     .border(1.dp, palette.goldRim.copy(alpha = 0.65f), RoundedCornerShape(50))
                     .clickable { onOpenMyraa() }
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(12.dp))
                 Spacer(Modifier.width(3.dp))
                 Text("MYRAA", color = palette.onAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            }
-
-            if (snap.running.isEmpty()) {
-                Spacer(Modifier.width(5.dp))
-                Icon(
-                    Icons.Default.Close,
-                    contentDescription = "Dismiss",
-                    tint = palette.muted,
-                    modifier = Modifier
-                        .size(17.dp)
-                        .clickable { MyraaAgentMonitor.dismissBanner() }
-                )
             }
         }
 

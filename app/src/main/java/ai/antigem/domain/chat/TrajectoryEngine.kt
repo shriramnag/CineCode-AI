@@ -431,7 +431,8 @@ class TrajectoryEngine(
             stepIndex = activeTurnStartStep,
             text = text,
             attachments = attachments,
-            createdAt = System.currentTimeMillis()
+            createdAt = System.currentTimeMillis(),
+            isOptimistic = true
         )
         _turns.value = getTurns()
     }
@@ -1095,7 +1096,7 @@ class TrajectoryEngine(
                     }
                     seenMsgIds.add(uId)
                     val known = lastMessages[turn]
-                    val msg = if (known != null && known.id == uId && known.conversationId == convId) known else ChatMessage(
+                    val msg = if (known != null && known.id == uId && known.conversationId == convId && known.isOptimistic == turn.isOptimistic) known else ChatMessage(
                         id = uId,
                         conversationId = convId,
                         role = MessageRole.USER,
@@ -1106,7 +1107,8 @@ class TrajectoryEngine(
                         rawContent = turn.rawText,
                         viaVoice = turn.viaVoice,
                         voiceLine = turn.voiceLine,
-                        checkpointKey = turn.clientMessageId
+                        checkpointKey = turn.clientMessageId,
+                        isOptimistic = turn.isOptimistic
                     )
                     nextMessages[turn] = msg
                     messages.add(msg)

@@ -251,6 +251,69 @@ class UnifiedChatAndMyraaIdentityTest {
     }
 
     @Test
+    fun mergeTimelineDeduplicatesOptimisticUserDuplicateButPreservesDistinctRealTurns() {
+        val ghostOptimistic = ChatMessage(
+            id = "user_c1_24",
+            conversationId = "c1",
+            role = MessageRole.USER,
+            content = "done",
+            stepIndex = 24,
+            createdAt = 10_000L,
+            checkpointKey = null,
+            isOptimistic = false // even legacy ghost saved in unified_chats_v1.json before fix
+        )
+        val confirmedBackend = ChatMessage(
+            id = "user_c1_25",
+            conversationId = "c1",
+            role = MessageRole.USER,
+            content = "done",
+            stepIndex = 25,
+            createdAt = 10_900L,
+            checkpointKey = "client-uuid-1"
+        )
+        val mergedOnce = UnifiedChatStore.mergeTimelineWithStored(
+            stored = listOf(ghostOptimistic),
+            agent = AgentKind.AGY,
+            backendMessages = listOf(confirmedBackend)
+        )
+        assertEquals(1, mergedOnce.size)
+        assertEquals("user_c1_25", mergedOnce.single().id)
+
+        // Two genuinely separate confirmed backend turns with same text must BOTH be preserved.
+        val confirmedSecond = ChatMessage(
+            id = "user_c1_27",
+            conversationId = "c1",
+            role = MessageRole.USER,
+            content = "done",
+            stepIndex = 27,
+            createdAt = 14_000L,
+            checkpointKey = "client-uuid-2"
+        )
+        val mergedTwoReal = UnifiedChatStore.mergeTimelineWithStored(
+            stored = listOf(confirmedBackend, confirmedSecond),
+            agent = AgentKind.AGY,
+            backendMessages = listOf(confirmedBackend, confirmedSecond)
+        )
+        assertEquals(2, mergedTwoReal.size)
+
+        // Cross-provider OpenRouter user turn with same text must NOT be dropped as an AGY ghost.
+        val openRouterTurn = ChatMessage(
+            id = "u_or_1",
+            conversationId = "c1",
+            role = MessageRole.USER,
+            content = "done",
+            createdAt = 11_000L,
+            providerId = UnifiedProviderId.OPENROUTER.id
+        )
+        val mergedCrossProvider = UnifiedChatStore.mergeTimelineWithStored(
+            stored = listOf(openRouterTurn),
+            agent = AgentKind.AGY,
+            backendMessages = listOf(confirmedBackend)
+        )
+        assertEquals(2, mergedCrossProvider.size)
+    }
+
+    @Test
     fun chatScreenKeepsScaffoldStateCapturesUnderDalvik255Limit() {
         val candidates = listOf(
             java.io.File("app/src/main/java/ai/antigem/ui/chat/ChatScreen.kt"),
