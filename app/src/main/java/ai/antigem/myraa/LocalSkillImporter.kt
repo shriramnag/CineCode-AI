@@ -550,6 +550,10 @@ object LocalSkillImporter {
         }
 
         tempInput.delete()
+        val scanResult = RakshaSecurityGuard.scanDirectory(contentDir, displayName)
+        if (!scanResult.safe) {
+            desc = "⚠️ ${scanResult.findings.size} सुरक्षा चेतावनी (${scanResult.findings.first().category}) · $desc"
+        }
         val (files, totalBytes) = countFilesAndBytes(contentDir)
         val suggestedId = slugify(name)
         val hasExisting = File(registryRoot(context), suggestedId).isDirectory

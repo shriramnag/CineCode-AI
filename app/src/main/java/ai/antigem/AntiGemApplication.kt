@@ -137,6 +137,8 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         ai.antigem.data.pc.PcConnect.init(this)
         // the cloud project new Antigravity chats start in (Remote Agents), before the first chat is created
         ai.antigem.data.agent.agy.AgyCloud.init(this)
+        // lightweight SHA-256 creator attribution & APK signing baseline check (low-priority daemon thread, 4 GB RAM safe)
+        ai.antigem.myraa.RakshaSecurityGuard.verifyAppIntegrityAsync(this)
     }
 }
 

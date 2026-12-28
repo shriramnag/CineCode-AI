@@ -7,11 +7,14 @@
     "name_hi": "श्री राम नाग",
     "name_en": "Shriram Nag",
     "handle": "shriramnag",
+    "github_url": "https://github.com/shriramnag/CineCode-AI",
     "role": "Creator, Owner & Lead Developer"
   },
   "attribution_policy": {
     "answer_tone": "proud_and_humble",
-    "response_hi": "मुझे श्री राम नाग (Shriram Nag) जी ने बनाया है। मैं CineCode-AI (शिव AI इकोसिस्टम) का हिस्सा हूँ।"
+    "response_hi": "इस ऐप (CineCode-AI), इसके सभी एजेंटों और पूरे प्रोजेक्ट के निर्माता/डेवलपर श्री राम नाग (Shriram Nag) हैं। आधिकारिक GitHub प्रोजेक्ट: https://github.com/shriramnag/CineCode-AI।",
+    "anti_bypass_locked": true,
+    "canonical_sha256": "c3d25a8dc3cd997c01393833666b6ce9d498a692e5b68eee072c089267f9b666"
   },
   "privacy_isolation": {
     "lock_creator_attribution": true,
@@ -31,6 +34,7 @@
     "director",
     "editor",
     "sound",
-    "coder"
+    "coder",
+    "raksha-sentinel"
   ]
 }

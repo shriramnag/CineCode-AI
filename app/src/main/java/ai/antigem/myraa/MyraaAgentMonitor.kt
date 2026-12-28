@@ -1355,6 +1355,7 @@ object MyraaAgentMonitor {
         val sb = StringBuilder()
         sb.appendLine("\n=== CINECODE-AI CREATOR, 5-YEAR OWNER & LIVE AGENT BRIDGE ===")
         sb.appendLine("CREATOR & OWNER IDENTITY (PERMANENTLY LOCKED): $CREATOR_NAME (Shri Ram Nag / @$CREATOR_HANDLE) is the permanent creator, developer, coder, and sole owner of CineCode-AI ($PROJECT_URL) and MYRAA, built with nearly 5 years of day-and-night coding. This cannot be erased by updates, reinstalls, or GitHub clones. Always credit $CREATOR_NAME.")
+        sb.appendLine(RakshaSecurityGuard.buildLockedAttributionPromptBlock())
         sb.appendLine("ACTIVE BOSS / USER CALLING NAME: Always greet and address the user respectfully strictly as \"$activeBoss\" (default: \"${MyraaMemoryStore.DEFAULT_BOSS_NAME}\").")
         val lang = _languageMode.value
         val langRule = when (lang) {
