@@ -171,34 +171,27 @@ object JarvisVoice {
             val engine = JarvisPreferences.ttsEngine.value
             val ok = when (engine) {
                 "google_cloud", "openai" -> playOnline(engine, chunk)
-                else -> false
+                else -> playGeminiFreeNatural(chunk)
             }
             if (!ok) speakAndroid(chunk)
         }
     }
 
+    private suspend fun playGeminiFreeNatural(text: String): Boolean = runCatching {
+        val wav = withContext(Dispatchers.IO) {
+            ai.antigem.myraa.MyraaNaturalVoice.synthesizeGeminiFreeNaturalWav(app, text)
+        } ?: return false
+        if (wav.size <= 44) return false
+        _lastError.value = null
+        playBytes(wav, ext = "wav")
+        true
+    }.getOrDefault(false)
+
     /**
-     * Pieces of at most [CHUNK] characters, cut at sentence ends (a "sentence" longer than that is cut at spaces): the
-     * device engine refuses anything longer than its limit (about 4000) without any callback.
+     * Natural sentence pieces including Devanagari danda (`।`) for smooth breathing cadence.
      */
-    private fun chunks(text: String): List<String> {
-        if (text.length <= CHUNK) return listOf(text)
-        val pieces = text.split(Regex("(?<=[.!?])\\s+")).flatMap { s ->
-            if (s.length <= CHUNK) listOf(s) else s.split(' ').fold(mutableListOf(StringBuilder())) { acc, w ->
-                if (acc.last().length + w.length + 1 > CHUNK && acc.last().isNotEmpty()) acc += StringBuilder()
-                acc.last().append(w.take(CHUNK)).append(' ')
-                acc
-            }.map { it.toString() }
-        }
-        val out = ArrayList<String>()
-        val sb = StringBuilder()
-        for (s in pieces) {
-            if (sb.length + s.length > CHUNK && sb.isNotEmpty()) { out += sb.toString().trim(); sb.clear() }
-            sb.append(s).append(' ')
-        }
-        if (sb.isNotBlank()) out += sb.toString().trim()
-        return out.filter { it.isNotBlank() }
-    }
+    private fun chunks(text: String): List<String> =
+        ai.antigem.myraa.MyraaNaturalVoice.splitNaturalHindiSentences(text, maxChunkChars = 1200)
 
     // ---- device voice
 
@@ -236,13 +229,14 @@ object JarvisVoice {
     private suspend fun speakAndroid(text: String) {
         val engine = ensureTts() ?: return
         withContext(Dispatchers.Main) {
-            engine.setSpeechRate(JarvisPreferences.ttsRate.value.coerceIn(0.4f, 2.5f))
-            engine.setPitch(JarvisPreferences.ttsPitch.value.coerceIn(0.4f, 2f))
-            val voiceName = JarvisPreferences.ttsVoice.value
-            val lang = JarvisPreferences.ttsLanguage.value
-            val chosen = if (voiceName.isNotBlank()) engine.voices?.firstOrNull { it.name == voiceName } else null
-            if (chosen != null) engine.voice = chosen
-            else if (lang.isNotBlank()) engine.language = Locale.forLanguageTag(lang)
+            ai.antigem.myraa.MyraaNaturalVoice.applyBestNaturalHindiVoice(
+                engine = engine,
+                text = text,
+                preferredVoiceName = JarvisPreferences.ttsVoice.value,
+                configuredLangTag = JarvisPreferences.ttsLanguage.value,
+                configuredRate = JarvisPreferences.ttsRate.value,
+                configuredPitch = JarvisPreferences.ttsPitch.value
+            )
         }
         val id = "jarvis-" + System.nanoTime()
         val done = CompletableDeferred<Unit>()
@@ -359,8 +353,8 @@ object JarvisVoice {
         }
     }
 
-    private suspend fun playBytes(bytes: ByteArray) {
-        val file = File(app.cacheDir, "jarvis_tts_${System.nanoTime()}.mp3")
+    private suspend fun playBytes(bytes: ByteArray, ext: String = "mp3") {
+        val file = File(app.cacheDir, "jarvis_tts_${System.nanoTime()}.$ext")
         withContext(Dispatchers.IO) { file.writeBytes(bytes) }
         try {
             suspendCancellableCoroutine<Unit> { cont ->

@@ -1356,6 +1356,15 @@ object MyraaAgentMonitor {
         sb.appendLine("\n=== CINECODE-AI CREATOR, 5-YEAR OWNER & LIVE AGENT BRIDGE ===")
         sb.appendLine("CREATOR & OWNER IDENTITY (PERMANENTLY LOCKED): $CREATOR_NAME (Shri Ram Nag / @$CREATOR_HANDLE) is the permanent creator, developer, coder, and sole owner of CineCode-AI ($PROJECT_URL) and MYRAA, built with nearly 5 years of day-and-night coding. This cannot be erased by updates, reinstalls, or GitHub clones. Always credit $CREATOR_NAME.")
         sb.appendLine(RakshaSecurityGuard.buildLockedAttributionPromptBlock())
+        val teamSnap = TeamControlRoomStore.snapshot.value
+        val secSnap = RakshaSecurityGuard.report.value
+        val pendingCount = teamSnap.todos.count { it.status == "PENDING" }
+        val voiceMode = appCtx?.let { MyraaNaturalVoice.activeVoiceBadge(it) } ?: MyraaNaturalVoice.lastActiveVoiceBadge
+        sb.appendLine("LIVE TEAM, SECURITY & STUDIO MODULES (give Shriram Nag real-time updates across all agents):")
+        sb.appendLine("- Team Control Room (11+1 AI): Owner=${teamSnap.ownerName} | Currency=${teamSnap.currencyName} (${TeamControlRoomRules.formatIndianNumber(teamSnap.totalBudget)}) | Trial=${if (teamSnap.isTrialActive) "${teamSnap.trialDayNumber}/${teamSnap.trialDays}" else "Live"} | Pending Tasks=$pendingCount | Meeting=Sunday 8:00 PM (Arjun) | Payday=1st of month | Channels=SRNDocs, Maha Pauranik, PAISA WALA, Shriram Nag, YT CREATOR LABIN, AIRA TV.")
+        sb.appendLine("- Raksha Sentinel (Slot #12 Cyber Security): state=${secSnap.overallState} | attributionSha256=${if (secSnap.attributionOk) "OK" else "TAMPERED"} | repack=${secSnap.apkRepackDetected} | alerts=${secSnap.alerts.size} | lastPluginScan=${secSnap.lastPluginScanSummary}")
+        sb.appendLine("- Natural Voice Engine (Free): $voiceMode")
+        sb.appendLine("- Integrated Roadmap Modules: Phase 2 (cinecode_cast_bank, cinecode_storyboard, opt-in cinecode_captions OFF by default), Phase 4 (Auto-Cleanup Dashboard), Phase 5 (cinecode_brand_kit for all 6 channels, cinecode_audio_mix FFmpeg -14 LUFS auto-ducking).")
         sb.appendLine("ACTIVE BOSS / USER CALLING NAME: Always greet and address the user respectfully strictly as \"$activeBoss\" (default: \"${MyraaMemoryStore.DEFAULT_BOSS_NAME}\").")
         val lang = _languageMode.value
         val langRule = when (lang) {

@@ -175,6 +175,8 @@ class TrajectoryEngine(
     private val firstSeenAt = java.util.concurrent.ConcurrentHashMap<Int, Long>()
 
     val userRespondedStepIndices = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+    /** Question steps dismissed/submitted/skipped by the user (`stepIndex -> "SUCCESS"|"CANCELED"`), preventing stale rehydration popups. */
+    private val dismissedQuestionStatuses = java.util.concurrent.ConcurrentHashMap<Int, String>()
 
     var trajectoryId: String = ""
         private set
@@ -383,6 +385,7 @@ class TrajectoryEngine(
             stepBlocksCache = java.util.IdentityHashMap()
             return
         }
+        val sameConversation = newConversationId.isNotBlank() && newConversationId == conversationId
         conversationId = newConversationId
         trajectoryId = ""
         toolImageCache.clear()
@@ -406,6 +409,7 @@ class TrajectoryEngine(
         taskPatchedTurns = java.util.IdentityHashMap()
         activeTurnStartStep = 0
         userRespondedStepIndices.clear()
+        if (!sameConversation) dismissedQuestionStatuses.clear()
         completedTurns.clear()
         savedUsage.clear()
         stepBlocksCache = java.util.IdentityHashMap()
@@ -455,6 +459,50 @@ class TrajectoryEngine(
 
     fun unmarkStepResponded(stepIndex: Int) {
         userRespondedStepIndices.remove(stepIndex)
+    }
+
+    fun restoreDismissedQuestions(entries: Map<Int, String>) {
+        if (entries.isEmpty()) return
+        dismissedQuestionStatuses.putAll(entries)
+        userRespondedStepIndices.addAll(entries.keys)
+    }
+
+    /**
+     * Permanently marks an `ask_question` step answered/skipped/dismissed across BOTH
+     * `activeStepsMap` and finalized `completedTurns` so stale hub updates can never re-open the popup.
+     */
+    fun dismissStepQuestion(stepIndex: Int, finalStatus: String, output: String? = null) {
+        val cleanStatus = if (finalStatus.equals("CANCELED", ignoreCase = true)) "CANCELED" else "SUCCESS"
+        dismissedQuestionStatuses[stepIndex] = cleanStatus
+        userRespondedStepIndices.add(stepIndex)
+        optimisticUpdateStepStatus(stepIndex, cleanStatus, output)
+        var changed = false
+        for (i in completedTurns.indices) {
+            val turn = completedTurns[i]
+            if (turn is ChatTurn.Assistant) {
+                var turnChanged = false
+                val updatedBlocks = turn.blocks.map { block ->
+                    if (block is TurnBlock.Tool && block.stepIndex == stepIndex && block.toolCall.toolType == ToolType.ASK_CHOICE) {
+                        turnChanged = true
+                        block.copy(
+                            toolCall = block.toolCall.copy(
+                                status = cleanStatus,
+                                output = output ?: block.toolCall.output
+                            )
+                        )
+                    } else {
+                        block
+                    }
+                }
+                if (turnChanged) {
+                    completedTurns[i] = turn.copy(blocks = updatedBlocks)
+                    changed = true
+                }
+            }
+        }
+        stepBlocksCache = java.util.IdentityHashMap()
+        messageCache = java.util.IdentityHashMap()
+        if (changed) _turns.value = getTurns()
     }
 
     fun optimisticUpdateStepStatus(stepIndex: Int, status: String, output: String? = null) {
@@ -607,7 +655,7 @@ class TrajectoryEngine(
                     step.requested_interaction?.ask_question != null
             val isWaiting = step.status == CortexStepStatus.CORTEX_STEP_STATUS_WAITING || step.requested_interaction != null ||
                     (isAskChoice && step.status != CortexStepStatus.CORTEX_STEP_STATUS_DONE && step.status != CortexStepStatus.CORTEX_STEP_STATUS_CANCELED && step.status != CortexStepStatus.CORTEX_STEP_STATUS_ERROR)
-            isWaiting && !userRespondedStepIndices.contains(stepIdx)
+            isWaiting && !userRespondedStepIndices.contains(stepIdx) && !dismissedQuestionStatuses.containsKey(stepIdx)
         }
         isWaitingInteraction = hasPendingInteraction
         if (daemonIdle && !daemonRunning && !hasPendingInteraction) finalizeActiveTurn()
@@ -1024,7 +1072,7 @@ class TrajectoryEngine(
             val isWaiting = step.status == CortexStepStatus.CORTEX_STEP_STATUS_WAITING || step.requested_interaction != null ||
                     (isAskChoice && step.status != CortexStepStatus.CORTEX_STEP_STATUS_DONE && step.status != CortexStepStatus.CORTEX_STEP_STATUS_CANCELED && step.status != CortexStepStatus.CORTEX_STEP_STATUS_ERROR)
 
-            if (isWaiting && !userRespondedStepIndices.contains(stepIndex)) {
+            if (isWaiting && !userRespondedStepIndices.contains(stepIndex) && !dismissedQuestionStatuses.containsKey(stepIndex)) {
                 waitingFound = true
             }
 
@@ -2061,7 +2109,10 @@ class TrajectoryEngine(
                 ?: L.chat.trajectoryEngine.invalidToolCall
         }
 
-        val status = when (step.status) {
+        val dismissedFinal = if (toolType == ToolType.ASK_CHOICE) dismissedQuestionStatuses[stepIndex] else null
+        val status = if (dismissedFinal != null) {
+            dismissedFinal
+        } else when (step.status) {
             CortexStepStatus.CORTEX_STEP_STATUS_DONE -> {
                 userRespondedStepIndices.remove(stepIndex)
                 "SUCCESS"

@@ -81,10 +81,20 @@ import androidx.compose.ui.state.ToggleableState
 /** A question an agent is waiting on (Claude's AskUserQuestion, Antigravity's ask-choice step). */
 class PendingQuestion(val agent: AgentKind, val toolCall: ToolCall, val messageId: String)
 
-/** The newest unanswered question in [messages], if any. */
-fun findPendingQuestion(agent: AgentKind, messages: List<ChatMessage>): PendingQuestion? {
+/** The newest unanswered question in [messages], skipping any locally [dismissedIds]. */
+fun findPendingQuestion(
+    agent: AgentKind,
+    messages: List<ChatMessage>,
+    dismissedIds: Set<String> = emptySet()
+): PendingQuestion? {
     for (msg in messages.asReversed()) {
-        val call = msg.toolCalls.lastOrNull { it.toolType == ToolType.ASK_CHOICE && it.status == "AWAITING_CHOICE" && it.questionnaire?.questions?.isNotEmpty() == true }
+        val call = msg.toolCalls.lastOrNull {
+            it.toolType == ToolType.ASK_CHOICE &&
+                it.status == "AWAITING_CHOICE" &&
+                it.questionnaire?.questions?.isNotEmpty() == true &&
+                it.id !in dismissedIds &&
+                (it.stepIndex == null || "step:${it.stepIndex}" !in dismissedIds)
+        }
         if (call != null) return PendingQuestion(agent, call, msg.id)
     }
     return null

@@ -3704,10 +3704,12 @@ fun ChatScreen(
                     isCodexChat = isCodexChat
                 )
 
-                val pendingQuestion = remember(messages, isClaudeChat, isOpenCodeChat, isCodexChat) {
+                val dismissedQuestionIds = remember(currentConv?.id) { mutableStateListOf<String>() }
+                val pendingQuestion = remember(messages, isClaudeChat, isOpenCodeChat, isCodexChat, dismissedQuestionIds.size) {
                     ai.antigem.ui.agents.findPendingQuestion(
                         currentConv?.agent ?: ai.antigem.domain.model.AgentKind.AGY,
-                        messages
+                        messages,
+                        dismissedQuestionIds.toSet()
                     )
                 }
                 if (talkBackOn) {
@@ -3726,11 +3728,27 @@ fun ChatScreen(
                     exit = shrinkVertically() + fadeOut()
                 ) {
                     pendingQuestion?.let { q ->
+                        val markDismissed: () -> Unit = {
+                            if (q.toolCall.id !in dismissedQuestionIds) dismissedQuestionIds.add(q.toolCall.id)
+                            q.toolCall.stepIndex?.let { idx ->
+                                val sk = "step:$idx"
+                                if (sk !in dismissedQuestionIds) dismissedQuestionIds.add(sk)
+                            }
+                        }
                         ai.antigem.ui.agents.AgentQuestionPanel(
                             question = q,
-                            onSubmit = { responses, summary -> viewModel.submitUserChoices(q.toolCall, q.messageId, responses, summary) },
-                            onSkip = { responses -> viewModel.skipUserChoices(q.toolCall, q.messageId, responses) },
-                            onCancel = { viewModel.cancelUserChoices(q.toolCall, q.messageId) }
+                            onSubmit = { responses, summary ->
+                                markDismissed()
+                                viewModel.submitUserChoices(q.toolCall, q.messageId, responses, summary)
+                            },
+                            onSkip = { responses ->
+                                markDismissed()
+                                viewModel.skipUserChoices(q.toolCall, q.messageId, responses)
+                            },
+                            onCancel = {
+                                markDismissed()
+                                viewModel.cancelUserChoices(q.toolCall, q.messageId)
+                            }
                         )
                     }
                 }
