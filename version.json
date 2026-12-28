@@ -7,15 +7,15 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341219,
-    "version_name": "2.0.9-beta.32",
+    "version_code": 341220,
+    "version_name": "2.0.9-beta.33",
     "changelog": [
+      "fix(test): match quota-friendly chunk packing and verify danda split at maxChunkChars=35",
       "merge: OpenMontage lite skills & 19 free SFX (v2.0.9-beta.32)",
       "merge: fix duplicate sent user messages & cramped MyraaChatLiveBar layout (v2.0.9-beta.31)",
       "fix(ui): resolve Brush/Color BorderStroke type mismatch in SettingsDialog.kt",
       "merge: compact gold-pill Video Generator Bridge UI [Flow | Kaggle T4 | दोनों], slim URL pill & direct SKILL.md/.ipynb/.zip upload",
-      "merge: cinecode_core (immutable identity, 3-layer FTS5 memory, critic, checkpoints, HITL gate, scheduler, 2050 registry) & research-first Hindi script engine",
-      "merge: multi-user Kaggle Dual T4 GPU Video Bridge (3-mode selector, chat prompt, SKILL.md, 3 rebranded notebooks & encrypted Settings UI)"
+      "merge: cinecode_core (immutable identity, 3-layer FTS5 memory, critic, checkpoints, HITL gate, scheduler, 2050 registry) & research-first Hindi script engine"
     ]
   }
 }
