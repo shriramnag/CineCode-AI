@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.34 (beta) · 2026-12-28
+
+1. merge: viral-shorts-pack dual-mode (offline_free + paid_cloud) & bloodshot-craft lite refs + 6 MIT SFX (v2.0.9-beta.34)
+2. fix(test): match quota-friendly chunk packing and verify danda split at maxChunkChars=35
+3. merge: OpenMontage lite skills & 19 free SFX (v2.0.9-beta.32)
+4. merge: fix duplicate sent user messages & cramped MyraaChatLiveBar layout (v2.0.9-beta.31)
+5. fix(ui): resolve Brush/Color BorderStroke type mismatch in SettingsDialog.kt
+6. merge: compact gold-pill Video Generator Bridge UI [Flow | Kaggle T4 | दोनों], slim URL pill & direct SKILL.md/.ipynb/.zip upload
+
 ## 2.0.9-beta.33 (beta) · 2026-12-28
 
 1. fix(test): match quota-friendly chunk packing and verify danda split at maxChunkChars=35
