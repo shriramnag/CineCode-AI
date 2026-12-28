@@ -132,14 +132,16 @@ object MyraaApiFallbackManager {
         label: String,
         endpointUrl: String,
         apiKey: String,
-        model: String
+        model: String,
+        fixedId: String = ""
     ): Boolean {
         val cleanUrl = endpointUrl.trim()
         val cleanKey = apiKey.trim()
         val cleanModel = model.trim()
         if (!cleanUrl.startsWith("https://") || cleanKey.length < 8 || cleanModel.isBlank()) return false
         val slots = loadCustomSlots(context).toMutableList()
-        val id = "oa_${System.currentTimeMillis() % 100000}"
+        val id = fixedId.trim().ifBlank { "oa_${System.currentTimeMillis() % 100000}" }
+        if (fixedId.isNotBlank()) slots.removeAll { it.id == id }
         slots.add(
             ApiSlot(
                 id = id,

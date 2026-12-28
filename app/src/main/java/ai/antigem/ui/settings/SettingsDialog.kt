@@ -1298,6 +1298,8 @@ private fun MainSettingsMenu(
     val filePickerOn = remember { ai.antigem.data.files.AntiGemDocumentsProvider.isEnabled(appContext) }
     var showFreeAssetsKeys by remember { mutableStateOf(false) }
     var freeAssetsCount by remember { mutableStateOf(ai.antigem.myraa.FreeAssetsApiKeysManager.status(appContext).countSet) }
+    var showFreeAiApi by remember { mutableStateOf(false) }
+    var freeAiBadge by remember { mutableStateOf(ai.antigem.myraa.FreeAiApiManager.badge(appContext)) }
     var showGDrivePool by remember { mutableStateOf(false) }
     var gDrivePoolBadge by remember { mutableStateOf(ai.antigem.myraa.GDriveStoragePoolManager.statusBadge(appContext)) }
     var showKaggleBridge by remember { mutableStateOf(false) }
@@ -1472,6 +1474,13 @@ private fun MainSettingsMenu(
                     if (freeAssetsCount > 0) QuotaGreen else null
                 ) { showFreeAssetsKeys = true },
                 SettingsRowItem(
+                    Icons.Outlined.AutoAwesome,
+                    c.accentTeal,
+                    "FreeAI API (388 फ्री मॉडल)",
+                    freeAiBadge,
+                    if (freeAiBadge != "Not set") QuotaGreen else null
+                ) { showFreeAiApi = true },
+                SettingsRowItem(
                     Icons.Outlined.CloudQueue,
                     c.info,
                     "Google Drive Storage Pool",
@@ -1531,6 +1540,12 @@ private fun MainSettingsMenu(
         ai.antigem.myraa.FreeAssetsApiKeysDialog(
             onDismiss = { showFreeAssetsKeys = false },
             onSaved = { freeAssetsCount = ai.antigem.myraa.FreeAssetsApiKeysManager.status(appContext).countSet }
+        )
+    }
+    if (showFreeAiApi) {
+        ai.antigem.myraa.FreeAiApiDialog(
+            onDismiss = { showFreeAiApi = false },
+            onSaved = { freeAiBadge = ai.antigem.myraa.FreeAiApiManager.badge(appContext) }
         )
     }
     if (showGDrivePool) {
