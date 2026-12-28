@@ -1,0 +1,17 @@
+{
+  "id": "freeai_com",
+  "name": "FreeAI (freeai.com — 388 Free Models)",
+  "type": "openai",
+  "enabled": false,
+  "model": "auto/coding:free",
+  "available_routes": [
+    "auto/coding:free",
+    "auto/chat:free",
+    "auto/reasoning:free"
+  ],
+  "base_url": "https://www.freeai.com/api/v1",
+  "endpoint": "https://www.freeai.com/api/v1/chat/completions",
+  "api_key_env": "FREEAI_API_KEY",
+  "api_key": "",
+  "privacy_notice": "Do NOT send private API keys, passwords, secrets, or proprietary source code. Some free upstream providers may train on prompts."
+}
