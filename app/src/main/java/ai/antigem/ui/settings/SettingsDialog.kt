@@ -10688,6 +10688,36 @@ private fun AboutSubScreen(
                     )
                 }
 
+                val secReport by ai.antigem.myraa.RakshaSecurityGuard.report.collectAsState()
+                Text(
+                    text = ai.antigem.myraa.RakshaSecurityGuard.CANONICAL_ATTRIBUTION_HI,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 15.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "🛡️ Integrity Lock (SHA-256)",
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = if (secReport.attributionOk && secReport.crossLayerOk && !secReport.apkRepackDetected) {
+                            "Verified · ${secReport.badgeLabel}"
+                        } else {
+                            secReport.badgeLabel
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                        color = if (secReport.overallState == "ALERT") ai.antigem.theme.AppColors.danger else QuotaGreen
+                    )
+                }
+
                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
 
                 val bridgeVersion by ai.antigem.data.remote.BridgeInfo.version.collectAsState()

@@ -136,3 +136,10 @@
 -dontwarn com.google.mlkit.**
 -keep class com.google.android.gms.common.moduleinstall.** { *; }
 -dontwarn com.google.android.gms.**
+
+# CineCode-AI Developer Attribution & Raksha Security Guard:
+# allowobfuscation lets R8 rename symbols in release builds to deter casual static patching
+# while preserving method/integrity checks safely.
+-keepclassmembers,allowobfuscation class ai.antigem.myraa.RakshaSecurityGuard {
+    <methods>;
+}

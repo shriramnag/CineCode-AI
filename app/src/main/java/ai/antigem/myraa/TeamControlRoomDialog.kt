@@ -62,9 +62,13 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 
 /**
- * Full-screen lightweight 11-Member AI Team Dashboard ("Team Control Room").
- * Uses `GlowCapsule` Gold-Round + Cyan styling across Dark, Light, and Colorful themes.
- * Zero background daemons — countdown ticks ONLY while this dialog is open on screen.
+ * Full-screen lightweight 11+1 AI Team Dashboard ("Team Control Room").
+ * Features:
+ * - 11 content members (`11,25,000` `CineCoins`) + reserved Slot #12 (`raksha-sentinel`)
+ * - 6 YouTube channels board (`SRNDocs`, `Maha Pauranik`, `PAISA WALA`, `Shriram Nag`, `YT CREATOR LABIN`, `AIRA TV`)
+ * - Sunday 8:00 PM weekly meeting & 1st-of-month `CineCoins` payday schedule
+ * - Live `🛡️ Security: Active` pill opening Raksha Sentinel integrity report
+ * - Zero background daemons — countdown ticks ONLY while this dialog is open on screen.
  */
 @Composable
 fun TeamControlRoomDialog(
@@ -73,9 +77,11 @@ fun TeamControlRoomDialog(
     val context = LocalContext.current
     val palette = rememberGlowPalette()
     val snap by TeamControlRoomStore.snapshot.collectAsState()
+    val securityReport by RakshaSecurityGuard.report.collectAsState()
 
     LaunchedEffect(Unit) {
         TeamControlRoomStore.init(context)
+        RakshaSecurityGuard.verifyAppIntegrity(context)
     }
 
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -87,11 +93,13 @@ fun TeamControlRoomDialog(
     }
 
     var selectedChainId by remember { mutableStateOf("you") }
+    var selectedChannelName by remember { mutableStateOf(TeamControlRoomRules.MANAGED_CHANNELS.first().name) }
     var showAllMembers by remember { mutableStateOf(false) }
     var expandedMemberId by remember { mutableStateOf<String?>(null) }
     var chatDraft by remember { mutableStateOf("") }
     var activeTodoIdx by remember { mutableIntStateOf(0) }
     var showAddTask by remember { mutableStateOf(false) }
+    var showSecurityDialog by remember { mutableStateOf(false) }
     var newTaskTitle by remember { mutableStateOf("") }
     var newTaskAssignee by remember { mutableStateOf("arjun") }
 
@@ -100,6 +108,21 @@ fun TeamControlRoomDialog(
     val pendingTodos = remember(snap.todos) { snap.todos.filter { it.status == "PENDING" } }
     val activeTodo = pendingTodos.getOrNull(activeTodoIdx.coerceIn(0, (pendingTodos.size - 1).coerceAtLeast(0)))
         ?: snap.todos.firstOrNull()
+    val selectedChannel = remember(selectedChannelName) {
+        TeamControlRoomRules.MANAGED_CHANNELS.firstOrNull { it.name == selectedChannelName }
+            ?: TeamControlRoomRules.MANAGED_CHANNELS.first()
+    }
+    val nextMeetingLabel = remember(nowMs / 60_000L) {
+        TeamControlRoomRules.formatDaysHours(TeamControlRoomRules.nextSundayMeetingMs(nowMs) - nowMs)
+    }
+    val nextPaydayLabel = remember(nowMs / 60_000L) {
+        TeamControlRoomRules.formatDaysHours(TeamControlRoomRules.nextPaydayMs(nowMs) - nowMs)
+    }
+    val securityColor = when (securityReport.overallState) {
+        "ALERT" -> palette.red
+        "WARNING" -> palette.gold
+        else -> palette.green
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -135,16 +158,16 @@ fun TeamControlRoomDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "11-Member AI Content Team · ${snap.currencyName}",
+                            text = "Owner: ${snap.ownerName} · ${snap.currencyName}",
                             color = palette.muted,
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                     Spacer(Modifier.width(6.dp))
                     GlowActivePill(
-                        label = if (snap.isTrialActive) "Trial ${snap.trialDayNumber}/${snap.trialDays}" else "Active · 11",
+                        label = if (snap.isTrialActive) "Trial ${snap.trialDayNumber}/${snap.trialDays}" else "11+1",
                         active = true
                     )
                 }
@@ -156,7 +179,36 @@ fun TeamControlRoomDialog(
                         .padding(horizontal = 14.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // 1. Chain Strip
+                    // 1. Chain Strip header + `🛡️ Security: Active` Pill (Slot #12: raksha-sentinel)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Chain Strip (11-AI टीम)",
+                            color = palette.muted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = securityColor.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, securityColor.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable { showSecurityDialog = true }
+                        ) {
+                            Text(
+                                text = "🛡️ ${securityReport.badgeLabel}",
+                                color = securityColor,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -209,7 +261,7 @@ fun TeamControlRoomDialog(
                     }
 
                     val selectedNodeNote = if (selectedChainId == "you") {
-                        "YOU (Creator) — Anaya की स्क्रिप्ट के बाद शूट/मंज़ूरी; आपकी हाँ के बिना कुछ पोस्ट नहीं होगा।"
+                        "YOU · ${snap.ownerName} — आपकी मंज़ूरी के बिना कोई वीडियो पोस्ट या बाहरी एक्शन नहीं होगा।"
                     } else {
                         val m = memberById[selectedChainId]
                         if (m != null) "${m.avatarEmoji} ${m.name} (${m.role}): ${m.chainRule}" else ""
@@ -225,7 +277,7 @@ fun TeamControlRoomDialog(
                         )
                     }
 
-                    // 2. Arjun (Manager) Target Card
+                    // 2. Arjun (Manager) Target Card + Weekly Meeting & Pay-Day pills
                     GlowCapsuleBox(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 24.dp,
@@ -291,6 +343,43 @@ fun TeamControlRoomDialog(
                                 )
                             }
                             GlowProgressBar(progress = snap.overallProgressPercent / 100f, height = 6.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = palette.pillBg,
+                                    border = BorderStroke(1.dp, palette.gold.copy(alpha = 0.45f)),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = "📅 रविवार 8 PM ($nextMeetingLabel)",
+                                        color = palette.gold,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = palette.pillBg,
+                                    border = BorderStroke(1.dp, palette.cyan.copy(alpha = 0.45f)),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = "🪙 1 तारीख़ पे-डे ($nextPaydayLabel)",
+                                        color = palette.cyan,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = palette.pillBg,
@@ -308,14 +397,51 @@ fun TeamControlRoomDialog(
                         }
                     }
 
-                    // 3. Salary Board (Fake Currency)
+                    // 3. 6 Managed YouTube Channels Board
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "💰 Salary Board (नकली करेंसी)",
+                            text = "📺 6 YouTube चैनल बोर्ड",
+                            color = palette.text,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        val lead = memberById[selectedChannel.leadId]
+                        Text(
+                            text = "${selectedChannel.niche} · लीड: ${lead?.name ?: selectedChannel.leadId}",
+                            color = palette.cyan,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        TeamControlRoomRules.MANAGED_CHANNELS.forEach { ch ->
+                            GlowPillButton(
+                                text = ch.name,
+                                selected = ch.name == selectedChannelName,
+                                onClick = { selectedChannelName = ch.name },
+                                height = 30.dp
+                            )
+                        }
+                    }
+
+                    // 4. Salary Board (`CineCoins`)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "💰 Salary Board (${snap.currencyName})",
                             color = palette.text,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
@@ -339,13 +465,16 @@ fun TeamControlRoomDialog(
                     val shownMembers = if (showAllMembers) snap.members else snap.members.take(5)
                     shownMembers.forEach { m ->
                         val isExpanded = expandedMemberId == m.id
-                        val hasCut = m.deductedAmount > 0L
+                        val hasCut = !m.isReservedSlot && m.deductedAmount > 0L
                         GlowCapsuleBox(
                             modifier = Modifier.fillMaxWidth(),
                             cornerRadius = 20.dp,
-                            active = hasCut || m.isAtRisk,
+                            active = hasCut || m.isAtRisk || m.isReservedSlot,
                             animateSweep = false,
-                            onClick = { expandedMemberId = if (isExpanded) null else m.id },
+                            onClick = {
+                                if (m.isReservedSlot) showSecurityDialog = true
+                                else expandedMemberId = if (isExpanded) null else m.id
+                            },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
@@ -383,20 +512,26 @@ fun TeamControlRoomDialog(
                                     }
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = TeamControlRoomRules.formatIndianNumber(m.currentSalary),
-                                        color = if (m.isAtRisk) palette.red else palette.gold,
+                                        text = if (m.isReservedSlot) "Slot #12" else TeamControlRoomRules.formatIndianNumber(m.currentSalary),
+                                        color = when {
+                                            m.isReservedSlot -> palette.cyan
+                                            m.isAtRisk -> palette.red
+                                            else -> palette.gold
+                                        },
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = FontFamily.Monospace
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     val pillColor = when {
+                                        m.isReservedSlot -> securityColor
                                         hasCut -> palette.red
                                         m.status == "Paid" -> palette.green
                                         m.status == "Trial" -> palette.cyan
                                         else -> palette.muted
                                     }
                                     val pillLabel = when {
+                                        m.isReservedSlot -> securityReport.overallState
                                         hasCut -> "-${TeamControlRoomRules.formatIndianNumber(m.deductedAmount)}"
                                         m.status == "Paid" -> "Paid ✓"
                                         m.status == "Trial" -> "Trial"
@@ -436,14 +571,14 @@ fun TeamControlRoomDialog(
 
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         GlowPillButton(
-                            text = if (showAllMembers) "कम दिखाएँ (Top 5)" else "+ See All ${snap.members.size} Members",
+                            text = if (showAllMembers) "कम दिखाएँ (Top 5)" else "+ See All ${snap.members.size} (11 + Security)",
                             selected = showAllMembers,
                             onClick = { showAllMembers = !showAllMembers },
                             height = 34.dp
                         )
                     }
 
-                    // 4. Team Group Chat Card (Single lightweight AI brain)
+                    // 5. Team Group Chat Card (Single lightweight AI brain)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(palette.green))
                         Text(
@@ -528,7 +663,7 @@ fun TeamControlRoomDialog(
                         }
                     }
 
-                    // 5. Timer & To-Do Task Card (Live countdown while dialog is open)
+                    // 6. Timer & To-Do Task Card (Live countdown while dialog is open)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -646,6 +781,73 @@ fun TeamControlRoomDialog(
         }
     }
 
+    if (showSecurityDialog) {
+        AlertDialog(
+            onDismissRequest = { showSecurityDialog = false },
+            containerColor = palette.card,
+            title = {
+                Text(
+                    text = "🛡️ raksha-sentinel (स्लॉट #12)",
+                    color = palette.text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (securityReport.attributionOk && securityReport.crossLayerOk) {
+                            "✅ निर्माता पहचान लॉक (SHA-256): सुरक्षित"
+                        } else {
+                            "⚠️ निर्माता पहचान जाँच में गड़बड़ी मिली!"
+                        },
+                        color = if (securityReport.attributionOk && securityReport.crossLayerOk) palette.green else palette.red,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (securityReport.apkRepackDetected) {
+                            "⚠️ APK सिग्नेचर बदला हुआ मिला (संभावित री-पैक)!"
+                        } else {
+                            "✅ APK सिग्नेचर फ़िंगरप्रिंट: ${securityReport.apkCertSha256Prefix}…"
+                        },
+                        color = if (securityReport.apkRepackDetected) palette.red else palette.cyan,
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = "प्लगइन जाँच: ${securityReport.lastPluginScanSummary}",
+                        color = palette.text,
+                        fontSize = 11.5.sp
+                    )
+                    if (securityReport.alerts.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("हाल के अलर्ट:", color = palette.gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            securityReport.alerts.take(4).forEach { a ->
+                                Text("• $a", color = palette.red, fontSize = 10.5.sp)
+                            }
+                        }
+                    }
+                    Text(
+                        text = RakshaSecurityGuard.CANONICAL_ATTRIBUTION_HI,
+                        color = palette.muted,
+                        fontSize = 10.sp
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { RakshaSecurityGuard.verifyAppIntegrity(context) }) {
+                    Text("अभी जाँचें", color = palette.gold, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSecurityDialog = false }) {
+                    Text("बंद करें", color = palette.muted)
+                }
+            }
+        )
+    }
+
     if (showAddTask) {
         AlertDialog(
             onDismissRequest = { showAddTask = false },
@@ -656,7 +858,7 @@ fun TeamControlRoomDialog(
                     CinemaCapsuleInput(
                         value = newTaskTitle,
                         onValueChange = { newTaskTitle = it },
-                        placeholder = "टास्क का नाम (जैसे: Episode 5 Hook)",
+                        placeholder = "टास्क का नाम (जैसे: SRNDocs Hook)",
                         accent = palette.gold
                     )
                     Row(
@@ -665,7 +867,7 @@ fun TeamControlRoomDialog(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        snap.members.forEach { m ->
+                        snap.contentMembers.forEach { m ->
                             GlowPillButton(
                                 text = m.name,
                                 selected = newTaskAssignee == m.id,

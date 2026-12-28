@@ -7,14 +7,25 @@ import android.database.sqlite.SQLiteOpenHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Calendar
 import java.util.Locale
+import java.util.TimeZone
 
 /**
- * Lightweight 11-Member AI Team ("Team Control Room") backed by one single AI brain
+ * Lightweight 11+1 AI Team ("Team Control Room") backed by one single AI brain
  * and one local Android SQLite database (`cinecode_team_control_room.db`).
  *
+ * Includes 11 content members (`11,25,000` `CineCoins`), 6 managed YouTube channels,
+ * Sunday 8 PM weekly meeting + 1st-of-month payday schedule, and reserved Slot #12
+ * (`raksha-sentinel` — Cyber Security Officer).
  * Zero background daemons/services — optimized strictly for 4 GB RAM phones.
  */
+data class ManagedChannel(
+    val name: String,
+    val niche: String,
+    val leadId: String
+)
+
 data class TeamMemberState(
     val id: String,
     val name: String,
@@ -28,11 +39,12 @@ data class TeamMemberState(
     val monthlyTarget: String,
     val chainOrder: Int,
     val chainRule: String,
-    val status: String, // "Paid", "Trial", "Pending", "Cut"
+    val status: String, // "Paid", "Trial", "Pending", "Cut", "Active"
     val lastUpdate: String,
-    val keywords: List<String> = emptyList()
+    val keywords: List<String> = emptyList(),
+    val isReservedSlot: Boolean = false
 ) {
-    val isAtRisk: Boolean get() = currentSalary < (baseSalary / 2L)
+    val isAtRisk: Boolean get() = !isReservedSlot && currentSalary < (baseSalary / 2L)
 }
 
 data class TeamChatMessage(
@@ -66,7 +78,8 @@ data class TeamChainCut(
 
 data class TeamControlSnapshot(
     val teamName: String = "CineCode Creator Squad",
-    val currencyName: String = "CineCode Gems",
+    val ownerName: String = TeamControlRoomRules.DEFAULT_OWNER_NAME,
+    val currencyName: String = TeamControlRoomRules.DEFAULT_CURRENCY_NAME,
     val trialStartedMs: Long = 0L,
     val trialDays: Int = 7,
     val isTrialActive: Boolean = true,
@@ -77,13 +90,15 @@ data class TeamControlSnapshot(
     val monthlyShortDone: Int = 13,
     val monthlyLiveTarget: Int = 1,
     val monthlyLiveDone: Int = 0,
-    val members: List<TeamMemberState> = TeamControlRoomRules.defaultMembers(),
+    val members: List<TeamMemberState> = TeamControlRoomRules.defaultRosterWithSecurity(),
     val chat: List<TeamChatMessage> = emptyList(),
     val todos: List<TeamTodoItem> = emptyList()
 ) {
-    val totalBudget: Long get() = members.sumOf { it.baseSalary }
-    val totalRemaining: Long get() = members.sumOf { it.currentSalary }
-    val totalCut: Long get() = members.sumOf { it.deductedAmount }
+    val contentMembers: List<TeamMemberState> get() = members.filterNot { it.isReservedSlot }
+    val securityMember: TeamMemberState? get() = members.firstOrNull { it.id == RakshaSecurityGuard.AGENT_ID }
+    val totalBudget: Long get() = contentMembers.sumOf { it.baseSalary }
+    val totalRemaining: Long get() = contentMembers.sumOf { it.currentSalary }
+    val totalCut: Long get() = contentMembers.sumOf { it.deductedAmount }
     val overallProgressPercent: Int
         get() {
             val total = (monthlyLongTarget + monthlyShortTarget + monthlyLiveTarget).coerceAtLeast(1)
@@ -92,29 +107,42 @@ data class TeamControlSnapshot(
         }
 }
 
-/** Pure JVM-testable rules for the 11-member AI Team, 7-day trial period, chain cuts & single-AI replies. */
+/** Pure JVM-testable rules for the 11+1 AI Team, `CineCoins`, 6 channels, schedule & replies. */
 object TeamControlRoomRules {
+    const val DEFAULT_OWNER_NAME = "Shriram Nag (श्री राम नाग)"
+    const val DEFAULT_CURRENCY_NAME = "CineCoins"
     const val DEFAULT_TRIAL_DAYS = 7
     const val DAY_MS = 24L * 60L * 60L * 1000L
     const val DEFAULT_MISS_PENALTY = 10_000L
     const val DEFAULT_ARJUN_CHAIN_PENALTY = 15_000L
 
-    /** Visual chain sequence shown in the top Chain Strip (`Arjun` commands all, `Zoya` challenges). */
+    /** The 6 YouTube channels managed on the Team Control Room board. */
+    val MANAGED_CHANNELS: List<ManagedChannel> = listOf(
+        ManagedChannel("SRNDocs", "डॉक्यूमेंट्री / क्राइम रिसर्च", "kabir"),
+        ManagedChannel("Maha Pauranik", "महापौराणिक कहानियाँ", "anaya"),
+        ManagedChannel("PAISA WALA", "फ़ाइनेंस व बिजनेस", "riya"),
+        ManagedChannel("Shriram Nag", "मुख्य क्रिएटर व ब्रांड", "arjun"),
+        ManagedChannel("YT CREATOR LABIN", "YouTube ग्रोथ व लैब", "diya"),
+        ManagedChannel("AIRA TV", "AI शो व स्टोरीटेलिंग", "zoya")
+    )
+
+    /** Visual chain sequence shown in the top Chain Strip (`Arjun` commands, `Zoya` challenges, `Raksha` protects). */
     val CHAIN_STRIP_IDS: List<String> = listOf(
         "kabir", "meera", "anaya", "you", "naina", "isha", "tara", "diya", "kavya", "riya"
     )
 
+    /** Exact 11 content team members summing to `11,25,000` `CineCoins`. */
     fun defaultMembers(): List<TeamMemberState> = listOf(
         TeamMemberState(
             id = "arjun", name = "Arjun", role = "Manager & Lead",
             avatarEmoji = "👨‍💼", accentHex = 0xFFF5A623,
             baseSalary = 200_000L, currentSalary = 200_000L, deductedAmount = 0L, bonusAmount = 0L,
-            monthlyTarget = "8 Long + 30 Shorts + 1 Live",
+            monthlyTarget = "8 Long + 30 Shorts + 1 Live · रविवार रात 8 PM मीटिंग",
             chainOrder = 0,
             chainRule = "पूरी चेन कमांड करता है; चेन रुकी तो सबसे पहले अर्जुन की सैलरी कटती है।",
             status = "Trial",
-            lastUpdate = "रोल-कॉल तैयार — आज का लक्ष्य लॉक करो।",
-            keywords = listOf("arjun", "manager", "plan", "deadline", "target", "report", "salary", "shoot")
+            lastUpdate = "रोल-कॉल तैयार — रविवार रात 8:00 बजे मीटिंग तय है।",
+            keywords = listOf("arjun", "manager", "plan", "deadline", "target", "report", "salary", "shoot", "meeting", "sunday")
         ),
         TeamMemberState(
             id = "meera", name = "Meera", role = "Strategy",
@@ -136,7 +164,7 @@ object TeamControlRoomRules {
             chainRule = "हुक और शूट-कार्ड बनाकर सीधे शूट के लिए भेजती है।",
             status = "Trial",
             lastUpdate = "आज की स्क्रिप्ट तैयार — बस आपकी हाँ चाहिए।",
-            keywords = listOf("anaya", "script", "hook", "story", "dialogue", "card")
+            keywords = listOf("anaya", "script", "hook", "story", "dialogue", "card", "pauranik")
         ),
         TeamMemberState(
             id = "tara", name = "Tara", role = "Shorts & Posting",
@@ -164,12 +192,12 @@ object TeamControlRoomRules {
             id = "riya", name = "Riya", role = "Finance",
             avatarEmoji = "💰", accentHex = 0xFFFBBF24,
             baseSalary = 100_000L, currentSalary = 100_000L, deductedAmount = 0L, bonusAmount = 0L,
-            monthlyTarget = "मासिक आय लक्ष्य + 1 बिक्री कदम/हफ़्ता",
+            monthlyTarget = "मासिक आय + 1 तारीख़ CineCoins पे-डे",
             chainOrder = 10,
             chainRule = "शनिवार की असली पेमेंट रिपोर्ट — कोई अंदाज़ा नहीं।",
             status = "Trial",
-            lastUpdate = "शनिवार को असली रिकॉर्ड के साथ रिपोर्ट दूँगी।",
-            keywords = listOf("riya", "finance", "money", "paisa", "revenue", "budget", "sale")
+            lastUpdate = "1 तारीख़ को CineCoins पे-डे और शनिवार को असली रिपोर्ट।",
+            keywords = listOf("riya", "finance", "money", "paisa", "revenue", "budget", "sale", "cinecoins", "payday")
         ),
         TeamMemberState(
             id = "isha", name = "Isha", role = "Titles & Thumbs",
@@ -201,8 +229,8 @@ object TeamControlRoomRules {
             chainOrder = 1,
             chainRule = "चेन की पहली कड़ी — बिना असली लिंक/व्यूज़/डेट के नंबर नहीं चलते।",
             status = "Trial",
-            lastUpdate = "प्रतिस्पर्धी हुक रिसर्च चल रही है।",
-            keywords = listOf("kabir", "research", "proof", "source", "link", "competitor", "news")
+            lastUpdate = "SRNDocs और सभी चैनलों की हुक रिसर्च जारी है।",
+            keywords = listOf("kabir", "research", "proof", "source", "link", "competitor", "news", "srndocs")
         ),
         TeamMemberState(
             id = "diya", name = "Diya", role = "Analytics",
@@ -212,8 +240,8 @@ object TeamControlRoomRules {
             chainOrder = 8,
             chainRule = "कल क्या चला और क्या गिरा — केवल असली डेटा।",
             status = "Trial",
-            lastUpdate = "सुबह 10:30 पर असली आँकड़े दूँगी।",
-            keywords = listOf("diya", "analytics", "views", "number", "stats", "growth", "data")
+            lastUpdate = "सुबह 10:30 पर सभी 6 चैनलों के असली आँकड़े दूँगी।",
+            keywords = listOf("diya", "analytics", "views", "number", "stats", "growth", "data", "labin")
         ),
         TeamMemberState(
             id = "zoya", name = "Zoya", role = "Chief Experiment Officer",
@@ -223,10 +251,70 @@ object TeamControlRoomRules {
             chainOrder = 11,
             chainRule = "बेसिक प्लान रोक सकती है; 5x मीडियन व्यूज़ पर बोनस!",
             status = "Trial",
-            lastUpdate = "इस वीडियो का उल्टा एंगल सोच लिया है!",
-            keywords = listOf("zoya", "experiment", "ulta", "viral", "bet", "risk", "angle", "basic")
+            lastUpdate = "AIRA TV के लिए एक उल्टा एंगल सोच लिया है!",
+            keywords = listOf("zoya", "experiment", "ulta", "viral", "bet", "risk", "angle", "basic", "aira")
         )
     )
+
+    /** Reserved Slot #12: lightweight Cyber Security Officer (`raksha-sentinel`). */
+    fun reservedSecurityMember(): TeamMemberState = TeamMemberState(
+        id = RakshaSecurityGuard.AGENT_ID,
+        name = "Raksha",
+        role = "Cyber Security Officer (Slot #12)",
+        avatarEmoji = "🛡️",
+        accentHex = 0xFF06B6D4,
+        baseSalary = 0L,
+        currentSalary = 0L,
+        deductedAmount = 0L,
+        bonusAmount = 0L,
+        monthlyTarget = "APK SHA-256 + प्लगइन स्कैन + API लीक गार्ड",
+        chainOrder = 12,
+        chainRule = "लॉन्च, प्लगइन इम्पोर्ट और ज़रूरी बदलाव पर हल्की सुरक्षा जाँच (कोई भारी बैकग्राउंड स्कैनर नहीं)।",
+        status = "Active",
+        lastUpdate = "रिज़र्व सुरक्षा स्लॉट #12 सक्रिय — पहचान व प्लगइन गार्ड तैयार।",
+        keywords = listOf("raksha", "security", "cyber", "apk", "hack", "plugin", "malware", "leak", "virus", "sha", "सुरक्षा", "स्कैन", "लीक", "हैकर"),
+        isReservedSlot = true
+    )
+
+    /** Full roster (`11` content members + reserved `#12` `raksha-sentinel`). */
+    fun defaultRosterWithSecurity(): List<TeamMemberState> = defaultMembers() + reservedSecurityMember()
+
+    /** Computes the next Sunday 8:00 PM (20:00) local time for Arjun's weekly task meeting. */
+    fun nextSundayMeetingMs(nowMs: Long, tz: TimeZone = TimeZone.getDefault()): Long {
+        val cal = Calendar.getInstance(tz).apply { timeInMillis = nowMs }
+        val daysUntilSunday = (Calendar.SUNDAY - cal.get(Calendar.DAY_OF_WEEK) + 7) % 7
+        cal.add(Calendar.DAY_OF_YEAR, daysUntilSunday)
+        cal.set(Calendar.HOUR_OF_DAY, 20)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        if (cal.timeInMillis <= nowMs) {
+            cal.add(Calendar.DAY_OF_YEAR, 7)
+        }
+        return cal.timeInMillis
+    }
+
+    /** Computes the next 1st-of-month `00:00` local time for the fake `CineCoins` payday. */
+    fun nextPaydayMs(nowMs: Long, tz: TimeZone = TimeZone.getDefault()): Long {
+        val cal = Calendar.getInstance(tz).apply {
+            timeInMillis = nowMs
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.MONTH, 1)
+        }
+        return cal.timeInMillis
+    }
+
+    fun formatDaysHours(remainingMs: Long): String {
+        val safeMs = remainingMs.coerceAtLeast(0L)
+        val totalHours = safeMs / 3_600_000L
+        val days = totalHours / 24L
+        val hours = totalHours % 24L
+        return if (days > 0L) "${days} दिन ${hours} घंटे" else "${hours} घंटे"
+    }
 
     fun isInTrialPeriod(trialStartMs: Long, nowMs: Long, trialDays: Int = DEFAULT_TRIAL_DAYS): Boolean {
         if (trialStartMs <= 0L) return true
@@ -241,10 +329,10 @@ object TeamControlRoomRules {
     }
 
     /**
-     * Applies chain-stop salary cuts:
+     * Applies chain-stop salary cuts to content team members:
      * - During the 7-day trial period, records `amountCut = 0` (`trialLoggedOnly = true`).
      * - After the trial ends, **Arjun (Manager)** is ALWAYS cut first, then the responsible member.
-     * - Salary never drops below `0L`.
+     * - `raksha-sentinel` (Slot #12) is never cut; salary never drops below `0L`.
      */
     fun computeChainStopCut(
         members: List<TeamMemberState>,
@@ -254,7 +342,7 @@ object TeamControlRoomRules {
     ): List<TeamChainCut> {
         val cuts = mutableListOf<TeamChainCut>()
         val arjun = members.firstOrNull { it.id == "arjun" }
-        val target = members.firstOrNull { it.id == failedMemberId }
+        val target = members.firstOrNull { it.id == failedMemberId && !it.isReservedSlot }
         val arjunPenalty = DEFAULT_ARJUN_CHAIN_PENALTY.coerceAtLeast(0L)
         val memberPenalty = penalty.coerceAtLeast(0L)
 
@@ -315,8 +403,8 @@ object TeamControlRoomRules {
     }
 
     /**
-     * Single lightweight deterministic responder (Arjun replies first, then the matching specialist).
-     * Runs instantaneously offline on 4 GB RAM phones with zero extra LLM calls or background daemons.
+     * Single lightweight deterministic responder (Arjun replies first, then matching specialist
+     * including `raksha-sentinel` for security questions). Runs instantaneously offline on 4 GB RAM phones.
      */
     fun buildTeamReplies(
         userText: String,
@@ -325,13 +413,13 @@ object TeamControlRoomRules {
         trialDay: Int
     ): List<Pair<TeamMemberState, String>> {
         val low = userText.trim().lowercase(Locale.ROOT)
-        val arjun = members.first { it.id == "arjun" }
+        val arjun = members.firstOrNull { it.id == "arjun" } ?: members.firstOrNull() ?: return emptyList()
         val replies = mutableListOf<Pair<TeamMemberState, String>>()
 
         val trialTag = if (isTrialActive) " (ट्रायल दिन $trialDay/7)" else ""
         val procrastination = listOf("kal", "aaj nahi", "baad me", "mood", "tired", "skip", "कल", "आज नहीं", "बाद में").any { low.contains(it) }
         val arjunReply = if (procrastination) {
-            "बॉस, सम्मान के साथ — आज टाला तो चेन रुक जाएगी$trialTag! सिर्फ़ 10 मिनट का पहला स्टेप अभी निपटा लो, मेरी सैलरी दाँव पर है!"
+            "बॉस, सम्मान के साथ — आज टाला तो चेन रुक जाएगी$trialTag! सिर्फ़ 10 मिनट का पहला स्टेप अभी निपटा लो, रविवार रात 8 बजे मीटिंग में हिसाब होगा और मेरे CineCoins दाँव पर हैं!"
         } else {
             "समझ गया बॉस! मैंने टीम को आदेश दे दिया है$trialTag — डेडलाइन लॉक है, कोई ढिलाई नहीं चलेगी।"
         }
@@ -345,15 +433,16 @@ object TeamControlRoomRules {
         if (specialist != null) {
             val specMsg = when (specialist.id) {
                 "kabir" -> "बॉस, मैं असली लिंक और व्यूज़ प्रूफ़ के साथ रिसर्च ला रहा हूँ — बिना डेटा कुछ नहीं भेजूँगा!"
-                "meera" -> "मैं इसे क्रम में लगाकर 2 बेस्ट वीडियो ऑप्शन तय कर रही हूँ।"
-                "anaya" -> "अरे यार, मेरी सैलरी कट जाएगी — स्क्रिप्ट कार्ड तैयार रख रही हूँ, बस हाँ बोलो!"
+                "meera" -> "मैं इसे क्रम में लगाकर 6 चैनलों के लिए बेस्ट वीडियो ऑप्शन तय कर रही हूँ।"
+                "anaya" -> "अरे यार, मेरे CineCoins कट जाएँगे — स्क्रिप्ट कार्ड तैयार रख रही हूँ, बस हाँ बोलो!"
                 "naina" -> "बेसिक एडिट पास नहीं होगा! फ़ाइनल कट भेजते ही पेस और हुक चेक करूँगी।"
                 "isha" -> "5 दमदार टाइटल और 3 थंबनेल आइडिया अभी तैयार हो रहे हैं!"
                 "tara" -> "कैप्शन और पोस्टिंग टाइम सेट है, रेंडर मिलते ही ड्राफ़्ट कर दूँगी!"
                 "diya" -> "केवल असली आँकड़े दर्ज कर रही हूँ — सुबह 10:30 पर एक लाइन में सच!"
                 "kavya" -> "DM और कमेंट्स पर नज़र है — स्पॉन्सरशिप आए तो बिना आपकी हाँ के रिप्लाई नहीं भेजूँगी।"
-                "riya" -> "बजट और असली रिकॉर्ड अपडेटेड है — शनिवार की रिपोर्ट में पक्का हिसाब मिलेगा।"
+                "riya" -> "1 तारीख़ के CineCoins पे-डे और शनिवार की असली रिपोर्ट का पूरा हिसाब अपडेटेड है।"
                 "zoya" -> "रुकिए! पहले इसमें 1 उल्टा एंगल जोड़ते हैं वरना वीडियो बेसिक लगेगा!"
+                RakshaSecurityGuard.AGENT_ID -> "🛡️ सुरक्षा जाँच सक्रिय है — SHA-256 पहचान लॉक, प्लगइन स्कैन और API लीक गार्ड चालू हैं।"
                 else -> "जी बॉस, अपने हिस्से का काम समय पर पूरा करूँगी!"
             }
             replies += specialist to specMsg
@@ -365,7 +454,7 @@ object TeamControlRoomRules {
 /** Local SQLite repository for CineCode-AI Team Control Room (`cinecode_team_control_room.db`). */
 object TeamControlRoomStore {
     private const val DB_NAME = "cinecode_team_control_room.db"
-    private const val DB_VERSION = 1
+    private const val DB_VERSION = 2
     private const val TABLE_META = "team_meta"
     private const val TABLE_MEMBERS = "team_members"
     private const val TABLE_CHAT = "team_chat"
@@ -384,8 +473,8 @@ object TeamControlRoomStore {
     }
 
     fun badge(context: Context): String {
-        val snap = runCatching { init(context) }.getOrNull() ?: return "11 AI"
-        return if (snap.isTrialActive) "Trial ${snap.trialDayNumber}/${snap.trialDays}" else "11 Active"
+        val snap = runCatching { init(context) }.getOrNull() ?: return "11+1 AI"
+        return if (snap.isTrialActive) "Trial ${snap.trialDayNumber}/${snap.trialDays}" else "11+1 Active"
     }
 
     @Synchronized
@@ -394,7 +483,7 @@ object TeamControlRoomStore {
         if (clean.isEmpty()) return
         val db = ensureDb(context)
         val now = System.currentTimeMillis()
-        insertChat(db, "you", "YOU (Boss)", "👑", clean, now, isUser = true)
+        insertChat(db, "you", TeamControlRoomRules.DEFAULT_OWNER_NAME, "👑", clean, now, isUser = true)
 
         val current = reload(db)
         val replies = TeamControlRoomRules.buildTeamReplies(
@@ -449,7 +538,7 @@ object TeamControlRoomStore {
             val updatedShorts = (snap.monthlyShortDone + 1).coerceAtMost(snap.monthlyShortTarget)
             putMeta(db, "monthly_short_done", updatedShorts.toString())
             val member = snap.members.firstOrNull { it.id == todo.assigneeId }
-            if (member != null) {
+            if (member != null && !member.isReservedSlot) {
                 db.update(
                     TABLE_MEMBERS,
                     ContentValues().apply {
@@ -462,7 +551,7 @@ object TeamControlRoomStore {
             }
             insertChat(
                 db, "arjun", "Arjun", "👨‍💼",
-                "शाबाश! \"${todo.title}\" हो गया — चेन चालू है, सभी की सैलरी सुरक्षित है!",
+                "शाबाश! \"${todo.title}\" हो गया — चेन चालू है, सभी के CineCoins सुरक्षित हैं!",
                 now, isUser = false
             )
         } else {
@@ -483,10 +572,10 @@ object TeamControlRoomStore {
                 db.update(TABLE_MEMBERS, cv, "id = ?", arrayOf(cut.memberId))
             }
             val msg = if (snap.isTrialActive) {
-                "\"${todo.title}\" मिस हुआ! अभी ट्रायल दिन ${snap.trialDayNumber}/${snap.trialDays} है, इसलिए ₹0 कटौती — सिर्फ़ हिसाब दर्ज किया है।"
+                "\"${todo.title}\" मिस हुआ! अभी ट्रायल दिन ${snap.trialDayNumber}/${snap.trialDays} है, इसलिए 0 CineCoins कटौती — सिर्फ़ हिसाब दर्ज किया है।"
             } else {
                 val cutLine = cuts.joinToString(", ") { "${it.memberName}: -${TeamControlRoomRules.formatIndianNumber(it.amountCut)}" }
-                "चेन रुकी! \"${todo.title}\" मिस होने पर कटौती लागू: $cutLine।"
+                "चेन रुकी! \"${todo.title}\" मिस होने पर CineCoins कटौती लागू: $cutLine।"
             }
             insertChat(db, "arjun", "Arjun", "👨‍💼", msg, now, isUser = false)
         }
@@ -505,7 +594,8 @@ object TeamControlRoomStore {
         val now = System.currentTimeMillis()
         if (memberCount == 0) {
             putMeta(db, "team_name", "CineCode Creator Squad")
-            putMeta(db, "currency_name", "CineCode Gems")
+            putMeta(db, "owner_name", TeamControlRoomRules.DEFAULT_OWNER_NAME)
+            putMeta(db, "currency_name", TeamControlRoomRules.DEFAULT_CURRENCY_NAME)
             putMeta(db, "trial_started_ms", now.toString())
             putMeta(db, "trial_days", TeamControlRoomRules.DEFAULT_TRIAL_DAYS.toString())
             putMeta(db, "monthly_long_target", "8")
@@ -515,34 +605,28 @@ object TeamControlRoomStore {
             putMeta(db, "monthly_live_target", "1")
             putMeta(db, "monthly_live_done", "0")
 
-            for (m in TeamControlRoomRules.defaultMembers()) {
-                val cv = ContentValues().apply {
-                    put("id", m.id)
-                    put("name", m.name)
-                    put("role", m.role)
-                    put("avatar_emoji", m.avatarEmoji)
-                    put("accent_hex", m.accentHex)
-                    put("base_salary", m.baseSalary)
-                    put("current_salary", m.currentSalary)
-                    put("deducted_amount", m.deductedAmount)
-                    put("bonus_amount", m.bonusAmount)
-                    put("monthly_target", m.monthlyTarget)
-                    put("chain_order", m.chainOrder)
-                    put("chain_rule", m.chainRule)
-                    put("status", m.status)
-                    put("last_update", m.lastUpdate)
-                }
-                db.insertWithOnConflict(TABLE_MEMBERS, null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+            for (m in TeamControlRoomRules.defaultRosterWithSecurity()) {
+                insertMemberIgnore(db, m)
             }
+        } else {
+            // Ensure upgrades from v1 migrate currency, owner name, and reserved Slot #12 safely.
+            putMeta(db, "owner_name", TeamControlRoomRules.DEFAULT_OWNER_NAME)
+            val curCurrency = db.rawQuery("SELECT meta_value FROM $TABLE_META WHERE meta_key = 'currency_name'", null).use { c ->
+                if (c.moveToFirst()) c.getString(0) else ""
+            }
+            if (curCurrency.isBlank() || curCurrency == "CineCode Gems") {
+                putMeta(db, "currency_name", TeamControlRoomRules.DEFAULT_CURRENCY_NAME)
+            }
+            insertMemberIgnore(db, TeamControlRoomRules.reservedSecurityMember())
         }
 
         val chatCount = db.rawQuery("SELECT COUNT(*) FROM $TABLE_CHAT", null).use { c ->
             if (c.moveToFirst()) c.getInt(0) else 0
         }
         if (chatCount == 0) {
-            insertChat(db, "arjun", "Arjun", "👨‍💼", "बॉस, आज का शूट होना ही है! 7 दिन का ट्रायल चालू है — अभी सिर्फ़ हिसाब दर्ज होगा।", now - 240_000L, false)
-            insertChat(db, "anaya", "Anaya", "✍️", "अरे मेरी सैलरी कट जाएगी यार, स्क्रिप्ट कार्ड तैयार हैं — बस शुरू करो!", now - 160_000L, false)
-            insertChat(db, "zoya", "Zoya", "⚡", "पहले मेरा उल्टा एंगल सुन लेना, बेसिक वीडियो नहीं बनने दूँगी!", now - 90_000L, false)
+            insertChat(db, "arjun", "Arjun", "👨‍💼", "बॉस, आज का शूट होना ही है! रविवार रात 8:00 बजे मीटिंग और 1 तारीख़ को CineCoins पे-डे तय है (7 दिन ट्रायल चालू)।", now - 240_000L, false)
+            insertChat(db, "anaya", "Anaya", "✍️", "अरे मेरे CineCoins कट जाएँगे यार, स्क्रिप्ट कार्ड तैयार हैं — बस शुरू करो!", now - 160_000L, false)
+            insertChat(db, RakshaSecurityGuard.AGENT_ID, "Raksha", "🛡️", "सुरक्षा स्लॉट #12 सक्रिय — SHA-256 पहचान लॉक व प्लगइन स्कैन तैयार हैं।", now - 90_000L, false)
         }
 
         val todoCount = db.rawQuery("SELECT COUNT(*) FROM $TABLE_TODOS", null).use { c ->
@@ -551,8 +635,8 @@ object TeamControlRoomStore {
         if (todoCount == 0) {
             val defaults = listOf(
                 Triple("आज की क्लिप रेंडर और QA डेडलाइन", "naina", 2L * 3_600_000L + 14L * 60_000L),
-                Triple("प्रूफ़ लिंक के साथ 3 नए क्लिप टॉपिक", "kabir", 4L * 3_600_000L),
-                Triple("अगली स्क्रिप्ट हुक और शूट-कार्ड फाइनल", "anaya", 6L * 3_600_000L)
+                Triple("SRNDocs के लिए प्रूफ़ सहित 3 नए टॉपिक", "kabir", 4L * 3_600_000L),
+                Triple("Maha Pauranik अगली स्क्रिप्ट हुक फाइनल", "anaya", 6L * 3_600_000L)
             )
             defaults.forEachIndexed { idx, (title, aid, offset) ->
                 val memberName = TeamControlRoomRules.defaultMembers().firstOrNull { it.id == aid }?.name ?: "Arjun"
@@ -566,6 +650,27 @@ object TeamControlRoomStore {
                 })
             }
         }
+    }
+
+    private fun insertMemberIgnore(db: SQLiteDatabase, m: TeamMemberState) {
+        val cv = ContentValues().apply {
+            put("id", m.id)
+            put("name", m.name)
+            put("role", m.role)
+            put("avatar_emoji", m.avatarEmoji)
+            put("accent_hex", m.accentHex)
+            put("base_salary", m.baseSalary)
+            put("current_salary", m.currentSalary)
+            put("deducted_amount", m.deductedAmount)
+            put("bonus_amount", m.bonusAmount)
+            put("monthly_target", m.monthlyTarget)
+            put("chain_order", m.chainOrder)
+            put("chain_rule", m.chainRule)
+            put("status", m.status)
+            put("last_update", m.lastUpdate)
+            put("is_reserved_slot", if (m.isReservedSlot) 1 else 0)
+        }
+        db.insertWithOnConflict(TABLE_MEMBERS, null, cv, SQLiteDatabase.CONFLICT_IGNORE)
     }
 
     private fun putMeta(db: SQLiteDatabase, key: String, value: String) {
@@ -601,11 +706,13 @@ object TeamControlRoomStore {
         db.rawQuery("SELECT meta_key, meta_value FROM $TABLE_META", null).use { c ->
             while (c.moveToNext()) meta[c.getString(0)] = c.getString(1)
         }
-        val keywordMap = TeamControlRoomRules.defaultMembers().associate { it.id to it.keywords }
+        val keywordMap = TeamControlRoomRules.defaultRosterWithSecurity().associate { it.id to it.keywords }
         val members = mutableListOf<TeamMemberState>()
-        db.rawQuery("SELECT * FROM $TABLE_MEMBERS ORDER BY base_salary DESC", null).use { c ->
+        db.rawQuery("SELECT * FROM $TABLE_MEMBERS ORDER BY is_reserved_slot ASC, base_salary DESC", null).use { c ->
+            val reservedIdx = c.getColumnIndex("is_reserved_slot")
             while (c.moveToNext()) {
                 val id = c.getString(c.getColumnIndexOrThrow("id"))
+                val isReserved = if (reservedIdx >= 0) c.getInt(reservedIdx) == 1 else id == RakshaSecurityGuard.AGENT_ID
                 members += TeamMemberState(
                     id = id,
                     name = c.getString(c.getColumnIndexOrThrow("name")),
@@ -621,7 +728,8 @@ object TeamControlRoomStore {
                     chainRule = c.getString(c.getColumnIndexOrThrow("chain_rule")),
                     status = c.getString(c.getColumnIndexOrThrow("status")),
                     lastUpdate = c.getString(c.getColumnIndexOrThrow("last_update")),
-                    keywords = keywordMap[id].orEmpty()
+                    keywords = keywordMap[id].orEmpty(),
+                    isReservedSlot = isReserved
                 )
             }
         }
@@ -658,7 +766,8 @@ object TeamControlRoomStore {
         val trialDays = meta["trial_days"]?.toIntOrNull() ?: TeamControlRoomRules.DEFAULT_TRIAL_DAYS
         val snap = TeamControlSnapshot(
             teamName = meta["team_name"] ?: "CineCode Creator Squad",
-            currencyName = meta["currency_name"] ?: "CineCode Gems",
+            ownerName = meta["owner_name"] ?: TeamControlRoomRules.DEFAULT_OWNER_NAME,
+            currencyName = meta["currency_name"] ?: TeamControlRoomRules.DEFAULT_CURRENCY_NAME,
             trialStartedMs = trialStart,
             trialDays = trialDays,
             isTrialActive = TeamControlRoomRules.isInTrialPeriod(trialStart, now, trialDays),
@@ -669,7 +778,7 @@ object TeamControlRoomStore {
             monthlyShortDone = meta["monthly_short_done"]?.toIntOrNull() ?: 13,
             monthlyLiveTarget = meta["monthly_live_target"]?.toIntOrNull() ?: 1,
             monthlyLiveDone = meta["monthly_live_done"]?.toIntOrNull() ?: 0,
-            members = members.ifEmpty { TeamControlRoomRules.defaultMembers() },
+            members = members.ifEmpty { TeamControlRoomRules.defaultRosterWithSecurity() },
             chat = chats.reversed(),
             todos = todos
         )
@@ -696,7 +805,8 @@ object TeamControlRoomStore {
                     chain_order INTEGER NOT NULL,
                     chain_rule TEXT NOT NULL,
                     status TEXT NOT NULL,
-                    last_update TEXT NOT NULL
+                    last_update TEXT NOT NULL,
+                    is_reserved_slot INTEGER NOT NULL DEFAULT 0
                 )
                 """.trimIndent()
             )
@@ -728,6 +838,12 @@ object TeamControlRoomStore {
             )
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) {
+                runCatching {
+                    db.execSQL("ALTER TABLE $TABLE_MEMBERS ADD COLUMN is_reserved_slot INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+        }
     }
 }
