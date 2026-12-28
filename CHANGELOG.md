@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.33 (beta) · 2026-12-28
+
+1. fix(test): match quota-friendly chunk packing and verify danda split at maxChunkChars=35
+2. merge: OpenMontage lite skills & 19 free SFX (v2.0.9-beta.32)
+3. merge: fix duplicate sent user messages & cramped MyraaChatLiveBar layout (v2.0.9-beta.31)
+4. fix(ui): resolve Brush/Color BorderStroke type mismatch in SettingsDialog.kt
+5. merge: compact gold-pill Video Generator Bridge UI [Flow | Kaggle T4 | दोनों], slim URL pill & direct SKILL.md/.ipynb/.zip upload
+6. merge: cinecode_core (immutable identity, 3-layer FTS5 memory, critic, checkpoints, HITL gate, scheduler, 2050 registry) & research-first Hindi script engine
+
 ## 2.0.9-beta.32 (beta) · 2026-12-28
 
 1. merge: OpenMontage lite skills & 19 free SFX (v2.0.9-beta.32)
