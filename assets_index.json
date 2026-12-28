@@ -401,6 +401,78 @@
       "license": "Pixabay Content License (Free)",
       "source": "openmontage_hyperframes_media",
       "format": "mp3"
+    },
+    {
+      "id": "bloodshot-swoosh",
+      "file": "bloodshot_swoosh.wav",
+      "folder": "sfx/transitions",
+      "path": "assets/sfx/transitions/bloodshot_swoosh.wav",
+      "duration": 0.6,
+      "size_bytes": 115278,
+      "description": "Smooth MIT swoosh transition",
+      "license": "MIT License (Copyright 2026 Anomaly Bloodshot)",
+      "source": "bloodshot_dev_lite",
+      "format": "wav"
+    },
+    {
+      "id": "bloodshot-shutter",
+      "file": "bloodshot_shutter.wav",
+      "folder": "sfx/transitions",
+      "path": "assets/sfx/transitions/bloodshot_shutter.wav",
+      "duration": 0.49,
+      "size_bytes": 94686,
+      "description": "Crisp camera shutter snap transition",
+      "license": "MIT License (Copyright 2026 Anomaly Bloodshot)",
+      "source": "bloodshot_dev_lite",
+      "format": "wav"
+    },
+    {
+      "id": "bloodshot-thock",
+      "file": "bloodshot_thock.wav",
+      "folder": "sfx/transitions",
+      "path": "assets/sfx/transitions/bloodshot_thock.wav",
+      "duration": 0.48,
+      "size_bytes": 92238,
+      "description": "Punchy mechanical thock beat accent",
+      "license": "MIT License (Copyright 2026 Anomaly Bloodshot)",
+      "source": "bloodshot_dev_lite",
+      "format": "wav"
+    },
+    {
+      "id": "bloodshot-click",
+      "file": "bloodshot_click.wav",
+      "folder": "sfx/text_animation",
+      "path": "assets/sfx/text_animation/bloodshot_click.wav",
+      "duration": 0.38,
+      "size_bytes": 73506,
+      "description": "Clean UI click cue for text/buttons",
+      "license": "MIT License (Copyright 2026 Anomaly Bloodshot)",
+      "source": "bloodshot_dev_lite",
+      "format": "wav"
+    },
+    {
+      "id": "bloodshot-confirm",
+      "file": "bloodshot_confirm.wav",
+      "folder": "sfx/text_animation",
+      "path": "assets/sfx/text_animation/bloodshot_confirm.wav",
+      "duration": 0.52,
+      "size_bytes": 99918,
+      "description": "Positive confirm chime",
+      "license": "MIT License (Copyright 2026 Anomaly Bloodshot)",
+      "source": "bloodshot_dev_lite",
+      "format": "wav"
+    },
+    {
+      "id": "bloodshot-send",
+      "file": "bloodshot_send.wav",
+      "folder": "sfx/text_animation",
+      "path": "assets/sfx/text_animation/bloodshot_send.wav",
+      "duration": 0.6,
+      "size_bytes": 115274,
+      "description": "Soft send/slide accent",
+      "license": "MIT License (Copyright 2026 Anomaly Bloodshot)",
+      "source": "bloodshot_dev_lite",
+      "format": "wav"
     }
   ]
 }
