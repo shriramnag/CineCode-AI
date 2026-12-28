@@ -295,10 +295,46 @@ class AgyChatBackend(
      * Under [engineLock] when no frame holds it (nearly always). When the previous chat's last frame does, it is reset
      * at once anyway, as before, and the new chat's stream resets it again under the lock before its first frame.
      */
+    private val dismissedPrefs by lazy {
+        application.getSharedPreferences("cinecode_dismissed_questions", Context.MODE_PRIVATE)
+    }
+
+    private fun loadDismissedQuestions(convId: String): Map<Int, String> {
+        if (convId.isBlank()) return emptyMap()
+        val prefix = "$convId:"
+        val out = mutableMapOf<Int, String>()
+        runCatching {
+            val saved = dismissedPrefs.getStringSet("items", emptySet()).orEmpty()
+            for (entry in saved) {
+                if (!entry.startsWith(prefix)) continue
+                val rest = entry.removePrefix(prefix)
+                val step = rest.substringBefore('=').toIntOrNull() ?: continue
+                val st = rest.substringAfter('=', "SUCCESS")
+                out[step] = if (st == "CANCELED") "CANCELED" else "SUCCESS"
+            }
+        }
+        return out
+    }
+
+    private fun persistDismissedQuestion(convId: String, stepIndex: Int, finalStatus: String) {
+        if (convId.isBlank()) return
+        val cleanStatus = if (finalStatus.equals("CANCELED", ignoreCase = true)) "CANCELED" else "SUCCESS"
+        val keyPrefix = "$convId:$stepIndex="
+        runCatching {
+            val cur = dismissedPrefs.getStringSet("items", emptySet()).orEmpty()
+                .filterNot { it.startsWith(keyPrefix) }
+                .toMutableList()
+            cur += "$keyPrefix$cleanStatus"
+            val trimmed = if (cur.size > 120) cur.takeLast(120) else cur
+            dismissedPrefs.edit().putStringSet("items", trimmed.toSet()).apply()
+        }
+    }
+
     private fun resetEngineNow(id: String) {
         val locked = engineLock.tryLock()
         try {
             trajectoryEngine.reset(id, force = true)
+            trajectoryEngine.restoreDismissedQuestions(loadDismissedQuestions(id))
         } finally {
             if (locked) engineLock.unlock()
         }
@@ -1523,6 +1559,7 @@ class AgyChatBackend(
             engineLock.withLock {
                 if (trajectoryEngine.conversationId != conversationId || _messages.value.isEmpty()) {
                     trajectoryEngine.reset(conversationId)
+                    trajectoryEngine.restoreDismissedQuestions(loadDismissedQuestions(conversationId))
                 }
             }
 
@@ -3186,13 +3223,9 @@ class AgyChatBackend(
         val stepIndex = toolCall.stepIndex
 
         if (stepIndex != null) {
+            persistDismissedQuestion(conv.id, stepIndex, "SUCCESS")
             updateEngineNow(conv.id) {
-                trajectoryEngine.markStepResponded(stepIndex)
-                trajectoryEngine.optimisticUpdateStepStatus(
-                    stepIndex = stepIndex,
-                    status = ai.antigem.data.remote.dto.CortexStepStatuses.DONE,
-                    output = summaryDisplay
-                )
+                trajectoryEngine.dismissStepQuestion(stepIndex, "SUCCESS", summaryDisplay)
             }
         }
 
@@ -3202,7 +3235,9 @@ class AgyChatBackend(
             output = summaryDisplay
         )
         if (msg != null) {
-            val updatedToolCalls = msg.toolCalls.map { if (it.stepIndex != null && it.stepIndex == toolCall.stepIndex) completedToolCall else it }
+            val updatedToolCalls = msg.toolCalls.map {
+                if ((it.stepIndex != null && it.stepIndex == toolCall.stepIndex) || it.id == toolCall.id) completedToolCall else it
+            }
             updateAssistantMessage(
                 msgId = messageId,
                 content = msg.content,
@@ -3240,13 +3275,9 @@ class AgyChatBackend(
         val skipSummary = L.agent.agyChatBackend.skippedByUser
 
         if (stepIndex != null) {
+            persistDismissedQuestion(conv.id, stepIndex, "SUCCESS")
             updateEngineNow(conv.id) {
-                trajectoryEngine.markStepResponded(stepIndex)
-                trajectoryEngine.optimisticUpdateStepStatus(
-                    stepIndex = stepIndex,
-                    status = ai.antigem.data.remote.dto.CortexStepStatuses.DONE,
-                    output = skipSummary
-                )
+                trajectoryEngine.dismissStepQuestion(stepIndex, "SUCCESS", skipSummary)
             }
         }
 
@@ -3256,7 +3287,9 @@ class AgyChatBackend(
             output = skipSummary
         )
         if (msg != null) {
-            val updatedToolCalls = msg.toolCalls.map { if (it.stepIndex != null && it.stepIndex == toolCall.stepIndex) completedToolCall else it }
+            val updatedToolCalls = msg.toolCalls.map {
+                if ((it.stepIndex != null && it.stepIndex == toolCall.stepIndex) || it.id == toolCall.id) completedToolCall else it
+            }
             updateAssistantMessage(
                 msgId = messageId,
                 content = msg.content,
@@ -3304,13 +3337,9 @@ class AgyChatBackend(
         val hubUrl = AuthPreferences.currentHubUrl
 
         if (stepIndex != null) {
+            persistDismissedQuestion(conv.id, stepIndex, "CANCELED")
             updateEngineNow(conv.id) {
-                trajectoryEngine.markStepResponded(stepIndex)
-                trajectoryEngine.optimisticUpdateStepStatus(
-                    stepIndex = stepIndex,
-                    status = ai.antigem.data.remote.dto.CortexStepStatuses.CANCELED,
-                    output = L.agent.agyChatBackend.questionnaireCancelledByUser
-                )
+                trajectoryEngine.dismissStepQuestion(stepIndex, "CANCELED", L.agent.agyChatBackend.questionnaireCancelledByUser)
             }
         }
 
@@ -3320,7 +3349,9 @@ class AgyChatBackend(
             output = L.agent.agyChatBackend.cancelledByUser
         )
         if (msg != null) {
-            val updatedToolCalls = msg.toolCalls.map { if (it.stepIndex != null && it.stepIndex == toolCall.stepIndex) canceledToolCall else it }
+            val updatedToolCalls = msg.toolCalls.map {
+                if ((it.stepIndex != null && it.stepIndex == toolCall.stepIndex) || it.id == toolCall.id) canceledToolCall else it
+            }
             updateAssistantMessage(
                 msgId = messageId,
                 content = msg.content,

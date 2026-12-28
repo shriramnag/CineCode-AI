@@ -1305,6 +1305,8 @@ private fun MainSettingsMenu(
     var showSkillUploadDialog by remember { mutableStateOf(false) }
     var showTeamControlRoom by remember { mutableStateOf(false) }
     var teamControlBadge by remember { mutableStateOf(ai.antigem.myraa.TeamControlRoomStore.badge(appContext)) }
+    var showCleanupDashboard by remember { mutableStateOf(false) }
+    var cleanupBadge by remember { mutableStateOf(ai.antigem.myraa.StorageCleanupManager.summaryBadge(appContext)) }
     var localSkillUploadBadge by remember {
         val sk = ai.antigem.myraa.LocalSkillImporter.listLocalSkills(appContext).size
         val nb = ai.antigem.myraa.KaggleVideoBridgeManager.savedNotebookCount(appContext)
@@ -1496,7 +1498,14 @@ private fun MainSettingsMenu(
                     "Team Control Room (11-AI टीम)",
                     teamControlBadge,
                     QuotaGreen
-                ) { showTeamControlRoom = true }
+                ) { showTeamControlRoom = true },
+                SettingsRowItem(
+                    Icons.Outlined.CleaningServices,
+                    c.accentTeal,
+                    "Auto-Cleanup Dashboard",
+                    cleanupBadge,
+                    null
+                ) { showCleanupDashboard = true }
             ),
             listOfNotNull(
                 // backups are of the phone's own Linux environment, so only with it installed and not in server mode
@@ -1557,6 +1566,14 @@ private fun MainSettingsMenu(
             onDismiss = {
                 showTeamControlRoom = false
                 teamControlBadge = ai.antigem.myraa.TeamControlRoomStore.badge(appContext)
+            }
+        )
+    }
+    if (showCleanupDashboard) {
+        ai.antigem.myraa.StorageCleanupDashboardDialog(
+            onDismiss = {
+                showCleanupDashboard = false
+                cleanupBadge = ai.antigem.myraa.StorageCleanupManager.summaryBadge(appContext)
             }
         )
     }

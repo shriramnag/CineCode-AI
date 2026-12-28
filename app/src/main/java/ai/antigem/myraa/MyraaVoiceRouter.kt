@@ -53,9 +53,9 @@ object MyraaVoiceRouter {
     fun badgeForCurrentState(context: Context): String {
         val tier = refreshActiveTier(context)
         return when (tier) {
-            VoiceTier.FOLA_HUB -> "${preferredAgyVoice()} · Hub"
-            VoiceTier.GEMINI_TTS -> "Gemini Free"
-            VoiceTier.OFFLINE_TTS -> "Offline Free TTS"
+            VoiceTier.FOLA_HUB -> "${preferredAgyVoice()} · ${MyraaNaturalVoice.activeVoiceBadge(context)}"
+            VoiceTier.GEMINI_TTS -> MyraaNaturalVoice.activeVoiceBadge(context)
+            VoiceTier.OFFLINE_TTS -> MyraaNaturalVoice.lastActiveVoiceBadge
         }
     }
 
