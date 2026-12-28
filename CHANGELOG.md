@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.32 (beta) · 2026-12-28
+
+1. merge: OpenMontage lite skills & 19 free SFX (v2.0.9-beta.32)
+2. merge: fix duplicate sent user messages & cramped MyraaChatLiveBar layout (v2.0.9-beta.31)
+3. fix(ui): resolve Brush/Color BorderStroke type mismatch in SettingsDialog.kt
+4. merge: compact gold-pill Video Generator Bridge UI [Flow | Kaggle T4 | दोनों], slim URL pill & direct SKILL.md/.ipynb/.zip upload
+5. merge: cinecode_core (immutable identity, 3-layer FTS5 memory, critic, checkpoints, HITL gate, scheduler, 2050 registry) & research-first Hindi script engine
+6. merge: multi-user Kaggle Dual T4 GPU Video Bridge (3-mode selector, chat prompt, SKILL.md, 3 rebranded notebooks & encrypted Settings UI)
+
 ## 2.0.9-beta.31 (beta) · 2026-12-27
 
 1. merge: fix duplicate sent user messages & cramped MyraaChatLiveBar layout (v2.0.9-beta.31)
@@ -415,7 +424,7 @@ documentation as one text file, for AI tools: [llms-full.txt](https://antigem.gi
 
 1. CineCode-AI clean build: unmodified AntiGem 2.0.5 code with CineCode-AI app name, logo, and ai.cinecod package ID
 
-## 2.0.5 · 2026-12-27
+## 2.0.5 · 2026-12-28
 
 1. CineCode-AI v2.0.5 built on AntiGem 2.0.5 core (package ai.cinecod, native Termux relocation, CineCode-AI branding and logo)
 
