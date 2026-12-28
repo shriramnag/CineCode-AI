@@ -1,0 +1,14 @@
+The AI Learning Shorts Skill v1.3 - by The AI Learning (theailearning.in, @theailearning)
+
+Free for personal and client/commercial videos. Videos you make are yours.
+You may share the pack free with credit to The AI Learning. Please do not sell the pack itself.
+
+Third-party parts keep their own licenses:
+- Fonts Mukta, Rozha One, Kalam: SIL Open Font License (texts in assets/fonts)
+- Map: Natural Earth, public domain, India point-of-view edition (naturalearthdata.com), simplified
+- Relief base map: NASA Blue Marble + Natural Earth shaded relief, public domain
+- Close-up satellite: EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017), CC BY 4.0. Credit is required in the video description.
+- Elevation: Mapzen Terrain Tiles on AWS
+- Installed by npm: d3-geo, d3-array, lucide-static (ISC), playwright (Apache-2.0), ffmpeg-static (GPL-3.0)
+- Optional: edge-tts (LGPL-3.0), faster-whisper (MIT)
+- edge-tts uses Microsoft Edge's online voice service and is not an official Microsoft product. Use your own voice for client work.
