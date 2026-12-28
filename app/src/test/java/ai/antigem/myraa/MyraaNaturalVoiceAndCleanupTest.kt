@@ -13,12 +13,19 @@ class MyraaNaturalVoiceAndCleanupTest {
         assertFalse(MyraaNaturalVoice.containsDevanagari("Hello world."))
 
         val pieces = MyraaNaturalVoice.splitNaturalHindiSentences(
-            "आज रात का वीडियो तैयार है। सभी छह चैनल सुरक्षित हैं! क्या एक्सपोर्ट शुरू करें?"
+            "आज रात का वीडियो तैयार है। सभी छह चैनल सुरक्षित हैं! क्या एक्सपोर्ट शुरू करें?",
+            maxChunkChars = 35
         )
         assertEquals(3, pieces.size)
         assertTrue(pieces[0].endsWith("।"))
         assertTrue(pieces[1].endsWith("!"))
         assertTrue(pieces[2].endsWith("?"))
+
+        val packed = MyraaNaturalVoice.splitNaturalHindiSentences(
+            "आज रात का वीडियो तैयार है। सभी छह चैनल सुरक्षित हैं! क्या एक्सपोर्ट शुरू करें?",
+            maxChunkChars = 1200
+        )
+        assertEquals(1, packed.size)
     }
 
     @Test
