@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.35 (beta) · 2026-12-29
+
+1. fix(test): use pure Kotlin JSON payload builder in FreeAiApiRules to avoid Android org.json JVM stub NPE
+2. merge: viral-shorts-pack dual-mode (offline_free + paid_cloud) & bloodshot-craft lite refs + 6 MIT SFX (v2.0.9-beta.34)
+3. fix(test): match quota-friendly chunk packing and verify danda split at maxChunkChars=35
+4. merge: OpenMontage lite skills & 19 free SFX (v2.0.9-beta.32)
+5. merge: fix duplicate sent user messages & cramped MyraaChatLiveBar layout (v2.0.9-beta.31)
+6. fix(ui): resolve Brush/Color BorderStroke type mismatch in SettingsDialog.kt
+
 ## 2.0.9-beta.34 (beta) · 2026-12-28
 
 1. merge: viral-shorts-pack dual-mode (offline_free + paid_cloud) & bloodshot-craft lite refs + 6 MIT SFX (v2.0.9-beta.34)
@@ -442,7 +451,7 @@ documentation as one text file, for AI tools: [llms-full.txt](https://antigem.gi
 
 1. CineCode-AI clean build: unmodified AntiGem 2.0.5 code with CineCode-AI app name, logo, and ai.cinecod package ID
 
-## 2.0.5 · 2026-12-28
+## 2.0.5 · 2026-12-29
 
 1. CineCode-AI v2.0.5 built on AntiGem 2.0.5 core (package ai.cinecod, native Termux relocation, CineCode-AI branding and logo)
 
