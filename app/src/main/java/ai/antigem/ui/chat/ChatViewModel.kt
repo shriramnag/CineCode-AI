@@ -278,6 +278,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val preferredOpenRouterModel: StateFlow<String> = UnifiedChatStore.preferredOpenRouterModel
     val openRouterFreeModels: StateFlow<List<OpenRouterModelInfo>> = OpenRouterToolClient.freeToolModels
     val isUnifiedRouterBusy: StateFlow<Boolean> = UnifiedChatRouter.isFailoverRunning
+    val activeProviderLabel: StateFlow<String> = ai.antigem.myraa.ProviderToggleManager.activeProviderLabel
+    val providerToggles: StateFlow<Map<String, Boolean>> = ai.antigem.myraa.ProviderToggleManager.toggleStates
 
     val unifiedRouteMode: StateFlow<UnifiedRouteMode> = combine(
         store.currentConversation,
@@ -304,6 +306,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 UnifiedRouteMode.MANUAL_OPENROUTER, UnifiedRouteMode.AUTO_GOOGLE_FIRST -> {
                     runCatching {
                         OpenRouterToolClient.refreshFreeToolModels(force = false)
+                        UnifiedMcpPluginLayer.discoverUnifiedTools(getApplication(), liveMcpStates = mcpServers.value)
+                    }
+                }
+                UnifiedRouteMode.MANUAL_FREEAI -> {
+                    runCatching {
                         UnifiedMcpPluginLayer.discoverUnifiedTools(getApplication(), liveMcpStates = mcpServers.value)
                     }
                 }
@@ -925,51 +932,101 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 val historySnapshot = messages.value.forConversation(convId)
 
                 if (activeConv != null && activeConv.agent == AgentKind.AGY && convId.isNotBlank()) {
-                    UnifiedChatRouter.registerOutgoingTurn(
-                        conversationId = convId,
-                        userPrompt = prepared,
-                        workspacePath = activeConv.workspaceUri,
-                        historyBeforeTurn = historySnapshot,
-                        routeMode = routeMode
-                    )
-                    when (routeMode) {
-                        UnifiedRouteMode.MANUAL_OPENROUTER -> {
-                            UnifiedChatRouter.executeOpenRouterTurnInSession(
-                                context = getApplication(),
-                                conversation = activeConv,
-                                userPrompt = prepared,
-                                historyBeforeTurn = historySnapshot,
-                                liveMcpStates = mcpServers.value,
-                                isBackupFallback = false
-                            )
-                        }
-                        UnifiedRouteMode.MANUAL_OPENCODE -> {
-                            UnifiedChatRouter.executeOpenCodeTurnInSession(
-                                context = getApplication(),
-                                conversation = activeConv,
-                                userPrompt = prepared,
-                                historyBeforeTurn = historySnapshot,
-                                openCodeBackend = openCodeBackend,
-                                liveMcpStates = mcpServers.value,
-                                isBackupFallback = false
-                            )
-                        }
-                        UnifiedRouteMode.AUTO_GOOGLE_FIRST, UnifiedRouteMode.MANUAL_ANTIGRAVITY -> {
-                            val lastProvider = UnifiedChatStore.getRecord(convId)?.activeProviderId
-                            val adaptedPrompt = if (
-                                lastProvider != null &&
-                                lastProvider != UnifiedProviderId.ANTIGRAVITY.id &&
-                                historySnapshot.isNotEmpty()
-                            ) {
-                                UnifiedMessageAdapter.toProviderHandoffPrompt(
-                                    targetProvider = UnifiedProviderId.ANTIGRAVITY,
-                                    history = historySnapshot,
-                                    pendingUserPrompt = prepared,
-                                    workspacePath = activeConv.workspaceUri,
-                                    isFailoverContinuation = false
+                    val toggleMap = ai.antigem.myraa.ProviderToggleManager.snapshot(getApplication())
+                    val preferredId = when (routeMode) {
+                        UnifiedRouteMode.MANUAL_OPENROUTER -> ai.antigem.myraa.ProviderToggleRules.ID_OPENROUTER
+                        UnifiedRouteMode.MANUAL_FREEAI -> ai.antigem.myraa.ProviderToggleRules.ID_FREEAI
+                        UnifiedRouteMode.MANUAL_OPENCODE -> ai.antigem.myraa.ProviderToggleRules.ID_OPENCODE
+                        UnifiedRouteMode.AUTO_GOOGLE_FIRST, UnifiedRouteMode.MANUAL_ANTIGRAVITY ->
+                            ai.antigem.myraa.ProviderToggleRules.ID_ANTIGRAVITY
+                    }
+                    val resolvedId = ai.antigem.myraa.ProviderToggleRules.resolveNextEnabledProvider(preferredId, toggleMap)
+                    if (resolvedId == null) {
+                        ai.antigem.ui.components.AppToastHelper.showToast(
+                            ai.antigem.myraa.ProviderToggleRules.ALL_DISABLED_MESSAGE_HI,
+                            ai.antigem.ui.components.ChatToastType.INFO
+                        )
+                    } else {
+                        UnifiedChatRouter.registerOutgoingTurn(
+                            conversationId = convId,
+                            userPrompt = prepared,
+                            workspacePath = activeConv.workspaceUri,
+                            historyBeforeTurn = historySnapshot,
+                            routeMode = routeMode
+                        )
+                        when {
+                            resolvedId == ai.antigem.myraa.ProviderToggleRules.ID_ANTIGRAVITY -> {
+                                if (resolvedId != preferredId) {
+                                    ai.antigem.ui.components.AppToastHelper.showToast(
+                                        "${ai.antigem.myraa.ProviderToggleRules.displayName(preferredId)} बंद (OFF) है — Antigravity पर भेजा जा रहा है।",
+                                        ai.antigem.ui.components.ChatToastType.INFO
+                                    )
+                                }
+                                ai.antigem.myraa.ProviderToggleManager.recordActiveProvider(
+                                    ai.antigem.myraa.ProviderToggleRules.ID_ANTIGRAVITY
                                 )
-                            } else prepared
-                            agyBackend.sendMessage(adaptedPrompt, delivery)
+                                val lastProvider = UnifiedChatStore.getRecord(convId)?.activeProviderId
+                                val adaptedPrompt = if (
+                                    lastProvider != null &&
+                                    lastProvider != UnifiedProviderId.ANTIGRAVITY.id &&
+                                    historySnapshot.isNotEmpty()
+                                ) {
+                                    UnifiedMessageAdapter.toProviderHandoffPrompt(
+                                        targetProvider = UnifiedProviderId.ANTIGRAVITY,
+                                        history = historySnapshot,
+                                        pendingUserPrompt = prepared,
+                                        workspacePath = activeConv.workspaceUri,
+                                        isFailoverContinuation = false
+                                    )
+                                } else prepared
+                                agyBackend.sendMessage(adaptedPrompt, delivery)
+                            }
+                            routeMode == UnifiedRouteMode.MANUAL_OPENROUTER &&
+                                resolvedId == ai.antigem.myraa.ProviderToggleRules.ID_OPENROUTER -> {
+                                UnifiedChatRouter.executeOpenRouterTurnInSession(
+                                    context = getApplication(),
+                                    conversation = activeConv,
+                                    userPrompt = prepared,
+                                    historyBeforeTurn = historySnapshot,
+                                    liveMcpStates = mcpServers.value,
+                                    isBackupFallback = false
+                                )
+                            }
+                            routeMode == UnifiedRouteMode.MANUAL_FREEAI &&
+                                resolvedId == ai.antigem.myraa.ProviderToggleRules.ID_FREEAI -> {
+                                UnifiedChatRouter.executeFreeAiTurnInSession(
+                                    context = getApplication(),
+                                    conversation = activeConv,
+                                    userPrompt = prepared,
+                                    historyBeforeTurn = historySnapshot,
+                                    liveMcpStates = mcpServers.value,
+                                    isBackupFallback = false
+                                )
+                            }
+                            routeMode == UnifiedRouteMode.MANUAL_OPENCODE &&
+                                resolvedId == ai.antigem.myraa.ProviderToggleRules.ID_OPENCODE -> {
+                                UnifiedChatRouter.executeOpenCodeTurnInSession(
+                                    context = getApplication(),
+                                    conversation = activeConv,
+                                    userPrompt = prepared,
+                                    historyBeforeTurn = historySnapshot,
+                                    openCodeBackend = openCodeBackend,
+                                    liveMcpStates = mcpServers.value,
+                                    isBackupFallback = false
+                                )
+                            }
+                            else -> {
+                                UnifiedChatRouter.executeBackupChainTurn(
+                                    context = getApplication(),
+                                    conversation = activeConv,
+                                    userPrompt = prepared,
+                                    historyBeforeTurn = historySnapshot,
+                                    openCodeBackend = openCodeBackend,
+                                    liveMcpStates = mcpServers.value,
+                                    reasonLabel = "${ai.antigem.myraa.ProviderToggleRules.displayName(preferredId)} बंद (OFF) है",
+                                    failedProvider = preferredId
+                                )
+                            }
                         }
                     }
                 } else {
@@ -2347,6 +2404,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         UnifiedChatStore.init(application)
+        ai.antigem.myraa.ProviderToggleManager.init(application)
         viewModelScope.launch {
             UnifiedChatRouter.toastEvents.collect { msg ->
                 ai.antigem.ui.components.AppToastHelper.showToast(msg, ai.antigem.ui.components.ChatToastType.INFO)

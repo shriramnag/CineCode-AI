@@ -46,7 +46,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,6 +104,13 @@ fun TeamControlRoomDialog(
     var showSecurityDialog by remember { mutableStateOf(false) }
     var newTaskTitle by remember { mutableStateOf("") }
     var newTaskAssignee by remember { mutableStateOf("arjun") }
+    var selectedChatAgentId by remember { mutableStateOf("auto") }
+    var isTeamAiBusy by remember { mutableStateOf(false) }
+    val aiScope = rememberCoroutineScope()
+    val providerToggles by ProviderToggleManager.toggleStates.collectAsState()
+    val teamAiBadge = remember(context, providerToggles) {
+        TeamAgentBrain.activeProviderBadge(context)
+    }
 
     val memberById = remember(snap.members) { snap.members.associateBy { it.id } }
     val arjun = memberById["arjun"] ?: snap.members.first()
@@ -578,36 +587,83 @@ fun TeamControlRoomDialog(
                         )
                     }
 
-                    // 5. Team Group Chat Card (Single lightweight AI brain)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(palette.green))
-                        Text(
-                            text = "Team Group Chat (लाइव चर्चा)",
-                            color = palette.text,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
+                    // 5. Team Group Chat Card (Single lightweight LIVE AI brain for all 12 specialists)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (teamAiBadge.startsWith("Live")) palette.green else palette.gold)
+                            )
+                            Text(
+                                text = "Team Group Chat",
+                                color = palette.text,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = (if (teamAiBadge.startsWith("Live")) palette.cyan else palette.gold).copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, (if (teamAiBadge.startsWith("Live")) palette.cyan else palette.gold).copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                text = if (isTeamAiBusy) "🤖 सोच रहा है..." else "🤖 $teamAiBadge",
+                                color = if (teamAiBadge.startsWith("Live")) palette.cyan else palette.gold,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        GlowPillButton(
+                            text = "Auto",
+                            selected = selectedChatAgentId == "auto",
+                            onClick = { selectedChatAgentId = "auto" },
+                            height = 28.dp
                         )
+                        snap.members.forEach { m ->
+                            GlowPillButton(
+                                text = "${m.avatarEmoji} ${m.name}",
+                                selected = selectedChatAgentId == m.id,
+                                onClick = { selectedChatAgentId = m.id },
+                                height = 28.dp
+                            )
+                        }
                     }
 
                     GlowCapsuleBox(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 22.dp,
-                        active = false,
+                        active = isTeamAiBusy,
+                        animateSweep = isTeamAiBusy,
                         contentPadding = PaddingValues(12.dp)
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val recentChat = snap.chat.takeLast(6)
+                            val recentChat = snap.chat.takeLast(8)
                             recentChat.forEach { msg ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.Top
                                 ) {
                                     if (!msg.isUser) {
-                                        Text(msg.senderEmoji, fontSize = 14.sp, modifier = Modifier.padding(end = 6.dp))
+                                        Text(msg.senderEmoji, fontSize = 14.sp, modifier = Modifier.padding(end = 6.dp, top = 4.dp))
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
@@ -635,7 +691,7 @@ fun TeamControlRoomDialog(
                                 CinemaCapsuleInput(
                                     value = chatDraft,
                                     onValueChange = { chatDraft = it },
-                                    placeholder = "Reply to Team...",
+                                    placeholder = if (selectedChatAgentId == "auto") "टीम को काम दें (@kabir, @anaya...)" else "${memberById[selectedChatAgentId]?.name ?: "AI"} से पूछें...",
                                     accent = palette.gold,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -643,11 +699,28 @@ fun TeamControlRoomDialog(
                                     modifier = Modifier
                                         .size(38.dp)
                                         .clip(CircleShape)
-                                        .background(palette.goldFillBrush())
-                                        .clickable {
-                                            if (chatDraft.isNotBlank()) {
-                                                TeamControlRoomStore.postUserMessage(context, chatDraft)
+                                        .then(
+                                            if (isTeamAiBusy) Modifier.background(palette.pillBg)
+                                            else Modifier.background(palette.goldFillBrush())
+                                        )
+                                        .clickable(enabled = !isTeamAiBusy) {
+                                            val text = chatDraft.trim()
+                                            if (text.isNotEmpty()) {
                                                 chatDraft = ""
+                                                val chosen = selectedChatAgentId
+                                                isTeamAiBusy = true
+                                                aiScope.launch {
+                                                    try {
+                                                        TeamControlRoomStore.runLiveTeamMessage(
+                                                            context = context,
+                                                            text = text,
+                                                            channelName = selectedChannelName,
+                                                            explicitMemberId = chosen
+                                                        )
+                                                    } finally {
+                                                        isTeamAiBusy = false
+                                                    }
+                                                }
                                             }
                                         },
                                     contentAlignment = Alignment.Center
@@ -655,7 +728,7 @@ fun TeamControlRoomDialog(
                                     Icon(
                                         Icons.AutoMirrored.Filled.Send,
                                         contentDescription = "Send",
-                                        tint = palette.onAccent,
+                                        tint = if (isTeamAiBusy) palette.muted else palette.onAccent,
                                         modifier = Modifier.size(17.dp)
                                     )
                                 }
@@ -743,6 +816,28 @@ fun TeamControlRoomDialog(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 if (activeTodo.status == "PENDING") {
+                                    GlowPillButton(
+                                        text = if (isTeamAiBusy) "🤖 काम चल रहा है..." else "🚀 ${activeTodo.assigneeName} से AI काम करवाएँ",
+                                        selected = false,
+                                        onClick = {
+                                            if (!isTeamAiBusy) {
+                                                isTeamAiBusy = true
+                                                aiScope.launch {
+                                                    try {
+                                                        TeamControlRoomStore.runTodoWithAi(
+                                                            context = context,
+                                                            todo = activeTodo,
+                                                            channelName = selectedChannelName
+                                                        )
+                                                    } finally {
+                                                        isTeamAiBusy = false
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        height = 34.dp,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)

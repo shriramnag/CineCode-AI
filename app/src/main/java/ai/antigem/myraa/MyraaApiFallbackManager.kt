@@ -202,25 +202,40 @@ object MyraaApiFallbackManager {
         return healthy?.apiKey ?: geminiSlots.firstOrNull()?.apiKey.orEmpty()
     }
 
-    /** Builds full candidate pool: primary Gemini models + backup Gemini keys + OpenAI-compatible slots. */
+    /** Builds full candidate pool: primary Gemini models + backup Gemini keys + OpenAI-compatible slots (respecting ON/OFF toggles without deleting keys). */
     fun buildOrderedPool(context: Context): List<ApiSlot> {
         val pool = ArrayList<ApiSlot>()
-        val primaryKey = runCatching { MyraaNativeBridge.readSavedGeminiKey(context) }.getOrDefault("").trim()
-        if (primaryKey.isNotEmpty()) {
-            GEMINI_MODELS.forEachIndexed { idx, model ->
-                pool.add(
-                    ApiSlot(
-                        id = "primary_$idx",
-                        label = if (idx == 0) "Primary ($model)" else "Primary Fallback ($model)",
-                        provider = PROVIDER_GEMINI,
-                        apiKey = primaryKey,
-                        endpointUrl = "https://generativelanguage.googleapis.com/v1beta/models",
-                        model = model
+        val toggleMap = runCatching { ProviderToggleManager.snapshot(context) }.getOrDefault(emptyMap())
+        val geminiOn = ProviderToggleRules.isEnabledInMap(ProviderToggleRules.ID_GEMINI_POOL, toggleMap)
+        if (geminiOn) {
+            val primaryKey = runCatching { MyraaNativeBridge.readSavedGeminiKey(context) }.getOrDefault("").trim()
+            if (primaryKey.isNotEmpty()) {
+                GEMINI_MODELS.forEachIndexed { idx, model ->
+                    pool.add(
+                        ApiSlot(
+                            id = "primary_$idx",
+                            label = if (idx == 0) "Primary ($model)" else "Primary Fallback ($model)",
+                            provider = PROVIDER_GEMINI,
+                            apiKey = primaryKey,
+                            endpointUrl = "https://generativelanguage.googleapis.com/v1beta/models",
+                            model = model
+                        )
                     )
-                )
+                }
             }
         }
         for (custom in loadCustomSlots(context)) {
+            if (ProviderToggleRules.shouldSkipMyraaPoolSlot(
+                    slotId = custom.id,
+                    provider = custom.provider,
+                    endpointUrl = custom.endpointUrl,
+                    freeAiSlotId = FreeAiApiRules.SLOT_ID,
+                    geminiProvider = PROVIDER_GEMINI,
+                    enabledMap = toggleMap
+                )
+            ) {
+                continue
+            }
             if (custom.provider == PROVIDER_GEMINI) {
                 GEMINI_MODELS.forEachIndexed { idx, model ->
                     pool.add(
@@ -257,6 +272,12 @@ object MyraaApiFallbackManager {
             if (res.ok && res.responseJson != null) {
                 cooldownUntilMs.remove(slotKey(slot))
                 _activeProviderLabel.value = slot.label
+                val trackedId = when {
+                    slot.id == FreeAiApiRules.SLOT_ID -> ProviderToggleRules.ID_FREEAI
+                    slot.endpointUrl.contains("openrouter.ai", ignoreCase = true) -> ProviderToggleRules.ID_OPENROUTER
+                    else -> ProviderToggleRules.ID_GEMINI_POOL
+                }
+                ProviderToggleManager.recordActiveProvider(trackedId, slot.model)
                 return@withContext res
             }
             lastErr = res.errorSummary
@@ -291,6 +312,7 @@ object MyraaApiFallbackManager {
                 if (resp.isSuccessful && resp.body != null) {
                     cooldownUntilMs.remove(slotKey(slot))
                     _activeProviderLabel.value = "${slot.label} SSE"
+                    ProviderToggleManager.recordActiveProvider(ProviderToggleRules.ID_GEMINI_POOL, slot.model)
                     return@withContext SseOpenResult(ok = true, response = resp, slot = slot)
                 }
                 val errBody = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")

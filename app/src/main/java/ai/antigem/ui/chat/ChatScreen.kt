@@ -2779,6 +2779,14 @@ fun ChatScreen(
                     ai.antigem.myraa.MyraaChatLiveBar(
                         onOpenMyraa = { viewModel.requestViewMode("MYRAA") }
                     )
+                    ai.antigem.myraa.MyraaActiveProviderStrip(
+                        onOpenSettingsHint = {
+                            ai.antigem.ui.components.AppToastHelper.showToast(
+                                "प्रोवाइडर बदलने के लिए Settings → AI Providers (ON / OFF) खोलें",
+                                ai.antigem.ui.components.ChatToastType.INFO
+                            )
+                        }
+                    )
                 }
                 Box(
                     modifier = Modifier
@@ -3853,11 +3861,11 @@ fun ChatScreen(
                         else if (isCodexChat) codexState != ai.antigem.data.agent.codex.CodexState.OFFLINE && codexState != ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED && codexState != ai.antigem.data.agent.codex.CodexState.DISABLED && codexState != ai.antigem.data.agent.codex.CodexState.OUTDATED
                         else if (isOpenCodeChat) !openCodeState.isBlocking
                         else if (isClaudeChat) !claudeState.isBlocking
-                        else if (inputExtras.unifiedManualOpenRouterOnline || inputExtras.unifiedManualOpenCodeOnline) true
+                        else if (inputExtras.unifiedManualOpenRouterOnline || inputExtras.unifiedManualFreeAiOnline || inputExtras.unifiedManualOpenCodeOnline || inputExtras.unifiedBackupCanSend) true
                         else systemConnectionState.canSend,
                     isAuth = when {
                         needsApiModel || ai.antigem.ui.local.isLocalChatOnScreen() || ai.antigem.ui.dsh.isDshChatOnScreen() || isOpenCodeChat -> true
-                        inputExtras.unifiedManualOpenRouterOnline || inputExtras.unifiedManualOpenCodeOnline -> true
+                        inputExtras.unifiedManualOpenRouterOnline || inputExtras.unifiedManualFreeAiOnline || inputExtras.unifiedManualOpenCodeOnline || inputExtras.unifiedBackupCanSend -> true
                         isCodexChat -> codexState != CodexState.SIGNED_OUT
                         isClaudeChat -> !claudeChatState.needsSignIn
                         else -> systemConnectionState.isAuth
@@ -5263,7 +5271,9 @@ private data class ChatInputLiveExtras(
     val isBackgroundActive: Boolean,
     val queuedMessages: List<ai.antigem.domain.model.QueuedMessage>,
     val unifiedManualOpenRouterOnline: Boolean,
+    val unifiedManualFreeAiOnline: Boolean,
     val unifiedManualOpenCodeOnline: Boolean,
+    val unifiedBackupCanSend: Boolean,
     val displayModel: AiModel
 )
 
@@ -5284,14 +5294,41 @@ private fun rememberChatInputLiveExtras(
     val queuedMessages by viewModel.queuedMessages.collectAsState()
     val enabledModels by viewModel.enabledModels.collectAsState()
 
+    val context = LocalContext.current
+    val providerToggles by viewModel.providerToggles.collectAsState()
+    val hasFreeAiKey = remember(context, unifiedRouteMode, providerToggles) {
+        runCatching { ai.antigem.myraa.FreeAiApiManager.status(context).tokenSet }.getOrDefault(false)
+    }
+    val orOn = ai.antigem.myraa.ProviderToggleRules.isEnabledInMap(
+        ai.antigem.myraa.ProviderToggleRules.ID_OPENROUTER,
+        providerToggles
+    )
+    val faOn = ai.antigem.myraa.ProviderToggleRules.isEnabledInMap(
+        ai.antigem.myraa.ProviderToggleRules.ID_FREEAI,
+        providerToggles
+    )
+    val ocOn = ai.antigem.myraa.ProviderToggleRules.isEnabledInMap(
+        ai.antigem.myraa.ProviderToggleRules.ID_OPENCODE,
+        providerToggles
+    )
+    val agyOn = ai.antigem.myraa.ProviderToggleRules.isEnabledInMap(
+        ai.antigem.myraa.ProviderToggleRules.ID_ANTIGRAVITY,
+        providerToggles
+    )
     val unifiedManualOpenRouterOnline =
-        isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENROUTER && hasOpenRouterKey
+        isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENROUTER && hasOpenRouterKey && orOn
+    val unifiedManualFreeAiOnline =
+        isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_FREEAI && hasFreeAiKey && faOn
     val unifiedManualOpenCodeOnline =
-        isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENCODE && !openCodeBlocking
+        isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENCODE && !openCodeBlocking && ocOn
+    val unifiedBackupCanSend =
+        isAgyChat && !agyOn && ((hasOpenRouterKey && orOn) || (hasFreeAiKey && faOn) || (!openCodeBlocking && ocOn))
 
     val displayModel = when {
         isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENROUTER ->
             currentModel.copy(displayName = "🔄 ${preferredOpenRouterModel.substringAfterLast('/').ifBlank { "OpenRouter Free" }}")
+        isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_FREEAI ->
+            currentModel.copy(displayName = "✨ FreeAI.com")
         isAgyChat && unifiedRouteMode == ai.antigem.data.agent.unified.UnifiedRouteMode.MANUAL_OPENCODE ->
             currentModel.copy(displayName = "🛠️ OpenCode")
         isAgyChat && currentModel.groupKey.isNotBlank() && currentModel.baseName.isNotBlank() &&
@@ -5307,7 +5344,9 @@ private fun rememberChatInputLiveExtras(
         isBackgroundActive = isBackgroundActive,
         queuedMessages = queuedMessages,
         unifiedManualOpenRouterOnline = unifiedManualOpenRouterOnline,
+        unifiedManualFreeAiOnline = unifiedManualFreeAiOnline,
         unifiedManualOpenCodeOnline = unifiedManualOpenCodeOnline,
+        unifiedBackupCanSend = unifiedBackupCanSend,
         displayModel = displayModel
     )
 }

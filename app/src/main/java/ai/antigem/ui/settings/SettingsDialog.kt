@@ -1298,6 +1298,8 @@ private fun MainSettingsMenu(
     val filePickerOn = remember { ai.antigem.data.files.AntiGemDocumentsProvider.isEnabled(appContext) }
     var showFreeAssetsKeys by remember { mutableStateOf(false) }
     var freeAssetsCount by remember { mutableStateOf(ai.antigem.myraa.FreeAssetsApiKeysManager.status(appContext).countSet) }
+    var showAiProviders by remember { mutableStateOf(false) }
+    var aiProvidersBadge by remember { mutableStateOf(ai.antigem.myraa.ProviderToggleManager.summaryBadge(appContext)) }
     var showFreeAiApi by remember { mutableStateOf(false) }
     var freeAiBadge by remember { mutableStateOf(ai.antigem.myraa.FreeAiApiManager.badge(appContext)) }
     var showGDrivePool by remember { mutableStateOf(false) }
@@ -1476,6 +1478,13 @@ private fun MainSettingsMenu(
                     if (freeAssetsCount > 0) QuotaGreen else null
                 ) { showFreeAssetsKeys = true },
                 SettingsRowItem(
+                    Icons.Outlined.Tune,
+                    c.accentTeal,
+                    "AI Providers (ON / OFF)",
+                    aiProvidersBadge,
+                    if (aiProvidersBadge == "All OFF") c.danger else QuotaGreen
+                ) { showAiProviders = true },
+                SettingsRowItem(
                     Icons.Outlined.AutoAwesome,
                     c.accentTeal,
                     "FreeAI API (388 फ्री मॉडल)",
@@ -1549,6 +1558,13 @@ private fun MainSettingsMenu(
         ai.antigem.myraa.FreeAssetsApiKeysDialog(
             onDismiss = { showFreeAssetsKeys = false },
             onSaved = { freeAssetsCount = ai.antigem.myraa.FreeAssetsApiKeysManager.status(appContext).countSet }
+        )
+    }
+    if (showAiProviders) {
+        ai.antigem.myraa.AiProvidersToggleDialog(
+            enabledAgents = enabledAgents,
+            onDismiss = { showAiProviders = false },
+            onChanged = { aiProvidersBadge = ai.antigem.myraa.ProviderToggleManager.summaryBadge(appContext) }
         )
     }
     if (showFreeAiApi) {

@@ -189,10 +189,15 @@ object UnifiedMessageAdapter {
 
     fun stripInternalMarkers(raw: String): String {
         return raw
+            .replace(Regex("<antigem-expansion command=\"([^\"]*)\">[\\s\\S]*?</antigem-expansion>"), "$1")
+            .replace(Regex("<attached-files>[\\s\\S]*?</attached-files>"), "")
             .replace(Regex("<!--\\s*tool_call:[^>]*-->"), "")
             .replace(Regex("<!--\\s*thought[^>]*-->[\\s\\S]*?<!--\\s*/thought\\s*-->"), "")
             .replace(Regex("<!--\\s*error\\s*-->[\\s\\S]*?<!--\\s*/error\\s*-->"), "")
             .replace(Regex("<unified_chat_context[^>]*>[\\s\\S]*?</unified_chat_context>"), "")
+            .replace(Regex("^\\[Auto-switched seamlessly to [^\\]]+\\]\\s*"), "")
+            .substringBefore("<antigem-expansion")
+            .substringBefore("<unified_chat_context")
             .trim()
     }
 }

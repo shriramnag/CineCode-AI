@@ -425,7 +425,7 @@ object UnifiedChatStore {
             if (m.id in suppressedErrorMessageIds) continue
             val existing = merged[m.id]
             // Prefer live unified entry if it came from a non-primary provider or is currently streaming
-            if (existing != null && existing.providerId == UnifiedProviderId.OPENROUTER.id && existing.isStreaming) {
+            if (existing != null && (existing.providerId == UnifiedProviderId.OPENROUTER.id || existing.providerId == UnifiedProviderId.FREEAI.id) && existing.isStreaming) {
                 continue
             }
             val normalized = if (m.role == MessageRole.ASSISTANT && m.providerBadge.isNullOrBlank()) {
