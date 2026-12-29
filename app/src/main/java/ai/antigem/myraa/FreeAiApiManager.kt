@@ -93,6 +93,26 @@ object FreeAiApiRules {
         return if (clean.length < 10) "••••" else "${clean.take(4)}••••${clean.takeLast(4)}"
     }
 
+    private fun jsonEscape(value: String): String = buildString(value.length + 4) {
+        for (ch in value) {
+            when (ch) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> append(ch)
+            }
+        }
+    }
+
+    /** Pure JVM-safe JSON payload builder (works without Android `org.json` stubs). */
+    fun buildChatPayloadJsonString(modelRoute: String, prompt: String): String {
+        val model = jsonEscape(normalizeRoute(modelRoute))
+        val content = jsonEscape(prompt)
+        return """{"model":"$model","messages":[{"role":"user","content":"$content"}],"max_tokens":32}"""
+    }
+
     fun buildChatPayloadJson(modelRoute: String, prompt: String): JSONObject = JSONObject()
         .put("model", normalizeRoute(modelRoute))
         .put(
@@ -289,7 +309,7 @@ object FreeAiApiManager {
                 .url(FreeAiApiRules.CHAT_COMPLETIONS_ENDPOINT)
                 .header("Authorization", "Bearer $token")
                 .header("Content-Type", "application/json")
-                .post(FreeAiApiRules.buildChatPayloadJson(route, "Reply OK").toString().toRequestBody(JSON_MEDIA))
+                .post(FreeAiApiRules.buildChatPayloadJsonString(route, "Reply OK").toRequestBody(JSON_MEDIA))
                 .build()
             runCatching {
                 testHttp.newCall(req).execute().use { resp ->

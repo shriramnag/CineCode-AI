@@ -28,9 +28,10 @@ class FreeAiApiRulesTest {
 
     @Test
     fun chatPayloadUsesSelectedFreeRoute() {
-        val obj = FreeAiApiRules.buildChatPayloadJson("auto/chat:free", "Hello")
-        assertEquals("auto/chat:free", obj.getString("model"))
-        assertEquals("user", obj.getJSONArray("messages").getJSONObject(0).getString("role"))
-        assertEquals("Hello", obj.getJSONArray("messages").getJSONObject(0).getString("content"))
+        val raw = FreeAiApiRules.buildChatPayloadJsonString("auto/chat:free", "Hello \"FreeAI\"")
+        assertTrue(raw.contains("\"model\":\"auto/chat:free\""))
+        assertTrue(raw.contains("\"role\":\"user\""))
+        assertTrue(raw.contains("\"content\":\"Hello \\\"FreeAI\\\"\""))
+        assertTrue(raw.contains("\"max_tokens\":32"))
     }
 }
