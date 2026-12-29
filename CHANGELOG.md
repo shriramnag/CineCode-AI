@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.36 (beta) · 2026-12-29
+
+1. merge: Colab-style one-tap Google Connect (Drive/YouTube/Docs/Sheets) via play-services-auth (v2.0.9-beta.36)
+2. fix(test): use pure Kotlin JSON payload builder in FreeAiApiRules to avoid Android org.json JVM stub NPE
+3. merge: viral-shorts-pack dual-mode (offline_free + paid_cloud) & bloodshot-craft lite refs + 6 MIT SFX (v2.0.9-beta.34)
+4. fix(test): match quota-friendly chunk packing and verify danda split at maxChunkChars=35
+5. merge: OpenMontage lite skills & 19 free SFX (v2.0.9-beta.32)
+6. merge: fix duplicate sent user messages & cramped MyraaChatLiveBar layout (v2.0.9-beta.31)
+
 ## 2.0.9-beta.35 (beta) · 2026-12-29
 
 1. fix(test): use pure Kotlin JSON payload builder in FreeAiApiRules to avoid Android org.json JVM stub NPE
