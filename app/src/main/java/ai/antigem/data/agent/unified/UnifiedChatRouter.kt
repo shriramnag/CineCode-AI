@@ -13,6 +13,10 @@ import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.McpServerState
 import ai.antigem.domain.model.MessageRole
+import ai.antigem.myraa.FreeAiApiManager
+import ai.antigem.myraa.FreeAiApiRules
+import ai.antigem.myraa.ProviderToggleManager
+import ai.antigem.myraa.ProviderToggleRules
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -132,27 +136,20 @@ object UnifiedChatRouter {
         onDone: () -> Unit = {}
     ) {
         val app = context.applicationContext
+        if (!ProviderToggleManager.isEnabled(app, ProviderToggleRules.ID_OPENROUTER)) {
+            _toastEvents.tryEmit("OpenRouter अभी बंद (OFF) है — Settings → AI Providers में ON करें।")
+            onDone()
+            return
+        }
         val key = UnifiedChatStore.resolveOpenRouterApiKey(app)
         if (key.isBlank()) {
             _toastEvents.tryEmit("OpenRouter API कुंजी नहीं मिली — Settings → Unified / OpenRouter में कुंजी जोड़ें।")
+            onDone()
             return
         }
 
         // Persist the user's message inside the shared timeline right away.
-        val userMsgId = "u_${UUID.randomUUID()}"
-        val now = System.currentTimeMillis()
-        if (historyBeforeTurn.none { it.role == MessageRole.USER && it.content.trim() == userPrompt.trim() && (now - it.createdAt) < 5_000L }) {
-            UnifiedChatStore.upsertMessage(
-                conversation.id,
-                ChatMessage(
-                    id = userMsgId,
-                    conversationId = conversation.id,
-                    role = MessageRole.USER,
-                    content = userPrompt,
-                    createdAt = now - 1
-                )
-            )
-        }
+        persistUserTurnIfNeeded(conversation.id, userPrompt, historyBeforeTurn)
 
         scope.launch {
             _isFailoverRunning.value = true
@@ -171,15 +168,138 @@ object UnifiedChatRouter {
                         UnifiedChatStore.upsertMessage(conversation.id, msg, persistNow = !msg.isStreaming)
                     }
                 )
-                UnifiedChatStore.updateRouteState(
-                    conversationId = conversation.id,
-                    activeProvider = UnifiedProviderId.OPENROUTER,
-                    activeModelId = res.finalMessage.modelId
-                )
+                if (res.ok) {
+                    UnifiedChatStore.updateRouteState(
+                        conversationId = conversation.id,
+                        activeProvider = UnifiedProviderId.OPENROUTER,
+                        activeModelId = res.finalMessage.modelId
+                    )
+                    ProviderToggleManager.recordActiveProvider(
+                        ProviderToggleRules.ID_OPENROUTER,
+                        res.finalMessage.modelId.orEmpty()
+                    )
+                }
             } finally {
                 _isFailoverRunning.value = false
                 onDone()
             }
+        }
+    }
+
+    /** Direct manual execution when user switches provider inside the common chat to FreeAI.com. */
+    fun executeFreeAiTurnInSession(
+        context: Context,
+        conversation: Conversation,
+        userPrompt: String,
+        historyBeforeTurn: List<ChatMessage>,
+        liveMcpStates: List<McpServerState>,
+        isBackupFallback: Boolean = false,
+        onDone: () -> Unit = {}
+    ) {
+        val app = context.applicationContext
+        if (!ProviderToggleManager.isEnabled(app, ProviderToggleRules.ID_FREEAI)) {
+            _toastEvents.tryEmit("FreeAI.com अभी बंद (OFF) है — Settings → AI Providers में ON करें।")
+            onDone()
+            return
+        }
+        val token = FreeAiApiManager.readToken(app)
+        if (token.isBlank()) {
+            _toastEvents.tryEmit("FreeAI.com टोकन नहीं मिला — Settings → FreeAI API में टोकन जोड़ें।")
+            onDone()
+            return
+        }
+        val route = FreeAiApiManager.readRoute(app)
+        persistUserTurnIfNeeded(conversation.id, userPrompt, historyBeforeTurn)
+
+        scope.launch {
+            _isFailoverRunning.value = true
+            try {
+                val res = OpenRouterToolClient.runToolCallingTurn(
+                    context = app,
+                    conversationId = conversation.id,
+                    history = historyBeforeTurn,
+                    userPrompt = userPrompt,
+                    workspacePath = conversation.workspaceUri.removePrefix("file://"),
+                    apiKey = token,
+                    preferredModelId = route,
+                    isBackupFallback = isBackupFallback,
+                    liveMcpStates = liveMcpStates,
+                    endpointUrl = FreeAiApiRules.CHAT_COMPLETIONS_ENDPOINT,
+                    targetProvider = UnifiedProviderId.FREEAI,
+                    explicitCandidateModels = listOf(route),
+                    onProgress = { msg ->
+                        UnifiedChatStore.upsertMessage(conversation.id, msg, persistNow = !msg.isStreaming)
+                    }
+                )
+                if (res.ok) {
+                    UnifiedChatStore.updateRouteState(
+                        conversationId = conversation.id,
+                        activeProvider = UnifiedProviderId.FREEAI,
+                        activeModelId = res.finalMessage.modelId
+                    )
+                    ProviderToggleManager.recordActiveProvider(
+                        ProviderToggleRules.ID_FREEAI,
+                        res.finalMessage.modelId.orEmpty()
+                    )
+                }
+            } finally {
+                _isFailoverRunning.value = false
+                onDone()
+            }
+        }
+    }
+
+    /** Runs the first enabled & usable fallback provider in strict order: OpenRouter → FreeAI.com → OpenCode. */
+    fun executeBackupChainTurn(
+        context: Context,
+        conversation: Conversation,
+        userPrompt: String,
+        historyBeforeTurn: List<ChatMessage>,
+        openCodeBackend: OpenCodeChatBackend,
+        liveMcpStates: List<McpServerState>,
+        reasonLabel: String = "Antigravity बंद (OFF) है",
+        failedProvider: String = ProviderToggleRules.ID_ANTIGRAVITY,
+        onDone: () -> Unit = {}
+    ) {
+        val pending = PendingTurnContext(
+            conversationId = conversation.id,
+            userPrompt = userPrompt,
+            workspacePath = conversation.workspaceUri,
+            historyBeforeTurn = historyBeforeTurn,
+            routeMode = UnifiedRouteMode.AUTO_GOOGLE_FIRST,
+            fallbackAttempted = true
+        )
+        persistUserTurnIfNeeded(conversation.id, userPrompt, historyBeforeTurn)
+        executeAutomaticFailover(
+            context = context,
+            conv = conversation,
+            pending = pending,
+            triggerReason = reasonLabel,
+            openCodeBackend = openCodeBackend,
+            liveMcpStates = liveMcpStates,
+            failedProvider = failedProvider,
+            onBackupDone = onDone
+        )
+    }
+
+    private fun persistUserTurnIfNeeded(
+        conversationId: String,
+        userPrompt: String,
+        historyBeforeTurn: List<ChatMessage>
+    ) {
+        val userMsgId = "u_${UUID.randomUUID()}"
+        val now = System.currentTimeMillis()
+        if (historyBeforeTurn.none { it.role == MessageRole.USER && it.content.trim() == userPrompt.trim() && (now - it.createdAt) < 5_000L }) {
+            UnifiedChatStore.upsertMessage(
+                conversationId,
+                ChatMessage(
+                    id = userMsgId,
+                    conversationId = conversationId,
+                    role = MessageRole.USER,
+                    content = userPrompt,
+                    createdAt = now - 1
+                )
+            )
         }
     }
 
@@ -190,59 +310,117 @@ object UnifiedChatRouter {
         triggerReason: String,
         openCodeBackend: OpenCodeChatBackend,
         liveMcpStates: List<McpServerState>,
+        failedProvider: String = ProviderToggleRules.ID_ANTIGRAVITY,
         onBackupDone: () -> Unit
     ) {
         val app = context.applicationContext
+        val toggles = ProviderToggleManager.snapshot(app)
+        val chain = ProviderToggleRules.buildFailoverChainAfter(failedProvider, toggles)
+        if (chain.isEmpty()) {
+            _toastEvents.tryEmit(ProviderToggleRules.ALL_DISABLED_MESSAGE_HI)
+            onBackupDone()
+            return
+        }
+
         val orKey = UnifiedChatStore.resolveOpenRouterApiKey(app)
+        val freeAiToken = FreeAiApiManager.readToken(app)
+        val freeAiRoute = FreeAiApiManager.readRoute(app)
         val openCodeOnline = !openCodeBackend.state.value.isBlocking
 
         scope.launch {
             _isFailoverRunning.value = true
             try {
-                if (orKey.isNotBlank()) {
-                    _toastEvents.tryEmit("⚡ Antigravity सीमा समाप्त ($triggerReason) → 🔄 OpenRouter (Backup) पर ऑटो-स्विच!")
-                    val res = OpenRouterToolClient.runToolCallingTurn(
-                        context = app,
-                        conversationId = conv.id,
-                        history = pending.historyBeforeTurn,
-                        userPrompt = pending.userPrompt,
-                        workspacePath = pending.workspacePath.removePrefix("file://"),
-                        apiKey = orKey,
-                        preferredModelId = UnifiedChatStore.preferredOpenRouterModel.value,
-                        isBackupFallback = true,
-                        liveMcpStates = liveMcpStates,
-                        onProgress = { msg ->
-                            UnifiedChatStore.upsertMessage(conv.id, msg, persistNow = !msg.isStreaming)
+                for (providerId in chain) {
+                    when (providerId) {
+                        ProviderToggleRules.ID_OPENROUTER -> {
+                            if (orKey.isBlank()) continue
+                            _toastEvents.tryEmit("⚡ $triggerReason → 🔄 OpenRouter (Backup) पर स्विच!")
+                            val res = OpenRouterToolClient.runToolCallingTurn(
+                                context = app,
+                                conversationId = conv.id,
+                                history = pending.historyBeforeTurn,
+                                userPrompt = pending.userPrompt,
+                                workspacePath = pending.workspacePath.removePrefix("file://"),
+                                apiKey = orKey,
+                                preferredModelId = UnifiedChatStore.preferredOpenRouterModel.value,
+                                isBackupFallback = true,
+                                liveMcpStates = liveMcpStates,
+                                onProgress = { msg ->
+                                    UnifiedChatStore.upsertMessage(conv.id, msg, persistNow = !msg.isStreaming)
+                                }
+                            )
+                            if (res.ok) {
+                                UnifiedChatStore.updateRouteState(
+                                    conversationId = conv.id,
+                                    activeProvider = UnifiedProviderId.OPENROUTER,
+                                    activeModelId = res.finalMessage.modelId
+                                )
+                                ProviderToggleManager.recordActiveProvider(
+                                    ProviderToggleRules.ID_OPENROUTER,
+                                    res.finalMessage.modelId.orEmpty()
+                                )
+                                return@launch
+                            }
+                            Log.w(TAG, "OpenRouter backup failed (${res.errorMessage}); trying next enabled provider.")
                         }
-                    )
-                    if (res.ok) {
-                        UnifiedChatStore.updateRouteState(
-                            conversationId = conv.id,
-                            activeProvider = UnifiedProviderId.OPENROUTER,
-                            activeModelId = res.finalMessage.modelId
-                        )
-                        return@launch
-                    }
-                    Log.w(TAG, "OpenRouter backup failed (${res.errorMessage}); trying OpenCode next.")
-                }
 
-                if (openCodeOnline) {
-                    _toastEvents.tryEmit("⚡ Antigravity सीमा समाप्त → 🛠️ OpenCode (Backup) पर ऑटो-स्विच!")
-                    val ok = runOpenCodeInSessionSync(
-                        context = app,
-                        openCodeBackend = openCodeBackend,
-                        sourceConv = conv,
-                        historyBeforeTurn = pending.historyBeforeTurn,
-                        userPrompt = pending.userPrompt,
-                        liveMcpStates = liveMcpStates,
-                        isBackupFallback = true
-                    )
-                    if (!ok) {
-                        _toastEvents.tryEmit("🛠️ OpenCode बैकअप भी उपलब्ध नहीं हो सका — कृपया नेटवर्क या मॉडल जांचें।")
+                        ProviderToggleRules.ID_FREEAI -> {
+                            if (freeAiToken.isBlank()) continue
+                            _toastEvents.tryEmit("⚡ $triggerReason → ✨ FreeAI.com (Backup) पर स्विच!")
+                            val res = OpenRouterToolClient.runToolCallingTurn(
+                                context = app,
+                                conversationId = conv.id,
+                                history = pending.historyBeforeTurn,
+                                userPrompt = pending.userPrompt,
+                                workspacePath = pending.workspacePath.removePrefix("file://"),
+                                apiKey = freeAiToken,
+                                preferredModelId = freeAiRoute,
+                                isBackupFallback = true,
+                                liveMcpStates = liveMcpStates,
+                                endpointUrl = FreeAiApiRules.CHAT_COMPLETIONS_ENDPOINT,
+                                targetProvider = UnifiedProviderId.FREEAI,
+                                explicitCandidateModels = listOf(freeAiRoute),
+                                onProgress = { msg ->
+                                    UnifiedChatStore.upsertMessage(conv.id, msg, persistNow = !msg.isStreaming)
+                                }
+                            )
+                            if (res.ok) {
+                                UnifiedChatStore.updateRouteState(
+                                    conversationId = conv.id,
+                                    activeProvider = UnifiedProviderId.FREEAI,
+                                    activeModelId = res.finalMessage.modelId
+                                )
+                                ProviderToggleManager.recordActiveProvider(
+                                    ProviderToggleRules.ID_FREEAI,
+                                    res.finalMessage.modelId.orEmpty()
+                                )
+                                return@launch
+                            }
+                            Log.w(TAG, "FreeAI.com backup failed (${res.errorMessage}); trying next enabled provider.")
+                        }
+
+                        ProviderToggleRules.ID_OPENCODE -> {
+                            if (!openCodeOnline) continue
+                            _toastEvents.tryEmit("⚡ $triggerReason → 🛠️ OpenCode (Backup) पर स्विच!")
+                            val ok = runOpenCodeInSessionSync(
+                                context = app,
+                                openCodeBackend = openCodeBackend,
+                                sourceConv = conv,
+                                historyBeforeTurn = pending.historyBeforeTurn,
+                                userPrompt = pending.userPrompt,
+                                liveMcpStates = liveMcpStates,
+                                isBackupFallback = true
+                            )
+                            if (ok) {
+                                ProviderToggleManager.recordActiveProvider(ProviderToggleRules.ID_OPENCODE)
+                                return@launch
+                            }
+                            Log.w(TAG, "OpenCode backup failed; no further backup left in chain.")
+                        }
                     }
-                } else {
-                    _toastEvents.tryEmit("⚡ Antigravity सीमा समाप्त — बैकअप के लिए OpenRouter कुंजी जोड़ें या OpenCode सर्वर चालू करें।")
                 }
+                val names = chain.joinToString(" / ") { ProviderToggleRules.displayName(it) }
+                _toastEvents.tryEmit("⚡ $triggerReason — चालू बैकअप ($names) के लिए API कुंजी/सर्वर जाँचें।")
             } finally {
                 _isFailoverRunning.value = false
                 onBackupDone()
@@ -262,23 +440,16 @@ object UnifiedChatRouter {
         onDone: () -> Unit = {}
     ) {
         val app = context.applicationContext
-        val now = System.currentTimeMillis()
-        if (historyBeforeTurn.none { it.role == MessageRole.USER && it.content.trim() == userPrompt.trim() && (now - it.createdAt) < 5_000L }) {
-            UnifiedChatStore.upsertMessage(
-                conversation.id,
-                ChatMessage(
-                    id = "u_${UUID.randomUUID()}",
-                    conversationId = conversation.id,
-                    role = MessageRole.USER,
-                    content = userPrompt,
-                    createdAt = now - 1
-                )
-            )
+        if (!ProviderToggleManager.isEnabled(app, ProviderToggleRules.ID_OPENCODE)) {
+            _toastEvents.tryEmit("OpenCode अभी बंद (OFF) है — Settings → AI Providers में ON करें।")
+            onDone()
+            return
         }
+        persistUserTurnIfNeeded(conversation.id, userPrompt, historyBeforeTurn)
         scope.launch {
             _isFailoverRunning.value = true
             try {
-                runOpenCodeInSessionSync(
+                val ok = runOpenCodeInSessionSync(
                     context = app,
                     openCodeBackend = openCodeBackend,
                     sourceConv = conversation,
@@ -287,6 +458,9 @@ object UnifiedChatRouter {
                     liveMcpStates = liveMcpStates,
                     isBackupFallback = isBackupFallback
                 )
+                if (ok) {
+                    ProviderToggleManager.recordActiveProvider(ProviderToggleRules.ID_OPENCODE)
+                }
             } finally {
                 _isFailoverRunning.value = false
                 onDone()

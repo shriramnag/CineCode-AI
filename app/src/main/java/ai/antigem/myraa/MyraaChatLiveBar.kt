@@ -70,6 +70,9 @@ fun MyraaChatLiveBar(
     val snap by MyraaAgentMonitor.snapshot.collectAsState()
     val autoAnnounce by MyraaAgentMonitor.autoAnnounceEnabled.collectAsState()
     val isSpeaking by JarvisVoice.speaking.collectAsState()
+    val activeProviderLabel by ProviderToggleManager.activeProviderLabel.collectAsState()
+    val providerToggles by ProviderToggleManager.toggleStates.collectAsState()
+    val anyMainProviderOn = ProviderToggleRules.filterEnabledChain(enabledMap = providerToggles).isNotEmpty()
     val voiceBadge = remember(snap.running.size, snap.attention.size) {
         MyraaVoiceRouter.badgeForCurrentState(context)
     }
@@ -217,7 +220,22 @@ fun MyraaChatLiveBar(
                     color = palette.muted,
                     fontSize = 10.5.sp,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = activeProviderLabel,
+                    color = if (anyMainProviderOn) palette.cyan else palette.red,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background((if (anyMainProviderOn) palette.cyan else palette.red).copy(alpha = 0.12f))
+                        .border(0.8.dp, (if (anyMainProviderOn) palette.cyan else palette.red).copy(alpha = 0.42f), RoundedCornerShape(50))
+                        .padding(horizontal = 6.dp, vertical = 1.5.dp)
                 )
             }
 
@@ -382,6 +400,68 @@ fun MyraaChatLiveBar(
                 }
             }
         }
+        }
+    }
+}
+
+/**
+ * Slim standalone `Active: <Provider>` pill shown in chat when [MyraaChatLiveBar] is collapsed/hidden,
+ * so the user can always see which AI provider is active without adding clutter.
+ */
+@Composable
+fun MyraaActiveProviderStrip(
+    onOpenSettingsHint: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val snap by MyraaAgentMonitor.snapshot.collectAsState()
+    val liveBarVisible = (
+        snap.running.isNotEmpty() ||
+            snap.editingNow.isNotEmpty() ||
+            snap.waitingTimerLabel != null ||
+            snap.isBackgroundWaiting ||
+            snap.errors.isNotEmpty() ||
+            snap.attention.isNotEmpty() ||
+            snap.lastCompletion != null
+        ) && !snap.bannerDismissed
+    if (liveBarVisible) return
+
+    val activeLabel by ProviderToggleManager.activeProviderLabel.collectAsState()
+    val toggles by ProviderToggleManager.toggleStates.collectAsState()
+    val anyOn = ProviderToggleRules.filterEnabledChain(enabledMap = toggles).isNotEmpty()
+    val palette = rememberGlowPalette()
+    val accent = if (anyOn) palette.cyan else palette.red
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(accent.copy(alpha = 0.10f))
+                .border(0.8.dp, accent.copy(alpha = 0.36f), RoundedCornerShape(50))
+                .then(if (onOpenSettingsHint != null) Modifier.clickable { onOpenSettingsHint() } else Modifier)
+                .padding(horizontal = 9.dp, vertical = 2.5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.5.dp)
+                    .clip(CircleShape)
+                    .background(accent)
+            )
+            Text(
+                text = activeLabel,
+                color = accent,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

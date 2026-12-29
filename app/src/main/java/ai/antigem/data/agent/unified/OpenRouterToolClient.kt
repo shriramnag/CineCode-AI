@@ -108,11 +108,16 @@ object OpenRouterToolClient {
         preferredModelId: String = "",
         isBackupFallback: Boolean = true,
         liveMcpStates: List<McpServerState> = emptyList(),
+        endpointUrl: String = CHAT_URL,
+        targetProvider: UnifiedProviderId = UnifiedProviderId.OPENROUTER,
+        explicitCandidateModels: List<String>? = null,
         onProgress: suspend (ChatMessage) -> Unit
     ): ExecutionResult = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
-        val badge = UnifiedBadgeResolver.badgeForProvider(UnifiedProviderId.OPENROUTER, isBackup = isBackupFallback)
-        val msgId = "or_${UUID.randomUUID()}"
+        val providerLabel = targetProvider.shortName
+        val badge = UnifiedBadgeResolver.badgeForProvider(targetProvider, isBackup = isBackupFallback)
+        val msgPrefix = if (targetProvider == UnifiedProviderId.FREEAI) "fa" else "or"
+        val msgId = "${msgPrefix}_${UUID.randomUUID()}"
         val startedMs = System.currentTimeMillis()
 
         if (cleanKey.isBlank()) {
@@ -122,11 +127,11 @@ object OpenRouterToolClient {
                 role = MessageRole.ASSISTANT,
                 content = "",
                 isStreaming = false,
-                providerId = UnifiedProviderId.OPENROUTER.id,
+                providerId = targetProvider.id,
                 providerBadge = badge,
                 isBackupFallback = isBackupFallback
             )
-            return@withContext ExecutionResult(false, failMsg, "OpenRouter API key not configured.")
+            return@withContext ExecutionResult(false, failMsg, "$providerLabel API key not configured.")
         }
 
         val mcpBindings = runCatching {
@@ -138,7 +143,7 @@ object OpenRouterToolClient {
         val messagesJson = UnifiedMessageAdapter.toOpenRouterMessagesJson(
             history = history,
             workspacePath = workspacePath,
-            systemInstructions = "You are CineCode-AI running via OpenRouter Free Tool-Calling (${if (isBackupFallback) "Automatic Backup Router" else "Direct Mode"}). " +
+            systemInstructions = "You are CineCode-AI running via $providerLabel Free Tool-Calling (${if (isBackupFallback) "Automatic Backup Router" else "Direct Mode"}). " +
                 "All active workspace tools and ${mcpBindings.size} unified MCP tools are connected and ready. " +
                 "Respond helpfully, execute real tool calls when editing/inspecting files or running checks, and never ask the user to repeat previous context."
         )
@@ -152,7 +157,11 @@ object OpenRouterToolClient {
         val contentBuilder = StringBuilder()
         var totalPromptTokens = 0
         var totalCompletionTokens = 0
-        var usedModel = preferredModelId.ifBlank { OpenRouterFreeModelCatalog.DEFAULT_FREE_TOOL_MODELS.first() }
+        var usedModel = preferredModelId.ifBlank {
+            explicitCandidateModels?.firstOrNull().orEmpty().ifBlank {
+                OpenRouterFreeModelCatalog.DEFAULT_FREE_TOOL_MODELS.first()
+            }
+        }
         var lastError = ""
 
         // Initial streaming placeholder
@@ -163,20 +172,28 @@ object OpenRouterToolClient {
             content = "",
             isStreaming = true,
             modelId = usedModel,
-            providerId = UnifiedProviderId.OPENROUTER.id,
+            providerId = targetProvider.id,
             providerBadge = badge,
             isBackupFallback = isBackupFallback,
             createdAt = startedMs
         )
         onProgress(workingMsg)
 
-        val candidates = candidateModelIds(preferredModelId)
+        val candidates = explicitCandidateModels?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() }
+            ?: candidateModelIds(preferredModelId)
         for (round in 0 until MAX_TOOL_ROUNDS) {
             var roundChoice: JSONObject? = null
             var roundErr = ""
 
             for (candidate in candidates) {
-                val respPair = callChatCompletions(cleanKey, candidate, messagesJson, toolsArray)
+                val respPair = callChatCompletions(
+                    apiKey = cleanKey,
+                    modelId = candidate,
+                    messages = messagesJson,
+                    tools = toolsArray,
+                    endpointUrl = endpointUrl,
+                    isOpenRouter = targetProvider == UnifiedProviderId.OPENROUTER
+                )
                 if (respPair.first != null) {
                     usedModel = respPair.third?.takeIf { it.isNotBlank() } ?: candidate
                     roundChoice = respPair.first
@@ -191,12 +208,12 @@ object OpenRouterToolClient {
                         cooldownUntil[candidate] = System.currentTimeMillis() + MODEL_COOLDOWN_MS
                     }
                     // If model rejects `tools` parameter specifically, continue trying next free tool model
-                    Log.w(TAG, "OpenRouter candidate $candidate failed: $roundErr")
+                    Log.w(TAG, "$providerLabel candidate $candidate failed: $roundErr")
                 }
             }
 
             if (roundChoice == null) {
-                lastError = roundErr.ifBlank { "All OpenRouter free models are currently busy." }
+                lastError = roundErr.ifBlank { "All $providerLabel free models are currently busy." }
                 break
             }
 
@@ -278,7 +295,7 @@ object OpenRouterToolClient {
         }
 
         val failedMsg = workingMsg.copy(
-            content = contentBuilder.toString().ifBlank { "⚠️ OpenRouter fallback error: $lastError" },
+            content = contentBuilder.toString().ifBlank { "⚠️ $providerLabel fallback error: $lastError" },
             toolCalls = toolCallsDone.toList(),
             isStreaming = false,
             modelId = usedModel,
@@ -298,7 +315,9 @@ object OpenRouterToolClient {
         apiKey: String,
         modelId: String,
         messages: JSONArray,
-        tools: JSONArray
+        tools: JSONArray,
+        endpointUrl: String = CHAT_URL,
+        isOpenRouter: Boolean = true
     ): Triple<JSONObject?, JSONObject?, String?> {
         val body = JSONObject().apply {
             put("model", modelId)
@@ -309,13 +328,15 @@ object OpenRouterToolClient {
             }
             put("temperature", 0.3)
         }
-        val req = Request.Builder()
-            .url(CHAT_URL)
+        val reqBuilder = Request.Builder()
+            .url(endpointUrl)
             .header("Authorization", "Bearer $apiKey")
-            .header("HTTP-Referer", "https://github.com/shriramnag/CineCode-AI")
             .header("X-Title", "CineCode-AI")
             .post(body.toString().toRequestBody(JSON_MEDIA))
-            .build()
+        if (isOpenRouter) {
+            reqBuilder.header("HTTP-Referer", "https://github.com/shriramnag/CineCode-AI")
+        }
+        val req = reqBuilder.build()
 
         return runCatching {
             http.newCall(req).execute().use { resp ->

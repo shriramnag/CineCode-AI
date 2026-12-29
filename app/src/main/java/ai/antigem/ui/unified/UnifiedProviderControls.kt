@@ -59,6 +59,8 @@ import ai.antigem.data.agent.unified.UnifiedProviderId
 import ai.antigem.data.agent.unified.UnifiedRouteMode
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.myraa.ProviderToggleManager
+import ai.antigem.myraa.ProviderToggleRules
 import ai.antigem.ui.components.AgyAccent
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
@@ -83,7 +85,9 @@ fun UnifiedProviderBadgePill(
     if (badge.isBlank()) return
 
     val backupPurple = Color(0xFF9333EA)
+    val freeAiCyan = Color(0xFF06B6D4)
     val accent = when {
+        badge.contains("FreeAI", ignoreCase = true) -> freeAiCyan
         badge.contains("OpenRouter", ignoreCase = true) -> backupPurple
         badge.contains("OpenCode", ignoreCase = true) -> OpenCodeAccent
         badge.contains("Antigravity", ignoreCase = true) -> AgyAccent
@@ -152,6 +156,7 @@ fun UnifiedRouterQuickPanel(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val freeModels by OpenRouterToolClient.freeToolModels.collectAsState()
+    val toggles by ProviderToggleManager.toggleStates.collectAsState()
     var expanded by remember { mutableStateOf(false) }
     var keyDraft by remember { mutableStateOf("") }
     var refreshing by remember { mutableStateOf(false) }
@@ -208,26 +213,49 @@ fun UnifiedRouterQuickPanel(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 UnifiedRouteMode.entries.forEach { mode ->
+                    val providerKey = when (mode) {
+                        UnifiedRouteMode.AUTO_GOOGLE_FIRST -> null
+                        UnifiedRouteMode.MANUAL_ANTIGRAVITY -> ProviderToggleRules.ID_ANTIGRAVITY
+                        UnifiedRouteMode.MANUAL_OPENROUTER -> ProviderToggleRules.ID_OPENROUTER
+                        UnifiedRouteMode.MANUAL_FREEAI -> ProviderToggleRules.ID_FREEAI
+                        UnifiedRouteMode.MANUAL_OPENCODE -> ProviderToggleRules.ID_OPENCODE
+                    }
+                    val enabled = providerKey == null || ProviderToggleRules.isEnabledInMap(providerKey, toggles)
                     val selected = mode == currentMode
                     val chipAccent = when (mode) {
                         UnifiedRouteMode.AUTO_GOOGLE_FIRST -> AgyAccent
                         UnifiedRouteMode.MANUAL_ANTIGRAVITY -> AgyAccent
                         UnifiedRouteMode.MANUAL_OPENROUTER -> Color(0xFF9333EA)
+                        UnifiedRouteMode.MANUAL_FREEAI -> Color(0xFF06B6D4)
                         UnifiedRouteMode.MANUAL_OPENCODE -> OpenCodeAccent
                     }
                     FilterChip(
-                        selected = selected,
-                        onClick = { onSelectMode(mode) },
+                        selected = selected && enabled,
+                        enabled = true,
+                        onClick = {
+                            if (enabled) {
+                                onSelectMode(mode)
+                            } else {
+                                val pName = providerKey?.let { ProviderToggleRules.displayName(it) } ?: "Provider"
+                                AppToastHelper.showToast(
+                                    "$pName बंद (OFF) है — Settings → AI Providers में ON करें।",
+                                    ChatToastType.INFO
+                                )
+                            }
+                        },
                         label = {
+                            val baseLabel = when (mode) {
+                                UnifiedRouteMode.AUTO_GOOGLE_FIRST -> "⚡ Auto (AGY→Backup)"
+                                UnifiedRouteMode.MANUAL_ANTIGRAVITY -> "⚡ Antigravity"
+                                UnifiedRouteMode.MANUAL_OPENROUTER -> "🔄 OpenRouter Free"
+                                UnifiedRouteMode.MANUAL_FREEAI -> "✨ FreeAI.com"
+                                UnifiedRouteMode.MANUAL_OPENCODE -> "🛠️ OpenCode"
+                            }
                             Text(
-                                text = when (mode) {
-                                    UnifiedRouteMode.AUTO_GOOGLE_FIRST -> "⚡ Auto (AGY→Backup)"
-                                    UnifiedRouteMode.MANUAL_ANTIGRAVITY -> "⚡ Antigravity"
-                                    UnifiedRouteMode.MANUAL_OPENROUTER -> "🔄 OpenRouter Free"
-                                    UnifiedRouteMode.MANUAL_OPENCODE -> "🛠️ OpenCode"
-                                },
+                                text = if (enabled) baseLabel else "$baseLabel (OFF)",
                                 fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (!enabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f) else Color.Unspecified,
+                                fontWeight = if (selected && enabled) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 1
                             )
                         },

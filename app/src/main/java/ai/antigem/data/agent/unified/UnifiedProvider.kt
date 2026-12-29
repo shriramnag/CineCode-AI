@@ -30,6 +30,12 @@ enum class UnifiedProviderId(
         backupBadge = "🔄 OpenRouter (Backup)",
         shortName = "OpenRouter"
     ),
+    FREEAI(
+        id = "FREEAI",
+        primaryBadge = "✨ FreeAI.com",
+        backupBadge = "✨ FreeAI.com (Backup)",
+        shortName = "FreeAI.com"
+    ),
     OPENCODE(
         id = "OPENCODE",
         primaryBadge = "🛠️ OpenCode",
@@ -57,6 +63,7 @@ enum class UnifiedRouteMode(val id: String, val displayLabel: String) {
     AUTO_GOOGLE_FIRST("AUTO", "Auto (⚡ Antigravity → Free Backup)"),
     MANUAL_ANTIGRAVITY("AGY", "⚡ Antigravity"),
     MANUAL_OPENROUTER("OPENROUTER", "🔄 OpenRouter (Free)"),
+    MANUAL_FREEAI("FREEAI", "✨ FreeAI.com (Free)"),
     MANUAL_OPENCODE("OPENCODE", "🛠️ OpenCode");
 
     companion object {
@@ -92,6 +99,9 @@ object UnifiedBadgeResolver {
         }
 
         val model = message.modelId?.trim().orEmpty().lowercase(Locale.ROOT)
+        if (model == "auto/coding:free" || model == "auto/chat:free" || model == "auto/reasoning:free") {
+            return UnifiedProviderId.FREEAI.badge(message.isBackupFallback)
+        }
         if (model.startsWith("openrouter/") || model.contains(":free")) {
             return UnifiedProviderId.OPENROUTER.badge(message.isBackupFallback)
         }
