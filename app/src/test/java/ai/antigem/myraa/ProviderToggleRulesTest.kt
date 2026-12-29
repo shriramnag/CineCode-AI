@@ -57,8 +57,13 @@ class ProviderToggleRulesTest {
             ProviderToggleRules.buildFailoverChainAfter(ProviderToggleRules.ID_ANTIGRAVITY, toggles)
         )
         assertEquals(
-            ProviderToggleRules.ID_FREEAI,
+            ProviderToggleRules.ID_ANTIGRAVITY,
             ProviderToggleRules.resolveNextEnabledProvider(ProviderToggleRules.ID_OPENROUTER, toggles)
+        )
+        val agyAndOrOff = toggles + (ProviderToggleRules.ID_ANTIGRAVITY to false)
+        assertEquals(
+            ProviderToggleRules.ID_FREEAI,
+            ProviderToggleRules.resolveNextEnabledProvider(ProviderToggleRules.ID_OPENROUTER, agyAndOrOff)
         )
         assertEquals("3/5 ON", ProviderToggleRules.summaryBadge(toggles))
     }

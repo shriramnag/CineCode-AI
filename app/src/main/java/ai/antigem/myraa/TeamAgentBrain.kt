@@ -160,11 +160,21 @@ object TeamAgentBrainRules {
                 return persona.id
             }
         }
-        // Check exact specialist keywords (skip arjun until fallback so specialists get picked when relevant)
-        val specialist = members
-            .filter { it.id != "arjun" }
-            .firstOrNull { m -> m.keywords.any { kw -> low.contains(kw.lowercase(Locale.ROOT)) } }
-        return specialist?.id ?: "arjun"
+        // Prefer the most specific (longest) matching specialist keyword (e.g. "thumbnail" beats "idea").
+        var bestId: String? = null
+        var bestLen = 0
+        for (m in members) {
+            if (m.id == "arjun") continue
+            val matchLen = m.keywords
+                .map { it.lowercase(Locale.ROOT) }
+                .filter { kw -> kw.isNotEmpty() && low.contains(kw) }
+                .maxOfOrNull { it.length } ?: 0
+            if (matchLen > bestLen) {
+                bestLen = matchLen
+                bestId = m.id
+            }
+        }
+        return bestId ?: "arjun"
     }
 
     /** Builds a strict, grounded Devanagari Hindi system prompt for one team specialist. */
