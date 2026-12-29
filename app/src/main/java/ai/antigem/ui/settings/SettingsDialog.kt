@@ -1302,6 +1302,8 @@ private fun MainSettingsMenu(
     var freeAiBadge by remember { mutableStateOf(ai.antigem.myraa.FreeAiApiManager.badge(appContext)) }
     var showGDrivePool by remember { mutableStateOf(false) }
     var gDrivePoolBadge by remember { mutableStateOf(ai.antigem.myraa.GDriveStoragePoolManager.statusBadge(appContext)) }
+    var showGoogleConnect by remember { mutableStateOf(false) }
+    var googleConnectBadge by remember { mutableStateOf(ai.antigem.myraa.GoogleOAuthConnectManager.badge(appContext)) }
     var showKaggleBridge by remember { mutableStateOf(false) }
     var kaggleBridgeBadge by remember { mutableStateOf(ai.antigem.myraa.KaggleVideoBridgeManager.badge(appContext)) }
     var showSkillUploadDialog by remember { mutableStateOf(false) }
@@ -1488,6 +1490,13 @@ private fun MainSettingsMenu(
                     if (gDrivePoolBadge != "Not set") QuotaGreen else null
                 ) { showGDrivePool = true },
                 SettingsRowItem(
+                    Icons.Outlined.AccountCircle,
+                    c.success,
+                    "Google Connect (Drive + YouTube)",
+                    googleConnectBadge,
+                    if (googleConnectBadge.startsWith("Connected")) QuotaGreen else null
+                ) { showGoogleConnect = true },
+                SettingsRowItem(
                     Icons.Outlined.SmartDisplay,
                     c.accentAlt,
                     "Video Generator Bridge",
@@ -1552,6 +1561,12 @@ private fun MainSettingsMenu(
         ai.antigem.myraa.GDriveStoragePoolDialog(
             onDismiss = { showGDrivePool = false },
             onSaved = { gDrivePoolBadge = ai.antigem.myraa.GDriveStoragePoolManager.statusBadge(appContext) }
+        )
+    }
+    if (showGoogleConnect) {
+        ai.antigem.myraa.GoogleOAuthConnectDialog(
+            onDismiss = { showGoogleConnect = false },
+            onUpdated = { googleConnectBadge = ai.antigem.myraa.GoogleOAuthConnectManager.badge(appContext) }
         )
     }
     if (showKaggleBridge) {
