@@ -1217,7 +1217,26 @@ fun ContextSummaryCheckpointBanner(
 }
 
 private fun formatUserDisplayContent(content: String): String {
-    return content.trim()
+    if (content.isBlank()) return ""
+    var cleaned = ai.antigem.data.remote.PromptExpansion.collapse(content)
+    if (cleaned.contains("<unified_chat_context")) {
+        cleaned = cleaned
+            .replace(Regex("<unified_chat_context[^>]*>[\\s\\S]*?</unified_chat_context>"), "")
+            .substringBefore("<unified_chat_context")
+    }
+    if (cleaned.contains("<attached-files>")) {
+        cleaned = cleaned
+            .replace(Regex("<attached-files>[\\s\\S]*?</attached-files>"), "")
+            .substringBefore("<attached-files>")
+    }
+    if (cleaned.contains("<antigem-expansion")) {
+        cleaned = cleaned.substringBefore("<antigem-expansion")
+    }
+    cleaned = cleaned.replace(
+        Regex("^\\[Auto-switched seamlessly to [^\\]]+\\]\\s*"),
+        ""
+    )
+    return cleaned.trim()
 }
 
 /** Where a picture attachment is read from: its local copy, its bridge address, or its path. */

@@ -287,16 +287,23 @@ object UnifiedChatRouter {
         userPrompt: String,
         historyBeforeTurn: List<ChatMessage>
     ) {
+        val cleanDisplay = UnifiedMessageAdapter.stripInternalMarkers(userPrompt).ifBlank { userPrompt.trim() }
         val userMsgId = "u_${UUID.randomUUID()}"
         val now = System.currentTimeMillis()
-        if (historyBeforeTurn.none { it.role == MessageRole.USER && it.content.trim() == userPrompt.trim() && (now - it.createdAt) < 5_000L }) {
+        if (historyBeforeTurn.none {
+                it.role == MessageRole.USER &&
+                    UnifiedMessageAdapter.stripInternalMarkers(it.content) == cleanDisplay &&
+                    (now - it.createdAt) < 5_000L
+            }
+        ) {
             UnifiedChatStore.upsertMessage(
                 conversationId,
                 ChatMessage(
                     id = userMsgId,
                     conversationId = conversationId,
                     role = MessageRole.USER,
-                    content = userPrompt,
+                    content = cleanDisplay,
+                    sentContent = userPrompt.takeIf { it != cleanDisplay },
                     createdAt = now - 1
                 )
             )

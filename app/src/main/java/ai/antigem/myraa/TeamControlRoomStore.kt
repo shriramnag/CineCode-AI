@@ -498,6 +498,86 @@ object TeamControlRoomStore {
         reload(db)
     }
 
+    /**
+     * Live AI team turn: persists user message right away, routes to the chosen / `@mentioned`
+     * specialist using [TeamAgentBrain] (respecting `Settings → AI Providers`), and updates the
+     * specialist's `last_update` in SQLite. Falls back transparently to offline reply if no key is ON.
+     */
+    suspend fun runLiveTeamMessage(
+        context: Context,
+        text: String,
+        channelName: String,
+        explicitMemberId: String? = null
+    ): TeamLiveReply {
+        val clean = text.trim()
+        if (clean.isEmpty()) return TeamLiveReply(false, "", "Empty", false)
+        val snapBefore = synchronized(this) {
+            val db = ensureDb(context)
+            insertChat(db, "you", TeamControlRoomRules.DEFAULT_OWNER_NAME, "👑", clean, System.currentTimeMillis(), isUser = true)
+            reload(db)
+        }
+        val targetId = TeamAgentBrainRules.resolveTargetAgentId(clean, explicitMemberId, snapBefore.members)
+        val targetMember = snapBefore.members.firstOrNull { it.id == targetId }
+            ?: snapBefore.members.firstOrNull { it.id == "arjun" }
+            ?: snapBefore.members.first()
+        val channel = TeamControlRoomRules.MANAGED_CHANNELS.firstOrNull { it.name == channelName }
+            ?: TeamControlRoomRules.MANAGED_CHANNELS.first()
+
+        val liveReply = TeamAgentBrain.runSpecialistTurn(
+            context = context,
+            userText = clean,
+            targetMember = targetMember,
+            channel = channel,
+            recentChat = snapBefore.chat
+        )
+
+        synchronized(this) {
+            val db = ensureDb(context)
+            val now = System.currentTimeMillis()
+            if (liveReply.isLiveAi && liveReply.text.isNotBlank()) {
+                val formatted = "${liveReply.text}\n[${liveReply.providerLabel} · Live AI]"
+                insertChat(db, targetMember.id, targetMember.name, targetMember.avatarEmoji, formatted, now, isUser = false)
+                db.update(
+                    TABLE_MEMBERS,
+                    ContentValues().apply { put("last_update", liveReply.text.take(120)) },
+                    "id = ?",
+                    arrayOf(targetMember.id)
+                )
+            } else {
+                val fallback = TeamControlRoomRules.buildTeamReplies(
+                    userText = clean,
+                    members = snapBefore.members,
+                    isTrialActive = snapBefore.isTrialActive,
+                    trialDay = snapBefore.trialDayNumber
+                )
+                val first = fallback.firstOrNull { it.first.id == targetMember.id } ?: fallback.lastOrNull()
+                val body = if (first != null) {
+                    "${first.second}\n${TeamAgentBrainRules.OFFLINE_HINT_HI}"
+                } else {
+                    TeamAgentBrainRules.OFFLINE_HINT_HI
+                }
+                insertChat(db, targetMember.id, targetMember.name, targetMember.avatarEmoji, body, now, isUser = false)
+            }
+            reload(db)
+        }
+        return liveReply
+    }
+
+    /** Executes an assigned To-Do card using that specialist's real AI brain inside Team Group Chat. */
+    suspend fun runTodoWithAi(
+        context: Context,
+        todo: TeamTodoItem,
+        channelName: String
+    ): TeamLiveReply {
+        val taskPrompt = "टास्क पूरा करो (चैनल: $channelName): ${todo.title}"
+        return runLiveTeamMessage(
+            context = context,
+            text = taskPrompt,
+            channelName = channelName,
+            explicitMemberId = todo.assigneeId
+        )
+    }
+
     @Synchronized
     fun addTodo(context: Context, title: String, assigneeId: String, hoursAhead: Int = 2) {
         val clean = title.trim()
