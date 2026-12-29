@@ -391,6 +391,9 @@ dependencies {
 
   // Free ML Kit Subject Segmentation (unbundled via Google Play Services, ~200 KB APK footprint, 16KB safe)
   implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
+
+  // Official Google Play Services Auth (Colab-style one-tap Google Sign-In & OAuth AuthorizationClient for Drive/YouTube/Docs/Sheets)
+  implementation("com.google.android.gms:play-services-auth:21.3.0")
 }
 
 configurations.all {
