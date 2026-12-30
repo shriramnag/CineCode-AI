@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.39 (beta) · 2026-12-30
+
+1. merge: clean-room SafetyFloor, on-demand redacted ScreenReader, ExecutionControlGate, and VoiceApproval rules (d7f9d74)
+2. fix(test,team): match fallback-first assertion and prefer longest specialist keyword match
+3. feat(ai-providers,chat,team): Settings AI Providers ON/OFF toggles, FreeAI.com main-chat fallback, Active indicator, chat XML block strip fix, and live AI brain for all 12 Team Control Room agents (v2.0.9-beta.37)
+4. merge: Colab-style one-tap Google Connect (Drive/YouTube/Docs/Sheets) via play-services-auth (v2.0.9-beta.36)
+5. fix(test): use pure Kotlin JSON payload builder in FreeAiApiRules to avoid Android org.json JVM stub NPE
+6. merge: viral-shorts-pack dual-mode (offline_free + paid_cloud) & bloodshot-craft lite refs + 6 MIT SFX (v2.0.9-beta.34)
+
 ## 2.0.9-beta.38 (beta) · 2026-12-29
 
 1. fix(test,team): match fallback-first assertion and prefer longest specialist keyword match
@@ -478,7 +487,7 @@ documentation as one text file, for AI tools: [llms-full.txt](https://antigem.gi
 
 1. CineCode-AI clean build: unmodified AntiGem 2.0.5 code with CineCode-AI app name, logo, and ai.cinecod package ID
 
-## 2.0.5 · 2026-12-29
+## 2.0.5 · 2026-12-30
 
 1. CineCode-AI v2.0.5 built on AntiGem 2.0.5 core (package ai.cinecod, native Termux relocation, CineCode-AI branding and logo)
 
