@@ -118,9 +118,8 @@ fun BrowserAgentOverlay(tabId: String, modifier: Modifier = Modifier, topInset: 
     val palette = rememberGlowPalette()
     val accent = palette.gold
     val sweepPhase = rememberGlowPhase(enabled = active, durationMillis = 2600)
-    val pulse by rememberInfiniteTransition(label = "agentPulse").animateFloat(
-        0.6f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Reverse), label = "agentPulseValue"
-    )
+    // Battery Saver: calm static subtle glow instead of continuous pulse redraws.
+    val pulse = ai.antigem.myraa.BatterySaverRules.STATIC_ACTIVE_DOT_ALPHA
     val cx by animateFloatAsState(s.x, tween(260, easing = FastOutSlowInEasing), label = "agentX")
     val cy by animateFloatAsState(s.y, tween(260, easing = FastOutSlowInEasing), label = "agentY")
     val ripple = remember { Animatable(1f) }

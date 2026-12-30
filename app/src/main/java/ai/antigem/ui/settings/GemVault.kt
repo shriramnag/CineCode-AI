@@ -373,9 +373,9 @@ private fun VaultContent(onClose: () -> Unit) {
 
 @Composable
 private fun IntroScreen(best: Int, onStart: () -> Unit) {
-    val pulse = rememberInfiniteTransition(label = "vaultIntro")
-    val glow by pulse.animateFloat(0.45f, 1f, infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "glow")
-    val spin by pulse.animateFloat(0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "spin")
+    // Battery Saver: calm static subtle halo instead of continuous 9s rotating rays.
+    val glow = 0.78f
+    val spin = 0f
     Box(
         Modifier
             .fillMaxSize()

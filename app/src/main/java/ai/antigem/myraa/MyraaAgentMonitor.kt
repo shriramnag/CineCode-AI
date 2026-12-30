@@ -325,6 +325,7 @@ object MyraaAgentMonitor {
         ProjectBrain.refreshCacheAsync(activeWorkspacePath())
         scope.launch {
             while (isActive) {
+                AppForegroundState.awaitForeground()
                 runCatching { maybeRefreshGitChanges() }
                 runCatching { refreshNow() }
                 delay(1200)

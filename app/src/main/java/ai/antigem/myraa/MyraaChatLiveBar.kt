@@ -132,7 +132,7 @@ fun MyraaChatLiveBar(
             .padding(horizontal = 10.dp, vertical = 5.dp),
         cornerRadius = 22.dp,
         active = hasLiveWork,
-        animateSweep = hasLiveWork,
+        animateSweep = false,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
     ) {
         Column(

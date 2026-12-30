@@ -197,10 +197,12 @@ class MainActivity : ComponentActivity() {
         lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
                 androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    ai.antigem.myraa.AppForegroundState.setForeground(true)
                     ai.antigem.data.voice.VoiceCallLauncher.setAppVisible(true)
                     ai.antigem.data.attention.AttentionHub.setAppVisible(true)
                 }
                 androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    ai.antigem.myraa.AppForegroundState.setForeground(false)
                     ai.antigem.data.voice.VoiceCallLauncher.setAppVisible(false)
                     ai.antigem.data.attention.AttentionHub.setAppVisible(false)
                 }

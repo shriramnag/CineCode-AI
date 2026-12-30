@@ -187,6 +187,7 @@ private fun WorkingClock(startedAt: Long, style: TextStyle) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(startedAt) {
         while (true) {
+            ai.antigem.myraa.AppForegroundState.awaitForeground()
             now = System.currentTimeMillis()
             delay(1_000L - (now - startedAt).mod(1_000L))
         }

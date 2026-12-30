@@ -139,6 +139,7 @@ fun AgentWorkingSpinner(
 private fun GlyphTicker(step: androidx.compose.runtime.MutableIntState) {
     LaunchedEffect(Unit) {
         while (true) {
+            ai.antigem.myraa.AppForegroundState.awaitForeground()
             delay(GLYPH_STEP_MS)
             step.intValue = (step.intValue + 1) % GLYPHS.size
         }
@@ -152,6 +153,7 @@ private fun WordDecoder(shown: androidx.compose.runtime.MutableState<String>, co
     LaunchedEffect(Unit) {
         var changes = 0
         while (true) {
+            ai.antigem.myraa.AppForegroundState.awaitForeground()
             delay(WORD_DELAYS_MS.getOrElse(changes) { WORD_DELAY_MS })
             changes++
             verb = verbsFor(claudeNow).random()

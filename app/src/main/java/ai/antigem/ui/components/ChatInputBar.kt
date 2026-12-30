@@ -721,16 +721,8 @@ fun ChatInputBar(
                 )
             ) {
                 if (isRecordingAudio) {
-                    val infiniteTransition = rememberInfiniteTransition(label = "recPulse")
-                    val pulseAlpha by infiniteTransition.animateFloat(
-                        initialValue = 0.25f,
-                        targetValue = 1f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(600, easing = FastOutSlowInEasing),
-                            repeatMode = RepeatMode.Reverse
-                        ),
-                        label = "recAlpha"
-                    )
+                    // Battery Saver: steady clear recording dot (removes continuous infinite pulse).
+                    val pulseAlpha = ai.antigem.myraa.BatterySaverRules.STATIC_ACTIVE_DOT_ALPHA
 
                     Row(
                         modifier = Modifier
