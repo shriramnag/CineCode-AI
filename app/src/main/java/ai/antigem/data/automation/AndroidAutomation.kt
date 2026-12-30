@@ -291,6 +291,7 @@ object AndroidAutomation {
                 "android_get_status" -> status(context, svc)
                 "android_get_device_info" -> text(deviceInfo(context, args.optString("sections")).toString(2))
                 "android_get_ui_tree" -> text(uiTree(svc, args.optString("filter").ifBlank { null }, args.optBoolean("all_windows"), args.optInt("max_elements", 300).coerceIn(10, 2000), t))
+                "android_read_screen_safe" -> text(ai.antigem.myraa.OnDemandScreenReader.readSanitizedScreenText(args.optInt("max_elements", 60).coerceIn(10, 150)))
                 "android_screenshot" -> screenshot(context, svc, args.optInt("max_width", 1080).coerceIn(200, 4000), args.optInt("quality", 70).coerceIn(10, 100), t)
                 "android_tap" -> tap(svc, args, t)
                 "android_type_text" -> typeText(svc, args, t)
