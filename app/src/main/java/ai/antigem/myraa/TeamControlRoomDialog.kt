@@ -89,8 +89,9 @@ fun TeamControlRoomDialog(
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(1_000L)
+            AppForegroundState.awaitForeground()
             nowMs = System.currentTimeMillis()
+            delay(1_000L)
         }
     }
 
@@ -291,7 +292,7 @@ fun TeamControlRoomDialog(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 24.dp,
                         active = true,
-                        animateSweep = true,
+                        animateSweep = false,
                         contentPadding = PaddingValues(14.dp)
                     ) {
                         Column(
@@ -648,7 +649,7 @@ fun TeamControlRoomDialog(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 22.dp,
                         active = isTeamAiBusy,
-                        animateSweep = isTeamAiBusy,
+                        animateSweep = false,
                         contentPadding = PaddingValues(12.dp)
                     ) {
                         Column(
@@ -779,7 +780,7 @@ fun TeamControlRoomDialog(
                         modifier = Modifier.fillMaxWidth(),
                         cornerRadius = 24.dp,
                         active = activeTodo != null && activeTodo.status == "PENDING",
-                        animateSweep = activeTodo != null && activeTodo.status == "PENDING",
+                        animateSweep = false,
                         contentPadding = PaddingValues(16.dp)
                     ) {
                         if (activeTodo == null) {

@@ -99,7 +99,8 @@ fun CinemaAnimatedDialogCard(
     )
 
     val palette = rememberGlowPalette()
-    val phase = rememberGlowPhase(enabled = true, durationMillis = 3600)
+    // Battery Saver: static subtle glow border (zero continuous rotation).
+    val phase = BatterySaverRules.STATIC_GLOW_PHASE
 
     Column(
         modifier = modifier
@@ -317,16 +318,8 @@ fun CinemaPulseBadge(
     modifier: Modifier = Modifier
 ) {
     val dotColor = if (active) CinemaUiPalette.Green else CinemaUiPalette.Muted
-    val transition = rememberInfiniteTransition(label = "pulse")
-    val pulseAlpha by transition.animateFloat(
-        initialValue = if (active) 0.4f else 0.7f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(950, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_alpha"
-    )
+    // Battery Saver: calm static status indicator (removes continuous infinite pulse).
+    val pulseAlpha = BatterySaverRules.dotAlphaFor(active = active)
 
     Row(
         modifier = modifier

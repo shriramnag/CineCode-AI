@@ -1827,6 +1827,7 @@ private fun rememberDeviceToolRows(onNavigate: (SettingsSection) -> Unit): Devic
     var automationAllowed by remember { mutableStateOf(ai.antigem.data.automation.AndroidAutomation.isServiceRunning()) }
     LaunchedEffect(Unit) {
         while (true) {
+            ai.antigem.myraa.AppForegroundState.awaitForeground()
             automationAllowed = ai.antigem.data.automation.AndroidAutomation.isServiceRunning()
             delay(1000)
         }
@@ -1878,6 +1879,7 @@ private fun TermuxApiSubScreen(cardBg: Color, cardBorder: BorderStroke) {
     var envInstalled by remember { mutableStateOf(env.isTermuxInstalled(context)) }
     LaunchedEffect(activeCommandExecution) {
         while (true) {
+            ai.antigem.myraa.AppForegroundState.awaitForeground()
             envInstalled = withContext(Dispatchers.IO) { env.isTermuxInstalled(context) }
             packageInstalled = withContext(Dispatchers.IO) { env.isTermuxApiPackageInstalled(context) }
             val nowInstalled = withContext(Dispatchers.IO) { env.isTermuxApiAppInstalled(context) }

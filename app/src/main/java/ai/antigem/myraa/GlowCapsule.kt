@@ -193,18 +193,8 @@ fun rememberGlowPalette(): GlowPalette = currentGlowPalette()
 
 @Composable
 fun rememberGlowPhase(enabled: Boolean, durationMillis: Int = 2800): Float {
-    if (!enabled) return 0f
-    val transition = rememberInfiniteTransition(label = "glow_sweep")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = durationMillis, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "glow_phase"
-    )
-    return phase
+    // Battery & Thermal Saver: keep a calm static subtle glow (0f) instead of continuous rotating sweeps.
+    return BatterySaverRules.glowPhaseFor(requestedEnabled = enabled)
 }
 
 /**
@@ -388,21 +378,8 @@ fun GlowActivePill(
 ) {
     val palette = rememberGlowPalette()
     val accent = if (active) palette.gold else palette.muted
-    val dotAlpha = if (active) {
-        val transition = rememberInfiniteTransition(label = "glow_dot")
-        val value by transition.animateFloat(
-            initialValue = 0.45f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(900, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "glow_dot_alpha"
-        )
-        value
-    } else {
-        0.65f
-    }
+    // Static subtle dot (Battery Saver: removes continuous GPU alpha redraws).
+    val dotAlpha = BatterySaverRules.dotAlphaFor(active = active)
     val shape = RoundedCornerShape(50)
 
     Row(

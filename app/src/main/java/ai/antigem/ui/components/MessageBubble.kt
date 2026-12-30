@@ -939,6 +939,7 @@ fun ModelTypingIndicator(
     LaunchedEffect(Unit) {
         phraseIndex = (0 until WAITING_PHRASES.size).random()
         while (true) {
+            ai.antigem.myraa.AppForegroundState.awaitForeground()
             delay(3500L)
             phraseIndex = (phraseIndex + 1) % WAITING_PHRASES.size
         }
@@ -966,6 +967,7 @@ private fun WaitingDotsText(phrase: String) {
     val dots by produceState(initialValue = ".") {
         var count = 1
         while (true) {
+            ai.antigem.myraa.AppForegroundState.awaitForeground()
             delay(500L)
             count = (count % 3) + 1
             value = ".".repeat(count)

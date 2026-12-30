@@ -329,10 +329,8 @@ fun AgentStatusDot(top: Color, bottom: Color?, modifier: Modifier = Modifier, si
  */
 @Composable
 fun AgentStatusDot(colors: List<Color>, modifier: Modifier = Modifier, size: Dp = 11.dp, pulsing: Boolean = false) {
-    val alpha = if (pulsing) {
-        val transition = rememberInfiniteTransition(label = "agent_dot")
-        transition.animateFloat(1f, 0.4f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "agent_dot_alpha").value
-    } else 1f
+    // Battery Saver: calm static dot alpha (no infinite GPU redraw loop).
+    val alpha = if (pulsing) ai.antigem.myraa.BatterySaverRules.STATIC_ACTIVE_DOT_ALPHA else 1f
     val slices = colors.ifEmpty { listOf(SystemStatus.OFFLINE.dotColor) }
     Canvas(modifier.size(size).graphicsLayer { this.alpha = alpha }) {
         when {

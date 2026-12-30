@@ -72,6 +72,7 @@ class MyraaBackgroundService : Service() {
     @Volatile private var wakeLastChangedAt = 0L
 
     private var activeCapture: AndroidSpeechTranscriber? = null
+    private var lastNotifText: String = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -108,8 +109,18 @@ class MyraaBackgroundService : Service() {
         if (monitorJob == null) {
             monitorJob = scope.launch {
                 while (isActive) {
+                    val keepPolling = BatterySaverRules.shouldPollBackgroundService(
+                        isAppInForeground = AppForegroundState.isForeground.value,
+                        wakeWordEnabled = MyraaAgentMonitor.backgroundModeEnabled.value,
+                        voiceActive = _voiceState.value != VoiceState.IDLE
+                    )
+                    if (!keepPolling) {
+                        AppForegroundState.awaitForeground()
+                        continue
+                    }
                     pumpWakeAndNotification()
-                    delay(350)
+                    val stepMs = if (_voiceState.value == VoiceState.IDLE) BatterySaverRules.IDLE_SERVICE_POLL_MS else 350L
+                    delay(stepMs)
                 }
             }
         }
@@ -189,8 +200,11 @@ class MyraaBackgroundService : Service() {
                 }
             }
         }
-        runCatching {
-            getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(notifText))
+        if (BatterySaverRules.shouldPostNotification(lastNotifText, notifText)) {
+            lastNotifText = notifText
+            runCatching {
+                getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification(notifText))
+            }
         }
     }
 
