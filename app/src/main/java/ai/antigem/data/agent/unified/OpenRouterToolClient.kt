@@ -145,6 +145,8 @@ object OpenRouterToolClient {
             workspacePath = workspacePath,
             systemInstructions = "You are CineCode-AI running via $providerLabel Free Tool-Calling (${if (isBackupFallback) "Automatic Backup Router" else "Direct Mode"}). " +
                 "All active workspace tools and ${mcpBindings.size} unified MCP tools are connected and ready. " +
+                "You can read the foreground screen on-demand with `android_read_screen_safe` (passwords/OTP are redacted, zero live streaming) " +
+                "and send voice cloning scripts to Google Colab via `colab_generate_voice` when enabled in Settings → Colab Voice Bridge (never run heavy voice models on the phone). " +
                 "Respond helpfully, execute real tool calls when editing/inspecting files or running checks, and never ask the user to repeat previous context."
         )
         // Ensure latest user prompt is the final user message if not already in history
@@ -379,6 +381,15 @@ object OpenRouterToolClient {
             "list_dir" -> execListDir(baseDir, args)
             "grep_search" -> execGrep(baseDir, args)
             "run_bash" -> execBash(context, baseDir, args)
+            "android_read_screen_safe" -> ai.antigem.myraa.OnDemandScreenReader.readSanitizedScreenText(
+                args.optInt("max_elements", 60).coerceIn(10, 150)
+            )
+            "colab_generate_voice" -> ai.antigem.myraa.ColabVoiceBridgeManager.generateVoiceOnDemand(
+                context = context,
+                rawScript = args.optString("script"),
+                requestedTitle = args.optString("title"),
+                speed = args.optDouble("speed", 1.0)
+            )
             else -> "ERROR: Unknown tool '$name'"
         }
     }
@@ -532,6 +543,16 @@ object OpenRouterToolClient {
             "path" to prop("string", "Subpath (default '.')"))
         tool("run_bash", "Execute a shell command in the workspace.", listOf("command"),
             "command" to prop("string", "Shell command"))
+        tool("android_read_screen_safe",
+            "On-demand redacted snapshot of the visible foreground screen with password/PIN/OTP fields stripped (respects Private Space, zero live streaming).",
+            emptyList(),
+            "max_elements" to prop("integer", "Maximum visible elements to include (default 60, range 10-150)"))
+        tool("colab_generate_voice",
+            "Send a cleaned Hindi script (timestamps/markdown stripped, numbers converted to Hindi words) to the user's Google Colab CineVoice-AI T4 GPU bridge when enabled in Settings → Colab Voice Bridge. Always reminds user to shut down Colab T4 GPU and toggle OFF afterwards.",
+            listOf("script"),
+            "script" to prop("string", "Script text to synthesize in natural Hindi voice"),
+            "title" to prop("string", "Optional output filename/title (defaults to script heading or configured voice profile)"),
+            "speed" to prop("number", "Optional speaking speed 0.5-1.5 (default 1.0)"))
 
         val mcpDecls = UnifiedMcpPluginLayer.toOpenAiToolDeclarations(mcpBindings)
         for (i in 0 until mcpDecls.length()) {
@@ -556,6 +577,8 @@ object OpenRouterToolClient {
             "read_file", "write_file", "edit_file", "list_dir" -> obj.optString("path", name)
             "grep_search" -> obj.optString("pattern", name)
             "run_bash" -> obj.optString("command", name)
+            "android_read_screen_safe" -> "read screen (safe)"
+            "colab_generate_voice" -> obj.optString("title").ifBlank { "Colab voice" }
             else -> "$name(${argsJson.take(60)})"
         }
     }

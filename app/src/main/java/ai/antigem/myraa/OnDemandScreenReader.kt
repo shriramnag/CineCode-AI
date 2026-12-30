@@ -115,22 +115,33 @@ object OnDemandScreenReader {
         if (PrivateSpace.pageOpen) {
             return "Private Space खुला है — स्क्रीन रीडिंग सुरक्षा के लिए रोकी गई है।"
         }
+        if (AutomationAccessibilityService.instance == null) {
+            return "Accessibility सर्विस चालू नहीं है — Settings → Android Automation में चालू करें।"
+        }
         val snap = readCurrentScreen(maxElements = maxElements)
-            ?: return "Accessibility सर्विस चालू नहीं है — Settings → Android Automation में चालू करें।"
+            ?: return "Accessibility सर्विस चालू है, पर अभी सक्रिय विंडो पढ़ने लायक नहीं है (स्क्रीन लॉक, ट्रांज़िशन या सुरक्षित/FLAG_SECURE ऐप हो सकता है)। कुछ पल बाद फिर प्रयास करें।"
         return snap.toSanitizedPromptSummary(maxElements = maxElements)
+    }
+
+    private fun pickPreferredWindowRoot(windows: List<AccessibilityWindowInfo>): AccessibilityNodeInfo? {
+        val sorted = windows.sortedByDescending { it.layer }
+        val preferred = sorted.firstOrNull { it.isActive && runCatching { it.root != null }.getOrDefault(false) }
+            ?: sorted.firstOrNull { it.isFocused && runCatching { it.root != null }.getOrDefault(false) }
+            ?: sorted.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && runCatching { it.root != null }.getOrDefault(false) }
+            ?: sorted.firstOrNull { runCatching { it.root != null }.getOrDefault(false) }
+        return runCatching { preferred?.root }.getOrNull()
     }
 
     private fun resolveMainWindowRoot(svc: AutomationAccessibilityService): AccessibilityNodeInfo? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val windows = runCatching {
+            val displayWindows = runCatching {
                 svc.windowsOnAllDisplays.get(Display.DEFAULT_DISPLAY).orEmpty()
-                    .sortedByDescending { it.layer }
             }.getOrDefault(emptyList())
-            val preferred = windows.firstOrNull { it.isActive }
-                ?: windows.firstOrNull { it.isFocused }
-                ?: windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-            preferred?.root?.let { return it }
+            pickPreferredWindowRoot(displayWindows)?.let { return it }
         }
-        return svc.rootInActiveWindow
+        // API 21+ fallback (minSdk = 24): covers Android 7–10 and cases where windowsOnAllDisplays returns empty.
+        val legacyWindows = runCatching { svc.windows.orEmpty() }.getOrDefault(emptyList())
+        pickPreferredWindowRoot(legacyWindows)?.let { return it }
+        return runCatching { svc.rootInActiveWindow }.getOrNull()
     }
 }

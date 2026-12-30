@@ -12,11 +12,10 @@ import android.net.Uri
 import android.os.Build
 import android.provider.ContactsContract
 import android.provider.Settings
-import android.view.accessibility.AccessibilityNodeInfo
 import ai.antigem.data.automation.AutomationAccessibilityService
+import ai.antigem.data.privatespace.PrivateSpace
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.ArrayDeque
 import java.util.Locale
 
 /**
@@ -276,58 +275,76 @@ object MyraaSystemBridge {
     }
 
     /**
-     * Reads concise current foreground screen text & error hints using [AutomationAccessibilityService]
-     * without retaining heavy View bitmaps in RAM.
+     * Reads concise, redacted current foreground screen text & error hints via [OnDemandScreenReader]
+     * without retaining heavy View bitmaps in RAM or leaking password/PIN/OTP fields.
      */
     fun readForegroundScreenSummary(context: Context): String {
         val svc = AutomationAccessibilityService.instance
         val fgPkg = svc?.foregroundPackage.orEmpty()
-        val root = runCatching { svc?.rootInActiveWindow }.getOrNull()
         val map = JSONObject()
 
-        if (svc == null || root == null) {
+        if (PrivateSpace.pageOpen) {
             map.put("ok", false)
             map.put("accessibilityActive", svc != null)
             map.put("foregroundPackage", fgPkg)
             map.put("summaryText", "")
             map.put("errorDetected", false)
-            map.put("error", "स्क्रीन पढ़ने के लिए Accessibility सेवा बंद है। सेटिंग से चालू करें।")
+            map.put("redacted", true)
+            map.put("error", "Private Space खुला है — स्क्रीन रीडिंग सुरक्षा के लिए रोकी गई है।")
+            return map.toString()
+        }
+
+        if (svc == null) {
+            map.put("ok", false)
+            map.put("accessibilityActive", false)
+            map.put("foregroundPackage", fgPkg)
+            map.put("summaryText", "")
+            map.put("errorDetected", false)
+            map.put("redacted", true)
+            map.put("error", "Accessibility सर्विस चालू नहीं है — Settings → Android Automation में चालू करें।")
+            return map.toString()
+        }
+
+        val snap = OnDemandScreenReader.readCurrentScreen(maxElements = MAX_ACCESSIBILITY_NODES)
+        if (snap == null) {
+            map.put("ok", false)
+            map.put("accessibilityActive", true)
+            map.put("foregroundPackage", fgPkg)
+            map.put("summaryText", "")
+            map.put("errorDetected", false)
+            map.put("redacted", true)
+            map.put(
+                "error",
+                "Accessibility सर्विस चालू है, पर अभी सक्रिय विंडो पढ़ने लायक नहीं है (स्क्रीन लॉक, ट्रांज़िशन या सुरक्षित/FLAG_SECURE ऐप हो सकता है)।"
+            )
             return map.toString()
         }
 
         val lines = LinkedHashSet<String>()
-        val queue = ArrayDeque<AccessibilityNodeInfo>()
-        queue.add(root)
-        var visited = 0
-
-        while (queue.isNotEmpty() && visited < MAX_ACCESSIBILITY_NODES) {
-            val node = queue.removeFirst()
-            visited++
-            val label = sequenceOf(
-                node.text?.toString(),
-                node.contentDescription?.toString()
-            ).mapNotNull { it?.trim()?.takeIf { s -> s.isNotEmpty() } }.firstOrNull()
-
-            if (!label.isNullOrBlank()) {
-                lines.add(label.take(140))
-            }
-            for (i in 0 until node.childCount) {
-                val child = runCatching { node.getChild(i) }.getOrNull()
-                if (child != null) queue.addLast(child)
+        for (el in snap.elements) {
+            if (el.password) continue
+            val safe = el.safeLabel.trim()
+            if (safe.isNotEmpty() && !safe.equals("[REDACTED_PASSWORD_FIELD]", ignoreCase = false)) {
+                lines.add(safe.take(140))
             }
         }
-
-        val joined = lines.joinToString(" | ").take(MAX_SCREEN_CHARS)
+        val rawJoined = lines.joinToString(" | ").take(MAX_SCREEN_CHARS)
         val hasError = Regex("(error|exception|failed|429|quota|crash|denied|blocked|त्रुटि|असफल)", RegexOption.IGNORE_CASE)
-            .containsMatchIn(joined)
+            .containsMatchIn(rawJoined)
+        val safeSummary = SafetyFloorRules.sanitizeAndWrapUntrustedScreenText(
+            rawJoined,
+            snap.packageName.ifBlank { fgPkg.ifBlank { context.packageName } }
+        )
 
         map.put("ok", true)
         map.put("accessibilityActive", true)
-        map.put("foregroundPackage", fgPkg.ifBlank { context.packageName })
+        map.put("redacted", true)
+        map.put("redactedFields", snap.secureBounds.size)
+        map.put("foregroundPackage", snap.packageName.ifBlank { fgPkg.ifBlank { context.packageName } })
         map.put("foregroundClass", svc.foregroundClass.orEmpty())
         map.put("lineCount", lines.size)
         map.put("errorDetected", hasError)
-        map.put("summaryText", joined)
+        map.put("summaryText", safeSummary)
         return map.toString()
     }
 
