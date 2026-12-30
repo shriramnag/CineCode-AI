@@ -1308,6 +1308,8 @@ private fun MainSettingsMenu(
     var googleConnectBadge by remember { mutableStateOf(ai.antigem.myraa.GoogleOAuthConnectManager.badge(appContext)) }
     var showKaggleBridge by remember { mutableStateOf(false) }
     var kaggleBridgeBadge by remember { mutableStateOf(ai.antigem.myraa.KaggleVideoBridgeManager.badge(appContext)) }
+    var showColabVoiceBridge by remember { mutableStateOf(false) }
+    var colabVoiceBadge by remember { mutableStateOf(ai.antigem.myraa.ColabVoiceBridgeManager.badge(appContext)) }
     var showSkillUploadDialog by remember { mutableStateOf(false) }
     var showTeamControlRoom by remember { mutableStateOf(false) }
     var teamControlBadge by remember { mutableStateOf(ai.antigem.myraa.TeamControlRoomStore.badge(appContext)) }
@@ -1513,6 +1515,13 @@ private fun MainSettingsMenu(
                     QuotaGreen
                 ) { showKaggleBridge = true },
                 SettingsRowItem(
+                    Icons.Outlined.GraphicEq,
+                    c.accentTeal,
+                    "Colab Voice Bridge",
+                    colabVoiceBadge,
+                    if (colabVoiceBadge.startsWith("ON")) QuotaGreen else null
+                ) { showColabVoiceBridge = true },
+                SettingsRowItem(
                     Icons.Outlined.UploadFile,
                     c.accentTeal,
                     "स्किल / नोटबुक अपलोड",
@@ -1594,6 +1603,15 @@ private fun MainSettingsMenu(
                 localSkillUploadBadge = if (sk > 0 || nb > 0) "$sk स्किल · $nb .ipynb" else "Upload"
             },
             onSaved = { kaggleBridgeBadge = ai.antigem.myraa.KaggleVideoBridgeManager.badge(appContext) }
+        )
+    }
+    if (showColabVoiceBridge) {
+        ai.antigem.myraa.ColabVoiceBridgeDialog(
+            onDismiss = {
+                showColabVoiceBridge = false
+                colabVoiceBadge = ai.antigem.myraa.ColabVoiceBridgeManager.badge(appContext)
+            },
+            onSaved = { colabVoiceBadge = ai.antigem.myraa.ColabVoiceBridgeManager.badge(appContext) }
         )
     }
     if (showSkillUploadDialog) {

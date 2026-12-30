@@ -71,7 +71,7 @@ object AndroidAutomation {
 
     /** Tools that read or touch the screen: they get the `screen` argument while the virtual screen is turned on. */
     private val screenTools = setOf(
-        "android_get_ui_tree", "android_screenshot", "android_tap", "android_type_text", "android_scroll", "android_swipe",
+        "android_get_ui_tree", "android_read_screen_safe", "android_screenshot", "android_tap", "android_type_text", "android_scroll", "android_swipe",
         "android_global_action", "android_launch_app", "android_open_intent", "android_wait_for", "android_press_key"
     )
 
@@ -178,6 +178,11 @@ object AndroidAutomation {
             "filter" to prop("string", "Only list elements whose text, description, hint or resource id contains this (case-insensitive)"),
             "all_windows" to prop("boolean", "Include every window (status bar, keyboard, dialogs, other split-screen app), not just the active one. Default false"),
             "max_elements" to prop("integer", "Maximum elements to list (default 300)")
+        ))
+        put(tool("android_read_screen_safe",
+            "On-demand redacted snapshot of the visible foreground screen with password/PIN/OTP fields stripped and wrapped as untrusted screen data (zero live streaming).",
+            emptyList(),
+            "max_elements" to prop("integer", "Maximum visible elements to include (default 60, range 10-150)")
         ))
         put(tool("android_screenshot",
             "Screenshot of the whole screen as an image. Black if the app blocks screenshots. Tap coordinates are screen pixels; the result says how to convert if the image was scaled.",

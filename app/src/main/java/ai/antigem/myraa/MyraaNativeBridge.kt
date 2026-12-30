@@ -694,9 +694,9 @@ class MyraaNativeBridge(
             decls.put(
                 toolSchema(
                     "cinecodeSystemBridge",
-                    "Open installed apps including Shiv AI (with optional prompt forwarding), draft WhatsApp messages, toggle device settings (Wi-Fi, Bluetooth, Display, Torch, Volume), or read foreground screen context.",
+                    "Open installed apps including Shiv AI (with optional prompt forwarding), draft WhatsApp messages, toggle device settings (Wi-Fi, Bluetooth, Display, Torch, Volume), or read an on-demand redacted foreground screen summary (read_screen; passwords/OTP redacted, zero live streaming).",
                     listOf("action"),
-                    "action" to prop("STRING", "open_app, open_shiv_ai, draft_whatsapp, toggle_setting, read_screen, or list_apps"),
+                    "action" to prop("STRING", "open_app, open_shiv_ai, draft_whatsapp, toggle_setting, read_screen (on-demand redacted screen summary), or list_apps"),
                     "target" to prop("STRING", "App name (e.g., Shiv AI), WhatsApp contact/phone, or setting key"),
                     "message" to prop("STRING", "Optional prompt text or WhatsApp message draft"),
                     "settingKey" to prop("STRING", "Setting name: wifi, internet, bluetooth, display, dnd, accessibility, battery, torch, volume"),
