@@ -73,15 +73,22 @@ object MyraaVoiceRouter {
         }
     }
 
+    /** True when an Antigravity live voice call (`Fola`, `Arlo`, `Cleo`...) is active right now. */
+    fun isAgyLiveCallActive(): Boolean = runCatching {
+        ai.antigem.data.voice.AgyVoiceCall.state.value.inCall
+    }.getOrDefault(false)
+
     /**
-     * Always succeeds offline and free: normalizes Hindi/Hinglish numbers & symbols
-     * before routing spoken status updates to Android TTS ([JarvisVoice]).
+     * Always succeeds free: normalizes Hindi/Hinglish numbers & symbols into smooth Devanagari,
+     * skips overlapping playback during an active Antigravity live voice call, and routes through
+     * [JarvisVoice] (which tries Fola-matched Gemini Free Natural TTS first, then HD Hindi offline).
      */
     suspend fun speakSmart(context: Context, rawText: String, wait: Boolean = false) {
+        if (isAgyLiveCallActive()) return
         val tier = refreshActiveTier(context)
         val clean = MyraaHindiNormalizer.normalizeForTts(rawText)
         if (clean.isBlank()) return
-        // Status announcements stay 100% free/instant via local TTS (never burning Live audio quota)
+        // Never open a live Antigravity /voice/ws mic call for status notifications (keeps quota & battery safe).
         if (tier == VoiceTier.OFFLINE_TTS || tier == VoiceTier.GEMINI_TTS || tier == VoiceTier.FOLA_HUB) {
             JarvisVoice.speak(clean, wait = wait)
         }

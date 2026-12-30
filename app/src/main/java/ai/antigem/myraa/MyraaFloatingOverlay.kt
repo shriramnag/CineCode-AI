@@ -601,7 +601,7 @@ private fun MyraaQuickFloatingCard(
             listOf(
                 "Status" to {
                     val txt = MyraaAgentMonitor.toSpokenSummary()
-                    scope.launch { JarvisVoice.speak(txt, wait = false) }
+                    scope.launch { MyraaVoiceRouter.speakSmart(context, txt, wait = false) }
                 },
                 "Build" to {
                     scope.launch {
@@ -630,7 +630,7 @@ private fun MyraaQuickFloatingCard(
                             .ifBlank { res.optString("error", "Screen off") }
                         AppToastHelper.showToast(msg.take(100), ChatToastType.INFO)
                         if (res.optBoolean("ok") && msg.isNotBlank()) {
-                            JarvisVoice.speak(msg.take(160), wait = false)
+                            MyraaVoiceRouter.speakSmart(context, msg.take(160), wait = false)
                         }
                     }
                 },
@@ -639,7 +639,7 @@ private fun MyraaQuickFloatingCard(
                         val res = MyraaSuperTools.runSmartRoutineJson("morning_briefing")
                         val notesCount = res.optInt("notesCount", 0)
                         val msg = "${MyraaAgentMonitor.toSpokenSummary()} Notes: $notesCount."
-                        JarvisVoice.speak(msg, wait = false)
+                        MyraaVoiceRouter.speakSmart(context, msg, wait = false)
                         AppToastHelper.showToast(msg.take(90), ChatToastType.INFO)
                     }
                 },
@@ -730,7 +730,7 @@ private fun MyraaQuickFloatingCard(
                     .background(Color.White.copy(alpha = 0.08f))
                     .clickable {
                         val txt = MyraaAgentMonitor.toSpokenSummary()
-                        scope.launch { JarvisVoice.speak(txt, wait = false) }
+                        scope.launch { MyraaVoiceRouter.speakSmart(context, txt, wait = false) }
                         AppToastHelper.showToast("MYRAA Status Spoken", ChatToastType.INFO)
                     }
                     .padding(vertical = 6.dp),
