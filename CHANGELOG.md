@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.40 (beta) · 2026-12-30
+
+1. merge: MYRAA natural Antigravity voice sync (22f4e86) into feature/myraa-integration
+2. merge: clean-room SafetyFloor, on-demand redacted ScreenReader, ExecutionControlGate, and VoiceApproval rules (d7f9d74)
+3. fix(test,team): match fallback-first assertion and prefer longest specialist keyword match
+4. feat(ai-providers,chat,team): Settings AI Providers ON/OFF toggles, FreeAI.com main-chat fallback, Active indicator, chat XML block strip fix, and live AI brain for all 12 Team Control Room agents (v2.0.9-beta.37)
+5. merge: Colab-style one-tap Google Connect (Drive/YouTube/Docs/Sheets) via play-services-auth (v2.0.9-beta.36)
+6. fix(test): use pure Kotlin JSON payload builder in FreeAiApiRules to avoid Android org.json JVM stub NPE
+
 ## 2.0.9-beta.39 (beta) · 2026-12-30
 
 1. merge: clean-room SafetyFloor, on-demand redacted ScreenReader, ExecutionControlGate, and VoiceApproval rules (d7f9d74)
