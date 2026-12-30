@@ -1185,12 +1185,12 @@ object MyraaAgentMonitor {
         }
         val spoken = buildString {
             if (report.errorSummary != null) {
-                append("${report.agent} task ${report.title} mein error aaya: ${report.errorSummary.take(100)}. ")
+                append("${report.agent} के कार्य ${report.title} में त्रुटि आई है। ${report.errorSummary.take(100)}। ")
             } else {
-                append("${report.agent} ne ${report.title} complete kar diya hai. ")
+                append("${report.agent} ने ${report.title} पूरा कर दिया है। ")
             }
             if (report.mainFiles.isNotEmpty()) {
-                append("Main modified files: $filesLine.")
+                append("मुख्य बदली फ़ाइलें: $filesLine।")
             }
         }
         val liveNote = buildString {
@@ -1212,14 +1212,23 @@ object MyraaAgentMonitor {
             summary = report.summary,
             remainingSteps = _snapshot.value.remainingItems
         )
+        val eventKind = if (report.errorSummary != null) "failed" else "completed"
         _liveEvents.tryEmit(
             LiveEvent(
-                kind = if (report.errorSummary != null) "failed" else "completed",
+                kind = eventKind,
                 title = "${report.agent}: ${report.title}",
                 spokenText = spoken.trim(),
                 liveContextNote = liveNote
             )
         )
+        // Auto-speak completion cleanly via Fola-matched free voice (never during an active live call).
+        if (!isGeminiLiveConnected && !MyraaVoiceRouter.isAgyLiveCallActive() && shouldAutoSpeakEvent(eventKind)) {
+            appCtx?.let { ctx ->
+                scope.launch {
+                    MyraaVoiceRouter.speakSmart(ctx, spoken.trim(), wait = false)
+                }
+            }
+        }
     }
 
     fun toStatusJson(): JSONObject {
@@ -1435,40 +1444,41 @@ object MyraaAgentMonitor {
         val snap = refreshNow()
         val parts = ArrayList<String>()
         if (snap.waitingTimerLabel != null) {
-            val notePart = if (snap.latestAgentNote.isNotBlank()) " Latest: ${snap.latestAgentNote.take(100)}." else ""
-            parts.add("${snap.currentChatAgent} is on ${snap.waitingTimerLabel}.$notePart")
+            val notePart = if (snap.latestAgentNote.isNotBlank()) " नया नोट: ${snap.latestAgentNote.take(100)}।" else ""
+            parts.add("${snap.currentChatAgent} अभी ${snap.waitingTimerLabel} पर काम कर रहा है।$notePart")
         } else if (snap.running.isNotEmpty()) {
             val first = snap.running.first()
-            parts.add("${first.agent} is working on ${first.title}: ${first.detail.take(80)}.")
+            parts.add("${first.agent} अभी ${first.title} पर काम कर रहा है। ${first.detail.take(80)}।")
         } else if (snap.latestAgentNote.isNotBlank()) {
-            parts.add("${snap.currentChatAgent} latest note: ${snap.latestAgentNote.take(110)}.")
+            parts.add("${snap.currentChatAgent} का ताज़ा नोट: ${snap.latestAgentNote.take(110)}।")
         } else {
-            parts.add("Abhi koi coding agent actively run nahi ho raha hai.")
+            parts.add("अभी कोई भी कोडिंग एजेंट चालू नहीं है।")
         }
         if (snap.editingNow.isNotEmpty()) {
-            parts.add("Editing now: ${snap.editingNow.joinToString(", ")}.")
+            parts.add("अभी बदल रही फ़ाइलें: ${snap.editingNow.joinToString(", ")}।")
         }
         if (snap.totalSteps > 0 && snap.progressPercent != null) {
-            parts.add("Progress ${snap.progressPercent} percent, ${snap.doneSteps} of ${snap.totalSteps} steps done.")
+            parts.add("प्रगति ${snap.progressPercent} प्रतिशत है, ${snap.totalSteps} में से ${snap.doneSteps} स्टेप पूरे हो चुके हैं।")
         }
         if (snap.changedFiles.isNotEmpty()) {
             val topFiles = snap.changedFiles.take(4).joinToString(", ") { it.name }
-            parts.add("Changed files (${snap.changedFiles.size}): $topFiles.")
+            parts.add("कुल ${snap.changedFiles.size} फ़ाइलें बदली गई हैं: $topFiles।")
         }
         if (snap.errors.isNotEmpty()) {
             val e = snap.errors.first()
-            parts.add("Error alert in ${e.title}: ${e.detail.take(90)}.")
+            parts.add("${e.title} में त्रुटि चेतावनी: ${e.detail.take(90)}।")
         }
         if (snap.attention.isNotEmpty()) {
             val a = snap.attention.first()
-            parts.add("${a.agent} needs your ${a.kind} for ${a.title}.")
+            parts.add("${a.agent} को ${a.title} के लिए आपकी ${a.kind} अनुमति चाहिए।")
         }
         if (snap.remainingItems.isNotEmpty()) {
-            parts.add("Remaining next: ${snap.remainingItems.first().take(80)}.")
+            parts.add("अगला बाकी काम: ${snap.remainingItems.first().take(80)}।")
         } else {
             snap.lastCompletion?.let { rep ->
                 val files = rep.mainFiles.take(3).joinToString(", ") { it.substringAfterLast('/') }
-                parts.add("Latest finished: ${rep.title} (${rep.state})${if (files.isNotBlank()) ", main files: $files" else ""}.")
+                val stateHi = if (rep.state == "failed") "त्रुटि सहित" else "पूरा"
+                parts.add("आख़िरी पूरा हुआ काम: ${rep.title} ($stateHi)${if (files.isNotBlank()) ", मुख्य फ़ाइलें: $files" else ""}।")
             }
         }
         return parts.joinToString(" ")

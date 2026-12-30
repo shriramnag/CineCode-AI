@@ -478,7 +478,7 @@ fun MyraaAssistantScreen(
                         .border(1.dp, HudCyan.copy(alpha = 0.4f), RoundedCornerShape(50))
                         .clickable {
                             val summary = MyraaAgentMonitor.toSpokenSummary()
-                            scope.launch { JarvisVoice.speak(summary, wait = false) }
+                            scope.launch { MyraaVoiceRouter.speakSmart(context, summary, wait = false) }
                         }
                         .padding(horizontal = 8.dp, vertical = 5.dp),
                     contentAlignment = Alignment.Center
@@ -608,7 +608,7 @@ fun MyraaAssistantScreen(
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         MiniActionButton("Status", HudCyan, Icons.AutoMirrored.Filled.VolumeUp) {
                             val summary = MyraaAgentMonitor.toSpokenSummary()
-                            scope.launch { JarvisVoice.speak(summary, wait = false) }
+                            scope.launch { MyraaVoiceRouter.speakSmart(context, summary, wait = false) }
                         }
                         MiniActionButton("Git Diff", HudGreen, Icons.Default.Refresh) {
                             scope.launch {
@@ -652,7 +652,7 @@ fun MyraaAssistantScreen(
                                     .ifBlank { res.optString("error", "Screen capture unavailable") }
                                 AppToastHelper.showToast(summary.take(120), ChatToastType.INFO)
                                 if (res.optBoolean("ok") && summary.isNotBlank()) {
-                                    JarvisVoice.speak(summary.take(200), wait = false)
+                                    MyraaVoiceRouter.speakSmart(context, summary.take(200), wait = false)
                                 }
                             }
                         }
@@ -664,7 +664,7 @@ fun MyraaAssistantScreen(
                                 val buildStr = if (bRun != null) "${bRun.optString("status")} ${bRun.optString("conclusion")}" else "no run"
                                 val spoken = "${MyraaAgentMonitor.toSpokenSummary()} Git: $gitCount changed. Build: $buildStr. Notes: ${res.optInt("notesCount", 0)}."
                                 AppToastHelper.showToast(spoken.take(120), ChatToastType.INFO)
-                                JarvisVoice.speak(spoken, wait = false)
+                                MyraaVoiceRouter.speakSmart(context, spoken, wait = false)
                             }
                         }
                         MiniActionButton("Health", HudAmber, Icons.Default.Refresh) {

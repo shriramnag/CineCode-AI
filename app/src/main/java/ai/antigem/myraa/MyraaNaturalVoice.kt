@@ -26,9 +26,41 @@ import java.util.concurrent.TimeUnit
  */
 object MyraaNaturalVoice {
     const val GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts"
-    const val DEFAULT_GEMINI_VOICE = "Aoede"
-    const val DEFAULT_NATURAL_RATE = 0.94f
-    const val DEFAULT_NATURAL_PITCH = 1.03f
+    const val DEFAULT_GEMINI_VOICE = "Zephyr"
+    const val DEFAULT_NATURAL_RATE = 0.98f
+    const val DEFAULT_NATURAL_PITCH = 1.02f
+
+    /**
+     * Maps each Antigravity voice picker personality (`Fola`, `Arlo`, `Cleo`, etc.) to the closest
+     * official free Google AI Studio Gemini TTS prebuilt voice (100% free tier, zero paid billing).
+     *
+     * Note: Antigravity's `/voice/ws` protocol (`Voice.proto`) only supports live two-way mic calls,
+     * not standalone text-to-speech synthesis.
+     */
+    fun mapAgyVoiceToGeminiVoice(agyVoiceName: String): String = when (agyVoiceName.trim().lowercase(Locale.ROOT)) {
+        "fola" -> "Zephyr"   // clear & friendly
+        "arlo" -> "Orus"     // confident & clear
+        "cleo" -> "Aoede"    // warm & engaging
+        "finn" -> "Puck"     // warm & approachable
+        "gero" -> "Charon"   // clear & calm
+        "lora" -> "Leda"     // clear & smooth
+        "neno" -> "Fenrir"   // deep & velvety
+        "olin" -> "Kore"     // light & precise
+        "tari" -> "Despina"  // confident & clear
+        else -> DEFAULT_GEMINI_VOICE
+    }
+
+    /** Computes a clean natural speech rate aligned with the user's Antigravity voice speed (`1.0x` default). */
+    fun naturalRateForHindi(
+        selectedAgySpeed: Double,
+        configuredTtsRate: Float,
+        isHindi: Boolean
+    ): Float {
+        val agy = selectedAgySpeed.toFloat().coerceIn(0.75f, 2.0f)
+        // Honor non-default Antigravity speed immediately (e.g., 1.25x, 1.5x); default 1.0x stays crisp & smooth.
+        val base = if (kotlin.math.abs(configuredTtsRate - 1.0f) >= 0.04f) configuredTtsRate else agy
+        return if (isHindi && kotlin.math.abs(base - 1.0f) < 0.03f) DEFAULT_NATURAL_RATE else base.coerceIn(0.6f, 2.0f)
+    }
 
     private const val GEMINI_TTS_COOLDOWN_MS = 90_000L
     @Volatile private var geminiTtsCooldownUntilMs = 0L
@@ -144,7 +176,8 @@ object MyraaNaturalVoice {
         preferredVoiceName: String,
         configuredLangTag: String,
         configuredRate: Float,
-        configuredPitch: Float
+        configuredPitch: Float,
+        agyVoiceSpeed: Double = 1.0
     ) {
         val isHindi = containsDevanagari(text) || configuredLangTag.lowercase(Locale.ROOT).startsWith("hi")
         val voices = runCatching { engine.voices.orEmpty() }.getOrDefault(emptyList())
@@ -177,8 +210,8 @@ object MyraaNaturalVoice {
             runCatching { engine.language = Locale.forLanguageTag(configuredLangTag) }
         }
 
-        // Gentle natural prosody when user is still on default flat 1.0/1.0
-        val effRate = if (isHindi && kotlin.math.abs(configuredRate - 1.0f) < 0.03f) DEFAULT_NATURAL_RATE else configuredRate
+        // Align speed with user's Antigravity voice preference (default 1.0x -> crisp natural Hindi cadence).
+        val effRate = naturalRateForHindi(agyVoiceSpeed, configuredRate, isHindi)
         val effPitch = if (isHindi && kotlin.math.abs(configuredPitch - 1.0f) < 0.03f) DEFAULT_NATURAL_PITCH else configuredPitch
         runCatching {
             engine.setSpeechRate(effRate.coerceIn(0.6f, 2.2f))
@@ -197,6 +230,15 @@ object MyraaNaturalVoice {
         if (apiKey.isBlank()) return null
         val trimmed = text.trim().take(900)
         if (trimmed.isEmpty()) return null
+        val agyVoiceName = runCatching {
+            ai.antigem.data.voice.AgyVoicePreferences.voice.value.ifBlank { "Fola" }
+        }.getOrDefault("Fola")
+        val geminiVoice = mapAgyVoiceToGeminiVoice(agyVoiceName)
+        val promptPrefix = if (containsDevanagari(trimmed)) {
+            "कृपया इसे स्वाभाविक, साफ़ और दोस्ताना भारतीय हिंदी आवाज़ में बिना रुके सामान्य गति से बोलें: "
+        } else {
+            ""
+        }
 
         return runCatching {
             val url = "https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_TTS_MODEL:generateContent?key=$apiKey"
@@ -206,7 +248,7 @@ object MyraaNaturalVoice {
                     JSONArray().put(
                         JSONObject().put(
                             "parts",
-                            JSONArray().put(JSONObject().put("text", trimmed))
+                            JSONArray().put(JSONObject().put("text", promptPrefix + trimmed))
                         )
                     )
                 )
@@ -220,7 +262,7 @@ object MyraaNaturalVoice {
                                 "voiceConfig",
                                 JSONObject().put(
                                     "prebuiltVoiceConfig",
-                                    JSONObject().put("voiceName", DEFAULT_GEMINI_VOICE)
+                                    JSONObject().put("voiceName", geminiVoice)
                                 )
                             )
                         )
@@ -252,7 +294,7 @@ object MyraaNaturalVoice {
                     val b64 = inline.optString("data")
                     if (b64.isBlank()) continue
                     val raw = Base64.decode(b64, Base64.DEFAULT)
-                    lastActiveVoiceBadge = "Gemini Free Natural ($DEFAULT_GEMINI_VOICE)"
+                    lastActiveVoiceBadge = "$agyVoiceName · Gemini Free ($geminiVoice)"
                     return if (mime.contains("wav")) raw else buildWavBytes(raw, sampleRate = 24_000)
                 }
                 null
@@ -265,8 +307,12 @@ object MyraaNaturalVoice {
 
     fun activeVoiceBadge(context: Context): String {
         val hasKey = runCatching { MyraaApiFallbackManager.resolveHealthyGeminiKey(context).isNotBlank() }.getOrDefault(false)
+        val agyVoiceName = runCatching {
+            ai.antigem.data.voice.AgyVoicePreferences.voice.value.ifBlank { "Fola" }
+        }.getOrDefault("Fola")
+        val geminiVoice = mapAgyVoiceToGeminiVoice(agyVoiceName)
         return if (hasKey && System.currentTimeMillis() >= geminiTtsCooldownUntilMs) {
-            "Gemini Free Natural ($DEFAULT_GEMINI_VOICE)"
+            "$agyVoiceName · Gemini Free ($geminiVoice)"
         } else {
             lastActiveVoiceBadge
         }

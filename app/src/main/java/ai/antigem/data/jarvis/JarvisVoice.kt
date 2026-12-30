@@ -235,7 +235,8 @@ object JarvisVoice {
                 preferredVoiceName = JarvisPreferences.ttsVoice.value,
                 configuredLangTag = JarvisPreferences.ttsLanguage.value,
                 configuredRate = JarvisPreferences.ttsRate.value,
-                configuredPitch = JarvisPreferences.ttsPitch.value
+                configuredPitch = JarvisPreferences.ttsPitch.value,
+                agyVoiceSpeed = runCatching { ai.antigem.data.voice.AgyVoicePreferences.speed.value }.getOrDefault(1.0)
             )
         }
         val id = "jarvis-" + System.nanoTime()
