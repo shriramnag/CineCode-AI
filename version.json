@@ -7,15 +7,15 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341225,
-    "version_name": "2.0.9-beta.38",
+    "version_code": 341226,
+    "version_name": "2.0.9-beta.39",
     "changelog": [
+      "merge: clean-room SafetyFloor, on-demand redacted ScreenReader, ExecutionControlGate, and VoiceApproval rules (d7f9d74)",
       "fix(test,team): match fallback-first assertion and prefer longest specialist keyword match",
       "feat(ai-providers,chat,team): Settings AI Providers ON/OFF toggles, FreeAI.com main-chat fallback, Active indicator, chat XML block strip fix, and live AI brain for all 12 Team Control Room agents (v2.0.9-beta.37)",
       "merge: Colab-style one-tap Google Connect (Drive/YouTube/Docs/Sheets) via play-services-auth (v2.0.9-beta.36)",
       "fix(test): use pure Kotlin JSON payload builder in FreeAiApiRules to avoid Android org.json JVM stub NPE",
-      "merge: viral-shorts-pack dual-mode (offline_free + paid_cloud) & bloodshot-craft lite refs + 6 MIT SFX (v2.0.9-beta.34)",
-      "fix(test): match quota-friendly chunk packing and verify danda split at maxChunkChars=35"
+      "merge: viral-shorts-pack dual-mode (offline_free + paid_cloud) & bloodshot-craft lite refs + 6 MIT SFX (v2.0.9-beta.34)"
     ]
   }
 }
