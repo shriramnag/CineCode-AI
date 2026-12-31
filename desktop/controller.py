@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""
+Lightweight Desktop (PC) Controller for CineCode-AI / Shiv AI.
+Shares SKILL.md, project_memory.json, and voice_router.py with the Android app core.
+Uses Python standard library only (zero heavy dependencies, zero paid APIs).
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SKILL_DIR = REPO_ROOT / "skills" / "all-in-one-agent"
+UI_HTML = Path(__file__).resolve().parent / "ui" / "index.html"
+MEMORY_FILE = SKILL_DIR / "project_memory.json"
+SKILL_FILE = SKILL_DIR / "SKILL.md"
+
+# Import shared lightweight helpers
+if str(SKILL_DIR) not in sys.path:
+    sys.path.insert(0, str(SKILL_DIR))
+if str(REPO_ROOT / "training") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "training"))
+
+from voice_router import split_hindi_script  # noqa: E402
+
+
+def load_memory() -> dict[str, Any]:
+    if MEMORY_FILE.exists():
+        return json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
+    return {"error": "project_memory.json not found"}
+
+
+def get_system_status() -> dict[str, Any]:
+    memory = load_memory()
+    return {
+        "agent": memory.get("identity", {}).get("agent_name", "Shiv AI / CineCode-AI"),
+        "creator": memory.get("identity", {}).get("creator_hindi", "श्री राम नाग"),
+        "branch": memory.get("safety_policy", {}).get("active_branch", "feature/all-in-one-super-agent"),
+        "ffmpeg_available": shutil.which("ffmpeg") is not None,
+        "skill_loaded": SKILL_FILE.exists(),
+        "memory_loaded": MEMORY_FILE.exists(),
+        "preferred_voice": memory.get("voice_preferences", {}).get("preferred_voice_name", "Shiv AI human realistic"),
+        "human_in_the_loop_required": True,
+    }
+
+
+def clean_and_chunk_script(raw_text: str, max_chunk_chars: int = 380) -> dict[str, Any]:
+    memory = load_memory()
+    fixes = memory.get("tts_pronunciation_fixes", {})
+    text = raw_text
+    for bad, good in fixes.items():
+        text = text.replace(bad, good)
+    # Try reusing training/dataset_builder.py digit converter if present
+    try:
+        from dataset_builder import replace_digits_with_hindi_words, strip_markdown
+
+        text = replace_digits_with_hindi_words(strip_markdown(text))
+    except Exception:
+        pass
+    chunks = split_hindi_script(text, max_chunk_chars=max_chunk_chars)
+    return {
+        "cleaned_text": text,
+        "chunk_count": len(chunks),
+        "chunks": chunks,
+    }
+
+
+class DesktopControllerHandler(BaseHTTPRequestHandler):
+    def _send_json(self, payload: dict[str, Any], status: int = 200) -> None:
+        raw = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self) -> None:  # noqa: N802
+        if self.path == "/" or self.path == "/index.html":
+            html = UI_HTML.read_text(encoding="utf-8").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(html)))
+            self.end_headers()
+            self.wfile.write(html)
+        elif self.path == "/api/status":
+            self._send_json(get_system_status())
+        elif self.path == "/api/memory":
+            self._send_json(load_memory())
+        else:
+            self._send_json({"error": "Not Found"}, status=404)
+
+    def do_POST(self) -> None:  # noqa: N802
+        if self.path == "/api/clean":
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+            result = clean_and_chunk_script(
+                body.get("text", ""),
+                max_chunk_chars=int(body.get("max_chunk_chars", 380)),
+            )
+            self._send_json(result)
+        else:
+            self._send_json({"error": "Not Found"}, status=404)
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        return
+
+
+def main(host: str = "127.0.0.1", port: int = 8787) -> None:
+    server = HTTPServer((host, port), DesktopControllerHandler)
+    print(f"Shiv AI / CineCode-AI Desktop Controller running at http://{host}:{port}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped cleanly.")
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

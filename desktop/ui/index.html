@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shiv AI / CineCode-AI — डेस्कटॉप कंट्रोलर</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f1117;
+      --card: #181c26;
+      --border: #2a3142;
+      --text: #eef1f7;
+      --muted: #9aa4b8;
+      --accent: #3b82f6;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 20px; background: var(--bg); color: var(--text); }
+    .container { max-width: 920px; margin: 0 auto; display: grid; gap: 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    h1 { margin: 0 0 6px; font-size: 1.4rem; }
+    h2 { margin: 0 0 10px; font-size: 1.05rem; }
+    .muted { color: var(--muted); font-size: 0.9rem; }
+    .pill { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; background: #23293a; border: 1px solid var(--border); margin-right: 6px; margin-top: 6px; }
+    .ok { color: var(--ok); }
+    .warn { color: var(--warn); }
+    textarea { width: 100%; min-height: 130px; border-radius: 8px; border: 1px solid var(--border); background: #0d1018; color: var(--text); padding: 10px; font-size: 0.95rem; }
+    button { margin-top: 10px; padding: 10px 16px; border: none; border-radius: 8px; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
+    pre { white-space: pre-wrap; word-break: break-word; background: #0d1018; padding: 12px; border-radius: 8px; border: 1px solid var(--border); font-size: 0.88rem; }
+    .roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+    .role-box { background: #121620; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 0.88rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>शिव ए आई / CineCode-AI — डेस्कटॉप कंट्रोलर</h1>
+      <div class="muted">निर्माता एवं ट्रेनर: <strong>श्री राम नाग (Shri Ram Nag)</strong> · ब्रांच: <code>feature/all-in-one-super-agent</code></div>
+      <div id="statusBadges">
+        <span class="pill">वॉइस: Shiv AI human realistic</span>
+        <span class="pill">Auto-Fallback: KikiVoice → Google Colab</span>
+        <span class="pill warn">Human-in-the-Loop: चालू</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>4-रोल मल्टी-एजेंट चेकलिस्ट</h2>
+      <div class="roles">
+        <div class="role-box"><strong>1. Researcher Agent</strong><br /><span class="muted">ताज़ा तथ्य और वेब संदर्भ संग्रह</span></div>
+        <div class="role-box"><strong>2. Director Agent</strong><br /><span class="muted">शुद्ध हिंदी स्क्रिप्ट + टैग्स + सीन प्रॉम्प्ट</span></div>
+        <div class="role-box"><strong>3. Production &amp; Voice</strong><br /><span class="muted">चंकिंग, ऑटो-फ़ॉलबैक, SRT, SEO</span></div>
+        <div class="role-box"><strong>4. Critic Agent</strong><br /><span class="muted">अंक, दोहराव व पॉलिसी क्वालिटी गेट</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Mini App: Hindi Script Cleaner &amp; Voice Chunker</h2>
+      <textarea id="scriptInput" placeholder="यहाँ अपनी हिंदी स्क्रिप्ट पेस्ट करें... जैसे: साल 2026 में फ़्रिज और 50 सेकंड में तैयार कहानी।"></textarea>
+      <button onclick="cleanScript()">साफ़ करें और चंक बनाएँ</button>
+      <pre id="outputBox">परिणाम यहाँ दिखेगा...</pre>
+    </div>
+  </div>
+
+  <script>
+    const PRON_FIXES = {
+      "फ़्रिज": "ठंडा डिब्बा",
+      "ओवन": "गरम भट्ठी",
+      "टीवी": "दूरदर्शन का परदा",
+      "मोबाइल": "हाथ का यंत्र",
+      "रिमोट": "बटन",
+      "सेकंड": "पल",
+      "फ़िल्म": "चलचित्र",
+      "ज़्यादा": "ज्यादा"
+    };
+
+    function localClean(text) {
+      let out = text.replace(/\[(pause|tone|pace|SFX|BGM)\s*:[^\]]*\]/gi, " ");
+      for (const [k, v] of Object.entries(PRON_FIXES)) {
+        out = out.split(k).join(v);
+      }
+      return out.replace(/\s+/g, " ").trim();
+    }
+
+    async function cleanScript() {
+      const text = document.getElementById("scriptInput").value.trim();
+      const box = document.getElementById("outputBox");
+      if (!text) {
+        box.textContent = "कृपया पहले कोई हिंदी स्क्रिप्ट लिखें।";
+        return;
+      }
+      try {
+        const res = await fetch("/api/clean", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, max_chunk_chars: 380 })
+        });
+        if (!res.ok) throw new Error("API unavailable");
+        const data = await res.json();
+        box.textContent = `कुल चंक: ${data.chunk_count}\n\n` +
+          data.chunks.map((c, i) => `चंक ${i + 1} (${c.length} अक्षर):\n${c}`).join("\n\n");
+      } catch {
+        const cleaned = localClean(text);
+        box.textContent = `ऑफ़लाइन लोकल सफ़ाई:\n\n${cleaned}`;
+      }
+    }
+
+    fetch("/api/status").then(r => r.json()).then(s => {
+      const el = document.getElementById("statusBadges");
+      el.innerHTML =
+        `<span class="pill ok">एजेंट: ${s.agent}</span>` +
+        `<span class="pill">FFmpeg: ${s.ffmpeg_available ? "उपलब्ध" : "नहीं मिला"}</span>` +
+        `<span class="pill">वॉइस: ${s.preferred_voice}</span>` +
+        `<span class="pill warn">Human-in-the-Loop: चालू</span>`;
+    }).catch(() => {});
+  </script>
+</body>
+</html>

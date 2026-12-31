@@ -1,0 +1,52 @@
+{
+  "project_name": "CineCode-AI / Shiv AI Fine-Tune",
+  "creator": "Shri Ram Nag",
+  "creator_hindi": "श्री राम नाग",
+  "branch": "feature/all-in-one-super-agent",
+  "allowed_base_models_4bit": [
+    "unsloth/Qwen2.5-3B-Instruct-bnb-4bit",
+    "unsloth/Qwen2.5-7B-Instruct-bnb-4bit",
+    "unsloth/Llama-3.2-3B-Instruct-bnb-4bit"
+  ],
+  "model_name": "unsloth/Qwen2.5-3B-Instruct-bnb-4bit",
+  "load_in_4bit": true,
+  "forbid_unquantized_fp16_fp32": true,
+  "forbidden_sizes": [
+    "14B",
+    "32B",
+    "70B"
+  ],
+  "epochs": 3,
+  "learning_rate": 0.0002,
+  "max_seq_length": 1024,
+  "per_device_train_batch_size": 2,
+  "gradient_accumulation_steps": 4,
+  "lora": {
+    "r": 16,
+    "lora_alpha": 16,
+    "lora_dropout": 0.0,
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj",
+      "gate_proj",
+      "up_proj",
+      "down_proj"
+    ]
+  },
+  "dataset_path": "training/output/cinecode_hindi_dataset.jsonl",
+  "output_dir": "training/output/shiv-ai-qlora-adapter",
+  "save_targets": {
+    "google_drive_dir": "/content/drive/MyDrive/CineCode_AI_Models/shiv-ai-qlora-adapter",
+    "huggingface_repo_id": ""
+  },
+  "cleanup_on_finish": {
+    "clear_temp_cache": true,
+    "empty_cuda_cache": true,
+    "run_gc_collect": true,
+    "generate_run_report": "training/RUN_REPORT.md",
+    "remind_runtime_disconnect": true,
+    "remind_app_bridge_off": true
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "spec_version": "1.0.0",
+  "router_name": "CineCode Voice Auto-Fallback Router",
+  "preferred_voice_name": "Shiv AI human realistic",
+  "ask_user_first": true,
+  "chunking": {
+    "long_script_threshold_chars": 1000,
+    "target_script_support_chars": 12000,
+    "max_chunk_chars": 380,
+    "split_priority": [
+      "danda_and_newline",
+      "sentence_punctuation",
+      "clause_comma",
+      "whitespace_boundary"
+    ],
+    "strip_production_tags_for_tts": true
+  },
+  "providers": [
+    {
+      "id": "kikivoice_core",
+      "label": "KikiVoice (Kiki Core)",
+      "priority": 1,
+      "cost_model": "free_credit_tier",
+      "run_location": "cloud_web_or_bridge",
+      "fallback_triggers": [
+        "quota_exceeded",
+        "credit_exhausted",
+        "rate_limit_429",
+        "timeout",
+        "session_unavailable"
+      ]
+    },
+    {
+      "id": "google_colab_cinevoice_ai",
+      "label": "Google Colab (CineVoice-AI)",
+      "priority": 2,
+      "cost_model": "free_open_source_t4_gpu",
+      "run_location": "google_colab_t4",
+      "fallback_triggers": [
+        "manual_selection",
+        "auto_fallback_from_kikivoice"
+      ]
+    }
+  ],
+  "outputs_bundle": [
+    "audio_chunks_list",
+    "merged_audio_manifest",
+    "srt_subtitles",
+    "youtube_titles_3",
+    "seo_description",
+    "hashtags",
+    "thumbnail_text"
+  ],
+  "self_healing": {
+    "max_retries_per_chunk": 2,
+    "reduce_chunk_size_on_error": true,
+    "reduced_chunk_chars": 220
+  }
+}

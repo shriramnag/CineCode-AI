@@ -1,0 +1,75 @@
+{
+  "schema_version": "1.0.0",
+  "updated_at": "2026-12-31",
+  "identity": {
+    "agent_name": "Shiv AI / CineCode-AI",
+    "agent_name_hindi": "शिव ए आई",
+    "creator": "Shri Ram Nag",
+    "creator_hindi": "श्री राम नाग",
+    "trainer": "Shri Ram Nag",
+    "locked": true
+  },
+  "safety_policy": {
+    "protected_branch": "main",
+    "protected_commit": "281d41f",
+    "active_branch": "feature/all-in-one-super-agent",
+    "human_in_the_loop_required_for": [
+      "online_shopping",
+      "buy_sell",
+      "payments",
+      "bank_login",
+      "final_social_media_publish"
+    ],
+    "heavy_ml_allowed_on_phone": false,
+    "allowed_gpu_targets": [
+      "Google Colab (T4 GPU)",
+      "Kaggle (T4 x2 / P100)"
+    ]
+  },
+  "voice_preferences": {
+    "preferred_voice_name": "Shiv AI human realistic",
+    "primary_provider": "kikivoice_core",
+    "fallback_provider": "google_colab_cinevoice_ai",
+    "auto_fallback_enabled": true,
+    "max_chunk_chars": 380,
+    "ask_provider_before_generation": true
+  },
+  "style_memory": {
+    "default_language": "pure_devanagari_hindi",
+    "last_successful_styles": [
+      "पौराणिक रहस्य और कथा शैली",
+      "इतिहास और गया ज़माना डॉक्यूमेंट्री शैली",
+      "गहन तथ्य-आधारित हिंदी वर्णन शैली"
+    ],
+    "successful_hooks": [
+      "क्या आपने कभी सोचा है कि जिस सच को हम रोज़ देखते हैं, उसके पीछे कितना पुराना रहस्य छिपा है?",
+      "अब से सैकड़ों वर्ष पहले जब न बिजली थी और न कोई आधुनिक मशीन, तब लोग यह काम कैसे करते थे?",
+      "इस कहानी की शुरुआत वहाँ से होती है जहाँ इंसान का विज्ञान भी चुप हो जाता है।"
+    ]
+  },
+  "tts_pronunciation_fixes": {
+    "फ़्रिज": "ठंडा डिब्बा",
+    "ओवन": "गरम भट्ठी",
+    "टीवी": "दूरदर्शन का परदा",
+    "मोबाइल": "हाथ का यंत्र",
+    "रिमोट": "बटन",
+    "सेकंड": "पल",
+    "कंप्रेसर": "बिजली का डिब्बा",
+    "डिग्री": "तापमान",
+    "केमिकल": "रसायन",
+    "फ़िल्म": "चलचित्र",
+    "ज़्यादा": "ज्यादा",
+    "क़ीमत": "कीमत",
+    "वज़न": "वजन"
+  },
+  "self_healing": {
+    "max_auto_retries": 2,
+    "retry_on": [
+      "json_parse_error",
+      "network_drop",
+      "package_version_conflict",
+      "kikivoice_quota_limit",
+      "minor_oom_chunk_resize"
+    ]
+  }
+}
