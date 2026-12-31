@@ -93,9 +93,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewAssetLoader
+import ai.antigem.data.jarvis.AndroidSpeechTranscriber
 import ai.antigem.data.jarvis.JarvisVoice
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 private val HudBg = Color(0xEB070C17)
@@ -135,6 +139,8 @@ fun MyraaAssistantScreen(
     val visualTimelineSession by MyraaVisualTimelineTracker.session.collectAsState()
     val voiceStudioState by MyraaVoiceStudio.state.collectAsState()
     val transcriptHistory by MyraaAgentMonitor.transcriptHistory.collectAsState()
+    val saveVoiceTranscript by MyraaAgentMonitor.saveVoiceTranscript.collectAsState()
+    val appInForeground by AppForegroundState.isForeground.collectAsState()
     val buildSummary by MyraaDevTools.latestBuildStatus.collectAsState()
     val localMemCount by MyraaMemoryStore.memoryCount.collectAsState()
     val apiPoolSize by MyraaApiFallbackManager.poolSize.collectAsState()
@@ -163,6 +169,114 @@ fun MyraaAssistantScreen(
     var selectedCastRole by remember { mutableStateOf(MyraaVoiceStudio.CharacterRole.HERO_SHRIRAM) }
     var pendingPermCallback by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var pendingWebPermRequest by remember { mutableStateOf<PermissionRequest?>(null) }
+
+    // Hands-Free Voice Loop + Voice-Only Clean Mode (zero live auto-typing by default)
+    var handsFreeActive by remember { mutableStateOf(false) }
+    var handsFreePhase by remember { mutableStateOf("idle") } // idle | listening | thinking | speaking
+    val handsFreeTranscriber = remember {
+        AndroidSpeechTranscriber(context.applicationContext) {
+            MyraaAgentMonitor.languageMode.value.sttLocale
+        }
+    }
+    var handsFreeJob by remember { mutableStateOf<Job?>(null) }
+    var handsFreeSilenceJob by remember { mutableStateOf<Job?>(null) }
+    var handsFreeLatestPartial by remember { mutableStateOf("") }
+
+    fun stopHandsFreeLoop() {
+        handsFreeActive = false
+        handsFreePhase = "idle"
+        handsFreeLatestPartial = ""
+        handsFreeSilenceJob?.cancel()
+        handsFreeSilenceJob = null
+        handsFreeJob?.cancel()
+        handsFreeJob = null
+        runCatching { handsFreeTranscriber.cancelTranscriptionSession() }
+    }
+
+    fun startHandsFreeListening() {
+        if (!handsFreeActive || !isVisible || !AppForegroundState.isForeground.value) return
+        handsFreePhase = "listening"
+        handsFreeLatestPartial = ""
+        handsFreeSilenceJob?.cancel()
+        var dispatched = false
+
+        fun sendUtterance(rawUtterance: String) {
+            val clean = rawUtterance.trim()
+            if (dispatched || !handsFreeActive || !HandsFreeVoiceRules.isValidUtteranceToSend(clean)) return
+            dispatched = true
+            handsFreeSilenceJob?.cancel()
+            runCatching { handsFreeTranscriber.cancelTranscriptionSession() }
+            handsFreeJob?.cancel()
+            handsFreeJob = scope.launch {
+                handsFreePhase = "thinking"
+                if (HandsFreeVoiceRules.shouldPersistTranscript(MyraaAgentMonitor.saveVoiceTranscript.value)) {
+                    MyraaAgentMonitor.appendTranscript("user", clean)
+                }
+                val hasKey = MyraaApiFallbackManager.refreshPoolCount(context) > 0 ||
+                    MyraaNativeBridge.readSavedGeminiKey(context).isNotBlank()
+                handsFreePhase = "speaking"
+                val replyText = if (hasKey) {
+                    val res = MyraaStreamingVoice.runStreamingTurnAndSpeak(context, clean)
+                    val out = res.fullReply.ifBlank { MyraaAgentMonitor.toSpokenSummary() }
+                    if (!res.ok || res.streamedSentences == 0) {
+                        MyraaVoiceRouter.speakSmart(context, out, wait = true)
+                    }
+                    out
+                } else {
+                    val fallback = MyraaAgentMonitor.toSpokenSummary()
+                    MyraaVoiceRouter.speakSmart(context, fallback, wait = true)
+                    fallback
+                }
+                if (HandsFreeVoiceRules.shouldPersistTranscript(MyraaAgentMonitor.saveVoiceTranscript.value)) {
+                    MyraaAgentMonitor.appendTranscript("model", replyText)
+                }
+                if (handsFreeActive && isVisible && AppForegroundState.isForeground.value && isActive) {
+                    delay(350L)
+                    startHandsFreeListening()
+                } else {
+                    handsFreePhase = "idle"
+                }
+            }
+        }
+
+        handsFreeTranscriber.startTranscriptionSession(
+            scope = scope,
+            onPartialText = { partial ->
+                if (partial.isNotBlank() && handsFreeActive && !dispatched) {
+                    handsFreeLatestPartial = partial
+                    handsFreeSilenceJob?.cancel()
+                    handsFreeSilenceJob = scope.launch {
+                        delay(HandsFreeVoiceRules.DEFAULT_SILENCE_AUTO_SEND_MS)
+                        if (!dispatched && handsFreeActive) {
+                            sendUtterance(handsFreeLatestPartial)
+                        }
+                    }
+                }
+            },
+            onFinalText = { finalTxt ->
+                val picked = finalTxt.ifBlank { handsFreeLatestPartial }
+                if (picked.isNotBlank()) sendUtterance(picked)
+            },
+            onError = { errMsg ->
+                if (handsFreeActive && !dispatched) {
+                    if (errMsg.contains("permission", ignoreCase = true)) {
+                        stopHandsFreeLoop()
+                        AppToastHelper.showToast("माइक अनुमति ज़रूरी है।", ChatToastType.ERROR)
+                    }
+                }
+            }
+        )
+    }
+
+    LaunchedEffect(isVisible, appInForeground) {
+        if ((!isVisible || !appInForeground) && handsFreeActive) {
+            stopHandsFreeLoop()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { stopHandsFreeLoop() }
+    }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         pendingPermCallback?.invoke(granted)
@@ -391,7 +505,7 @@ fun MyraaAssistantScreen(
 
                 Spacer(Modifier.width(5.dp))
 
-                // Speak filter cycle button: Important -> All -> Off
+                // Speak filter cycle button: Quiet -> Imp -> All -> Off
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
@@ -1249,8 +1363,39 @@ fun MyraaAssistantScreen(
                         }
                     }
 
-                    // Live Conversation Transcript Log
-                    if (transcriptHistory.isNotEmpty()) {
+                    // Live Conversation Transcript Log (hidden in Voice-Only Clean Mode to save RAM/storage)
+                    if (!saveVoiceTranscript) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.04f))
+                                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Voice-Only Clean Mode · लाइव ऑटो-टाइपिंग बंद है",
+                                color = Color.White.copy(alpha = 0.72f),
+                                fontSize = 10.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "टेक्स्ट सेव करें",
+                                color = HudCyan,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(HudCyan.copy(alpha = 0.14f))
+                                    .clickable {
+                                        MyraaAgentMonitor.setSaveVoiceTranscript(context, true)
+                                        AppToastHelper.showToast("चैट में वॉइस टेक्स्ट सेव ON", ChatToastType.INFO)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    } else if (transcriptHistory.isNotEmpty()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1262,6 +1407,17 @@ fun MyraaAssistantScreen(
                         ) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("LIVE TRANSCRIPT LOG (${transcriptHistory.size})", color = HudCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                Text(
+                                    text = "बंद करें",
+                                    color = HudAmber,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier
+                                        .padding(end = 8.dp)
+                                        .clickable {
+                                            MyraaAgentMonitor.setSaveVoiceTranscript(context, false)
+                                            AppToastHelper.showToast("Voice-Only Clean Mode ON", ChatToastType.INFO)
+                                        }
+                                )
                                 Text(
                                     text = "Clear",
                                     color = HudRed,
@@ -1816,6 +1972,109 @@ fun MyraaAssistantScreen(
                         fontSize = 10.sp
                     )
                 }
+            }
+        }
+
+        // Compact Bottom Hands-Free Voice-Only Clean Bar (static glow, zero live auto-typing text)
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .clip(RoundedCornerShape(50))
+                .background(HudBg)
+                .border(
+                    1.dp,
+                    if (handsFreeActive) HudGreen.copy(alpha = 0.72f) else HudBorder,
+                    RoundedCornerShape(50)
+                )
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (handsFreeActive) HudGreen.copy(alpha = 0.24f) else HudCyan.copy(alpha = 0.16f))
+                    .border(
+                        1.dp,
+                        if (handsFreeActive) HudGreen.copy(alpha = 0.8f) else HudCyan.copy(alpha = 0.6f),
+                        CircleShape
+                    )
+                    .clickable {
+                        if (handsFreeActive) {
+                            MyraaVoiceRouter.oneTapBargeIn()
+                            stopHandsFreeLoop()
+                            AppToastHelper.showToast("Hands-Free Voice बंद", ChatToastType.INFO)
+                        } else {
+                            MyraaVoiceRouter.oneTapBargeIn()
+                            val begin = {
+                                handsFreeActive = true
+                                startHandsFreeListening()
+                            }
+                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                begin()
+                            } else {
+                                pendingPermCallback = { granted ->
+                                    if (granted) begin()
+                                    else AppToastHelper.showToast("माइक अनुमति ज़रूरी है।", ChatToastType.ERROR)
+                                }
+                                permLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (handsFreeActive) Icons.Default.Stop else Icons.Default.Mic,
+                    contentDescription = "Hands-Free Voice Loop",
+                    tint = if (handsFreeActive) HudGreen else HudCyan,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Column {
+                Text(
+                    text = HandsFreeVoiceRules.statusLabelHi(handsFreePhase),
+                    color = if (handsFreeActive) HudGreen else Color.White,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+                Text(
+                    text = "2s चुप्पी → ऑटो-सेंड",
+                    color = Color.White.copy(alpha = 0.62f),
+                    fontSize = 9.sp,
+                    maxLines = 1
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (saveVoiceTranscript) HudCyan.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f))
+                    .border(
+                        1.dp,
+                        if (saveVoiceTranscript) HudCyan.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.18f),
+                        RoundedCornerShape(50)
+                    )
+                    .clickable {
+                        val next = !saveVoiceTranscript
+                        MyraaAgentMonitor.setSaveVoiceTranscript(context, next)
+                        AppToastHelper.showToast(
+                            if (next) "चैट में टेक्स्ट सेव ON" else "Voice-Only Clean Mode ON",
+                            ChatToastType.INFO
+                        )
+                    }
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (saveVoiceTranscript) "सेव: ON" else "सेव: OFF",
+                    color = if (saveVoiceTranscript) HudCyan else Color.White.copy(alpha = 0.72f),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
 

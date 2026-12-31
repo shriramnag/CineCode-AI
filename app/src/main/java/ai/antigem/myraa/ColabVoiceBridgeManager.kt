@@ -31,6 +31,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -279,6 +280,9 @@ object ColabVoiceBridgeManager {
     private val _badgeFlow = MutableStateFlow("OFF")
     val badgeFlow: StateFlow<String> = _badgeFlow.asStateFlow()
 
+    private val _progressFlow = MutableStateFlow("")
+    val progressFlow: StateFlow<String> = _progressFlow.asStateFlow()
+
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -360,11 +364,13 @@ object ColabVoiceBridgeManager {
     suspend fun testConnection(rawUrl: String): ConnectionResult = withContext(Dispatchers.IO) {
         val baseUrl = ColabVoiceBridgeRules.normalizeBaseUrl(rawUrl)
         if (!ColabVoiceBridgeRules.isValidHttpsUrl(baseUrl)) {
+            _progressFlow.value = ""
             return@withContext ConnectionResult(
                 ok = false,
                 messageHi = "कृपया पहले सही https://...gradio.live लिंक पेस्ट करें।"
             )
         }
+        _progressFlow.value = "Colab सर्वर से संपर्क किया जा रहा है..."
         val probes = listOf(
             "$baseUrl/gradio_api/info" to true,
             "$baseUrl/config" to true,
@@ -383,6 +389,7 @@ object ColabVoiceBridgeManager {
                         } else {
                             "Colab लिंक सक्रिय है (HTTP $code)। अब आप ऑडियो जेनरेशन के लिए स्क्रिप्ट भेज सकते हैं।"
                         }
+                        _progressFlow.value = "सक्रिय (HTTP $code)"
                         ConnectionResult(ok = true, messageHi = msg, hasApiInfo = isApiProbe)
                     } else {
                         lastError = "HTTP $code"
@@ -463,8 +470,10 @@ object ColabVoiceBridgeManager {
             return@withContext "ऑडियो बनाने के लिए स्क्रिप्ट खाली है।\n\n${ColabVoiceBridgeRules.buildShutdownReminderHi()}"
         }
 
+        _progressFlow.value = "स्क्रिप्ट साफ़ की जा रही है..."
         val cleaned = ColabVoiceBridgeRules.cleanScriptForColab(rawScript)
         val normalized = MyraaHindiNormalizer.normalizeForTts(cleaned).ifBlank { cleaned }
+        _progressFlow.value = "Colab पर ऑडियो अनुरोध भेजा जा रहा है..."
         val fileNameMp3 = ColabVoiceBridgeRules.sanitizeOutputFileName(
             requestedName = requestedTitle.ifBlank { null },
             scriptText = rawScript,
@@ -503,6 +512,7 @@ object ColabVoiceBridgeManager {
                             outFile.outputStream().use { output -> input.copyTo(output) }
                         }
                         if (outFile.exists() && outFile.length() > 128L) {
+                            _progressFlow.value = "ऑडियो सेव पूरा · Colab GPU बंद करना न भूलें"
                             return@use buildString {
                                 appendLine("✅ ऑडियो सेव हो गया: ${outFile.absolutePath} (${outFile.length()} bytes)")
                                 appendLine("वॉइस प्रोफ़ाइल: ${cfg.voiceProfileName}")
@@ -587,6 +597,7 @@ fun ColabVoiceBridgeDialog(
     var isError by remember { mutableStateOf(false) }
 
     val scroll = rememberScrollState()
+    val liveProgress by ColabVoiceBridgeManager.progressFlow.collectAsState()
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -774,10 +785,11 @@ fun ColabVoiceBridgeDialog(
                     )
                 }
 
-                if (statusText.isNotBlank()) {
-                    val tone = if (isError) CinemaUiPalette.Red else CinemaUiPalette.Green
+                if (statusText.isNotBlank() || liveProgress.isNotBlank()) {
+                    val shownText = statusText.ifBlank { liveProgress }
+                    val tone = if (isError && statusText.isNotBlank()) CinemaUiPalette.Red else CinemaUiPalette.Green
                     Text(
-                        text = statusText,
+                        text = shownText,
                         color = tone,
                         fontSize = 11.sp,
                         modifier = Modifier

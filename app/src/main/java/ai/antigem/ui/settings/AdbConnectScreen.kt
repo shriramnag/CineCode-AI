@@ -124,6 +124,50 @@ private fun AdbSection(cardBg: Color, cardBorder: BorderStroke) {
     run {
         StatusCard(state, cardBg, cardBorder)
 
+        // One-Tap ADB Install + Wireless Debugging Auto-Connect (explicit user tap only)
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = cardBg),
+            border = cardBorder
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("वन-टैप ADB Connect", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Hint("यदि adb नहीं है तो अपने आप इंस्टॉल करेगा और पहले से पेयर्ड Wireless Debugging पोर्ट पर ऑटो-कनेक्ट करेगा।")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        enabled = !state.installing && state.busy == null && connected == null,
+                        onClick = { AdbConnectManager.oneTapInstallAndAutoConnect(context) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Outlined.Bolt, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            when {
+                                connected != null -> "जुड़ा हुआ है"
+                                state.installing -> "इंस्टॉल जारी..."
+                                state.busy != null -> "कनेक्ट जारी..."
+                                else -> "इंस्टॉल + ऑटो-कनेक्ट"
+                            }
+                        )
+                    }
+                    if (!wirelessOn && AdbConnectManager.isWirelessDebuggingSupported()) {
+                        OutlinedButton(
+                            onClick = { AdbConnectManager.openWirelessDebuggingSettings(context) }
+                        ) {
+                            Text("Wireless खोलें")
+                        }
+                    }
+                }
+            }
+        }
+
         state.message?.let { msg ->
             Surface(
                 shape = RoundedCornerShape(12.dp),

@@ -493,6 +493,38 @@ object AdbConnectManager {
         connectJob = scope.launch { connectNow(port, quiet = false) }
     }
 
+    /**
+     * Explicit user-triggered One-Tap ADB Connect:
+     * 1) Installs `adb` (`android-tools`) only if missing.
+     * 2) Discovers the already-paired Wireless debugging port over mDNS and auto-connects.
+     * 3) Reports honest Hindi guidance if Wireless debugging is OFF or not paired yet.
+     */
+    fun oneTapInstallAndAutoConnect(context: Context) {
+        if (_state.value.busy != null || _state.value.installing) return
+        connectJob = scope.launch {
+            if (_state.value.adbInstalled != true) {
+                _state.update { it.copy(busy = "adb इंस्टॉल हो रहा है...") }
+                installAdb()
+                installJob?.join()
+                refreshNow()
+                if (_state.value.adbInstalled != true) {
+                    _state.update { it.copy(busy = null) }
+                    report("adb इंस्टॉल पूरा नहीं हो सका। ऊपर लॉग देखें।", isError = true)
+                    return@launch
+                }
+            }
+            if (!remote && isWirelessDebuggingSupported() && !isWirelessDebuggingOn(context)) {
+                _state.update { it.copy(busy = null) }
+                report("adb तैयार है! अब Wireless Debugging चालू करें (पहले पेयर नहीं किया हो तो एक बार पेयर करें)।", isError = true)
+                return@launch
+            }
+            val ok = connectNow(port = null, quiet = false)
+            if (ok) {
+                report("वन-टैप ADB Connect सफल! फ़ोन Wireless Debugging से जुड़ गया।")
+            }
+        }
+    }
+
     private var connectJob: Job? = null
 
     /** Stops a running search/connect (for example the Wireless debugging port search) right away. */

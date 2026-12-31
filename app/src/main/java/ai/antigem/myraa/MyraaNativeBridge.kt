@@ -1231,7 +1231,7 @@ class MyraaNativeBridge(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
+    private val http = OkHttpClient.Builder().pingInterval(15, TimeUnit.SECONDS).build()
     private val confirmations = ConcurrentHashMap<String, PendingConfirmation>()
 
     private var webViewRef = WeakReference<WebView?>(null)
@@ -1243,11 +1243,17 @@ class MyraaNativeBridge(
     @Volatile private var lastSetupEnrichedPrompt: String = ""
     @Volatile private var lastSetupTools: JSONArray = JSONArray()
     @Volatile private var reconnectAttempt = 0
+    @Volatile private var lastCloseCode = 0
+    @Volatile private var lastSocketSendMs = 0L
     private var reconnectRunnable: Runnable? = null
+    private var keepAliveRunnable: Runnable? = null
     private val recentTranscripts = ArrayDeque<String>()
     private var geminiSetupTimeout: Runnable? = null
     private var liveEventJob: kotlinx.coroutines.Job? = null
-    private val reconnectBackoffMs = longArrayOf(1_000L, 2_000L, 4_000L, 8_000L, 12_000L)
+    // 50ms of silent 16kHz PCM16 mono (~1.6KB) sent only when idle >=25s to stop Error 1005 drops.
+    private val silentKeepAliveB64 by lazy {
+        Base64.encodeToString(ByteArray(1_600), Base64.NO_WRAP)
+    }
 
     init {
         startLiveEventRelay()
@@ -1257,6 +1263,7 @@ class MyraaNativeBridge(
         liveEventJob?.cancel()
         liveEventJob = scope.launch {
             MyraaAgentMonitor.liveEvents.collect { ev ->
+                if (!MyraaAgentMonitor.shouldRelayLiveEvent(ev.kind)) return@collect
                 val ws = geminiSocket
                 if (ws != null && geminiReady) {
                     val shouldSpeakNow = MyraaAgentMonitor.shouldAutoSpeakEvent(ev.kind)
@@ -1269,7 +1276,9 @@ class MyraaNativeBridge(
                             .put("turns", JSONArray().put(turn))
                             .put("turnComplete", shouldSpeakNow)
                     )
-                    runCatching { ws.send(payload.toString()) }
+                    if (runCatching { ws.send(payload.toString()) }.getOrDefault(false)) {
+                        lastSocketSendMs = System.currentTimeMillis()
+                    }
                 }
             }
         }
@@ -1474,12 +1483,13 @@ class MyraaNativeBridge(
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     if (geminiSocket !== webSocket) return
                     webSocket.send(setupMessage)
+                    lastSocketSendMs = System.currentTimeMillis()
                     cancelSetupTimeout()
                     geminiSetupTimeout = Runnable {
                         if (geminiSocket === webSocket && !geminiReady) {
                             geminiSocket = null
                             webSocket.cancel()
-                            if (!userStoppedGemini && scheduleGeminiReconnect("setup timeout")) {
+                            if (!userStoppedGemini && scheduleGeminiReconnect("setup timeout", closeCode = 1005)) {
                                 return@Runnable
                             }
                             emitError("Gemini Live setup timed out. Check the network and tap ON again.", "TIMEOUT")
@@ -1504,31 +1514,43 @@ class MyraaNativeBridge(
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                     if (geminiSocket !== webSocket) return
                     cancelSetupTimeout()
+                    stopKeepAliveLoop()
                     geminiReady = false
                     MyraaAgentMonitor.isGeminiLiveConnected = false
                     geminiSocket = null
-                    if (userStoppedGemini || code == 1000) return
-                    if (code != 1008 && scheduleGeminiReconnect("closed $code")) return
+                    lastCloseCode = code
+                    if (userStoppedGemini || code == MyraaReconnectRules.CLOSE_NORMAL) return
+                    if (MyraaReconnectRules.shouldRetryCloseCode(code, userStoppedGemini, reconnectAttempt) &&
+                        scheduleGeminiReconnect("closed $code", closeCode = code)
+                    ) return
                     emitError(
-                        "Gemini Live closed ($code). Try again or open API Setup.",
-                        if (code == 1008) "INVALID_API_KEY" else "LIVE_CLOSED"
+                        if (code == MyraaReconnectRules.CLOSE_POLICY_INVALID_KEY) {
+                            "Google rejected the saved Gemini API key. Update or test it in API Setup."
+                        } else {
+                            MyraaReconnectRules.gaveUpMessageHi(code)
+                        },
+                        if (code == MyraaReconnectRules.CLOSE_POLICY_INVALID_KEY) "INVALID_API_KEY" else "LIVE_CLOSED"
                     )
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     if (geminiSocket !== webSocket) return
                     cancelSetupTimeout()
+                    stopKeepAliveLoop()
                     geminiReady = false
                     MyraaAgentMonitor.isGeminiLiveConnected = false
                     geminiSocket = null
-                    val code = response?.code ?: 0
+                    val code = response?.code ?: MyraaReconnectRules.CLOSE_NO_STATUS_1005
+                    lastCloseCode = code
                     val isAuth = code == 401 || code == 403
-                    if (!userStoppedGemini && !isAuth && scheduleGeminiReconnect("network ${t.javaClass.simpleName}")) {
+                    if (MyraaReconnectRules.shouldRetryFailure(userStoppedGemini, isAuth, reconnectAttempt) &&
+                        scheduleGeminiReconnect("network ${t.javaClass.simpleName}", closeCode = code)
+                    ) {
                         return
                     }
                     emitError(
                         if (isAuth) "Google rejected the saved Gemini API key. Update or test it in API Setup."
-                        else "Gemini Live connection failed. Check internet and try again.",
+                        else MyraaReconnectRules.gaveUpMessageHi(code),
                         if (isAuth) "INVALID_API_KEY" else "NETWORK"
                     )
                 }
@@ -1547,14 +1569,24 @@ class MyraaNativeBridge(
         }
     }
 
-    private fun scheduleGeminiReconnect(reason: String, immediate: Boolean = false): Boolean {
+    private fun scheduleGeminiReconnect(
+        reason: String,
+        immediate: Boolean = false,
+        closeCode: Int = lastCloseCode
+    ): Boolean {
         if (userStoppedGemini || lastSetupApiKey.isEmpty() || lastSetupEnrichedPrompt.isBlank()) return false
-        if (reconnectAttempt >= reconnectBackoffMs.size) return false
+        if (reconnectAttempt >= MyraaReconnectRules.MAX_RECONNECT_ATTEMPTS) return false
         cancelReconnectTimer()
-        val delayMs = if (immediate) 250L else reconnectBackoffMs[reconnectAttempt]
+        stopKeepAliveLoop()
+        val attemptIdx = reconnectAttempt
+        val delayMs = MyraaReconnectRules.delayMsForAttempt(attemptIdx, immediate)
+        val dropHandle = MyraaReconnectRules.shouldDropStaleResumeHandle(attemptIdx, closeCode)
+        if (dropHandle) resumeHandle = null
         reconnectAttempt += 1
-        Log.i(TAG, "Scheduling Gemini Live reconnect #$reconnectAttempt in ${delayMs}ms ($reason)")
+        val statusMsg = MyraaReconnectRules.reconnectingMessageHi(reconnectAttempt, closeCode)
+        Log.i(TAG, "Scheduling Gemini Live reconnect #$reconnectAttempt/${MyraaReconnectRules.MAX_RECONNECT_ATTEMPTS} in ${delayMs}ms ($reason, dropHandle=$dropHandle)")
         emitStatus("reconnecting")
+        emitEvent("geminiMessage", JSONObject().put("type", "info").put("message", statusMsg))
         reconnectRunnable = Runnable {
             reconnectRunnable = null
             if (userStoppedGemini || lastSetupApiKey.isEmpty()) return@Runnable
@@ -1569,6 +1601,35 @@ class MyraaNativeBridge(
             )
         }.also { mainHandler.postDelayed(it, delayMs) }
         return true
+    }
+
+    private fun startKeepAliveLoop() {
+        stopKeepAliveLoop()
+        val task = object : Runnable {
+            override fun run() {
+                if (userStoppedGemini || !geminiReady) return
+                val now = System.currentTimeMillis()
+                if (MyraaReconnectRules.shouldSendKeepAlive(
+                        isReady = geminiReady,
+                        userStopped = userStoppedGemini,
+                        isForeground = AppForegroundState.isForeground.value,
+                        nowMs = now,
+                        lastOutboundMs = lastSocketSendMs
+                    )
+                ) {
+                    sendRealtime("audio/pcm;rate=16000", silentKeepAliveB64)
+                    Log.d(TAG, "Sent 27s silent keep-alive ping to prevent 1005 drop")
+                }
+                mainHandler.postDelayed(this, MyraaReconnectRules.KEEP_ALIVE_INTERVAL_MS)
+            }
+        }
+        keepAliveRunnable = task
+        mainHandler.postDelayed(task, MyraaReconnectRules.KEEP_ALIVE_INTERVAL_MS)
+    }
+
+    private fun stopKeepAliveLoop() {
+        keepAliveRunnable?.let { mainHandler.removeCallbacks(it) }
+        keepAliveRunnable = null
     }
 
     private fun cancelReconnectTimer() {
@@ -1653,8 +1714,11 @@ class MyraaNativeBridge(
                 val wasReconnect = reconnectAttempt > 0
                 val hadResumeHandle = !resumeHandle.isNullOrBlank()
                 reconnectAttempt = 0
+                lastCloseCode = 0
+                lastSocketSendMs = System.currentTimeMillis()
                 geminiReady = true
                 MyraaAgentMonitor.isGeminiLiveConnected = true
+                startKeepAliveLoop()
                 emitStatus("connected")
                 // If session resumed without server handle, quietly inject last 4 lines so MYRAA keeps context
                 if (wasReconnect && !hadResumeHandle) {
@@ -2313,7 +2377,9 @@ class MyraaNativeBridge(
         runCatching {
             val chunk = JSONObject().put("mimeType", mime).put("data", b64)
             val field = if (mime.startsWith("audio/")) "audio" else "video"
-            ws.send(JSONObject().put("realtimeInput", JSONObject().put(field, chunk)).toString())
+            if (ws.send(JSONObject().put("realtimeInput", JSONObject().put(field, chunk)).toString())) {
+                lastSocketSendMs = System.currentTimeMillis()
+            }
         }
     }
 
@@ -2325,8 +2391,10 @@ class MyraaNativeBridge(
     private fun stopGeminiInternal() {
         userStoppedGemini = true
         reconnectAttempt = 0
+        lastCloseCode = 0
         resumeHandle = null
         cancelReconnectTimer()
+        stopKeepAliveLoop()
         cancelSetupTimeout()
         synchronized(recentTranscripts) { recentTranscripts.clear() }
         geminiReady = false
@@ -2350,7 +2418,16 @@ class MyraaNativeBridge(
             }
         }
         MyraaAgentMonitor.appendTranscript(role, text)
-        emitEvent("geminiMessage", JSONObject().put("type", "transcription").put("role", role).put("text", text))
+        if (HandsFreeVoiceRules.shouldDisplayLiveTyping(MyraaAgentMonitor.saveVoiceTranscript.value)) {
+            emitEvent("geminiMessage", JSONObject().put("type", "transcription").put("role", role).put("text", text))
+        } else {
+            emitEvent(
+                "geminiMessage",
+                JSONObject()
+                    .put("type", "voiceState")
+                    .put("state", if (role == "user") "listening" else "speaking")
+            )
+        }
     }
 
     private fun emitError(message: String, code: String) =

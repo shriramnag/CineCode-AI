@@ -482,7 +482,7 @@ class MyraaBackgroundService : Service() {
             fun bumpSilenceTimer() {
                 silenceWatcher?.cancel()
                 silenceWatcher = captureScope.launch {
-                    delay(1700L)
+                    delay(HandsFreeVoiceRules.DEFAULT_SILENCE_AUTO_SEND_MS)
                     if (!result.isCompleted) {
                         transcriber.stopTranscriptionSession { tail ->
                             result.complete(tail.ifBlank { latest }.trim())
