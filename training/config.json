@@ -42,7 +42,7 @@
   "output_dir": "training/output/shiv-ai-qlora-adapter",
   "save_targets": {
     "google_drive_dir": "/content/drive/MyDrive/CineCode_AI_Models/shiv-ai-qlora-adapter",
-    "huggingface_repo_id": "Shriramnag/CineCode-AI-4bit-LoRA",
+    "huggingface_repo_id": "Shriram1/CineCode-AI-4bit-LoRA",
     "huggingface_private": true
   },
   "cleanup_on_finish": {
