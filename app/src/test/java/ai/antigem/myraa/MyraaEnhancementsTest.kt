@@ -173,8 +173,8 @@ class MyraaEnhancementsTest {
         assertEquals(1.1f, MyraaAgentMonitor.clampTtsRate(1.1f), 0.001f)
 
         MyraaAgentMonitor.clearTranscript()
-        MyraaAgentMonitor.appendTranscript("user", "  Check   build status  ", nowMs = 1000L)
-        MyraaAgentMonitor.appendTranscript("model", "Build pass ho gaya!", nowMs = 1500L)
+        MyraaAgentMonitor.appendTranscript("user", "  Check   build status  ", nowMs = 1000L, force = true)
+        MyraaAgentMonitor.appendTranscript("model", "Build pass ho gaya!", nowMs = 1500L, force = true)
         val entries = MyraaAgentMonitor.transcriptHistory.value
         assertEquals(2, entries.size)
         assertEquals("Check build status", entries[0].text)

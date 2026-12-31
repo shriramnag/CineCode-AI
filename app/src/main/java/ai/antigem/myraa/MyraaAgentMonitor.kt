@@ -57,6 +57,8 @@ object MyraaAgentMonitor {
     private const val PREFS_NAME = "cinecode_myraa_prefs"
     private const val PREF_AUTO_ANNOUNCE = "auto_announce_enabled"
     private const val PREF_SPEAK_FILTER = "speak_filter_mode"
+    private const val PREF_QUIET_DEFAULT_APPLIED = "quiet_default_applied_v1"
+    private const val PREF_SAVE_VOICE_TRANSCRIPT = "save_voice_transcript"
     private const val PREF_LANGUAGE_MODE = "language_mode"
     private const val PREF_BACKGROUND_MODE = "background_mode_enabled"
     private const val PREF_FLOATING_BUBBLE = "floating_bubble_enabled"
@@ -87,13 +89,14 @@ object MyraaAgentMonitor {
     )
 
     enum class SpeakFilterMode(val id: String, val label: String) {
+        QUIET("quiet", "Quiet"),
         IMPORTANT("important", "Imp"),
         ALL("all", "All"),
         OFF("off", "Off");
 
         companion object {
             fun fromId(raw: String?): SpeakFilterMode =
-                entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: IMPORTANT
+                entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: QUIET
         }
     }
 
@@ -214,8 +217,12 @@ object MyraaAgentMonitor {
     private val _liveEvents = MutableSharedFlow<LiveEvent>(extraBufferCapacity = 24)
     val liveEvents: SharedFlow<LiveEvent> = _liveEvents.asSharedFlow()
 
-    private val _speakFilterMode = MutableStateFlow(SpeakFilterMode.IMPORTANT)
+    private val _speakFilterMode = MutableStateFlow(SpeakFilterMode.QUIET)
     val speakFilterMode: StateFlow<SpeakFilterMode> = _speakFilterMode.asStateFlow()
+
+    /** Voice-Only Clean Mode: OFF by default so live auto-typing does not bloat RAM/storage. */
+    private val _saveVoiceTranscript = MutableStateFlow(false)
+    val saveVoiceTranscript: StateFlow<Boolean> = _saveVoiceTranscript.asStateFlow()
 
     private val _autoAnnounceEnabled = MutableStateFlow(true)
     val autoAnnounceEnabled: StateFlow<Boolean> = _autoAnnounceEnabled.asStateFlow()
@@ -279,6 +286,9 @@ object MyraaAgentMonitor {
     @Volatile
     private var lastObservedStatusKey: String = ""
 
+    @Volatile
+    private var lastStartedTaskKey: String = ""
+
     private val timerDurationRegex = Regex("""(\d+)\s*(second|sec|seconds|s|minute|min|minutes|सेकंड|मिनट)\b""", RegexOption.IGNORE_CASE)
 
     fun ensureStarted(context: Context? = null) {
@@ -289,16 +299,24 @@ object MyraaAgentMonitor {
             val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs = sp
             val legacyAuto = sp.getBoolean(PREF_AUTO_ANNOUNCE, true)
+            val quietMigrated = sp.getBoolean(PREF_QUIET_DEFAULT_APPLIED, false)
             val savedFilter = sp.getString(PREF_SPEAK_FILTER, null)
-            val resolvedFilter = if (savedFilter != null) {
+            val resolvedFilter = if (!quietMigrated) {
+                sp.edit()
+                    .putBoolean(PREF_QUIET_DEFAULT_APPLIED, true)
+                    .putString(PREF_SPEAK_FILTER, if (legacyAuto) SpeakFilterMode.QUIET.id else SpeakFilterMode.OFF.id)
+                    .apply()
+                if (legacyAuto) SpeakFilterMode.QUIET else SpeakFilterMode.OFF
+            } else if (savedFilter != null) {
                 SpeakFilterMode.fromId(savedFilter)
             } else if (legacyAuto) {
-                SpeakFilterMode.IMPORTANT
+                SpeakFilterMode.QUIET
             } else {
                 SpeakFilterMode.OFF
             }
             _speakFilterMode.value = resolvedFilter
             _autoAnnounceEnabled.value = resolvedFilter != SpeakFilterMode.OFF
+            _saveVoiceTranscript.value = sp.getBoolean(PREF_SAVE_VOICE_TRANSCRIPT, false)
             _languageMode.value = LanguageMode.fromId(sp.getString(PREF_LANGUAGE_MODE, LanguageMode.PURE_HINDI.id))
             _backgroundModeEnabled.value = sp.getBoolean(PREF_BACKGROUND_MODE, false)
             _floatingBubbleEnabled.value = sp.getBoolean(PREF_FLOATING_BUBBLE, false)
@@ -347,6 +365,7 @@ object MyraaAgentMonitor {
 
     fun setSpeakFilterMode(context: Context, mode: SpeakFilterMode) {
         obtainPrefs(context).edit()
+            .putBoolean(PREF_QUIET_DEFAULT_APPLIED, true)
             .putString(PREF_SPEAK_FILTER, mode.id)
             .putBoolean(PREF_AUTO_ANNOUNCE, mode != SpeakFilterMode.OFF)
             .apply()
@@ -354,11 +373,18 @@ object MyraaAgentMonitor {
         _autoAnnounceEnabled.value = mode != SpeakFilterMode.OFF
     }
 
+    fun setSaveVoiceTranscript(context: Context, enabled: Boolean) {
+        obtainPrefs(context).edit().putBoolean(PREF_SAVE_VOICE_TRANSCRIPT, enabled).apply()
+        _saveVoiceTranscript.value = enabled
+        if (!enabled) clearTranscript()
+    }
+
     fun cycleSpeakFilterMode(context: Context): SpeakFilterMode {
         val next = when (_speakFilterMode.value) {
+            SpeakFilterMode.QUIET -> SpeakFilterMode.IMPORTANT
             SpeakFilterMode.IMPORTANT -> SpeakFilterMode.ALL
             SpeakFilterMode.ALL -> SpeakFilterMode.OFF
-            SpeakFilterMode.OFF -> SpeakFilterMode.IMPORTANT
+            SpeakFilterMode.OFF -> SpeakFilterMode.QUIET
         }
         setSpeakFilterMode(context, next)
         return next
@@ -413,7 +439,8 @@ object MyraaAgentMonitor {
         _videoFormatPref.value = format
     }
 
-    fun appendTranscript(role: String, rawText: String, nowMs: Long = System.currentTimeMillis()) {
+    fun appendTranscript(role: String, rawText: String, nowMs: Long = System.currentTimeMillis(), force: Boolean = false) {
+        if (!force && !HandsFreeVoiceRules.shouldPersistTranscript(_saveVoiceTranscript.value)) return
         val clean = rawText.replace(Regex("""\s+"""), " ").trim()
         if (clean.isEmpty()) return
         synchronized(this) {
@@ -448,11 +475,31 @@ object MyraaAgentMonitor {
         )
     }
 
-    fun shouldAutoSpeakEvent(kind: String): Boolean {
-        return when (_speakFilterMode.value) {
-            SpeakFilterMode.OFF -> false
-            SpeakFilterMode.IMPORTANT -> kind == "completed" || kind == "failed" || kind == "error" || kind == "question"
-            SpeakFilterMode.ALL -> true
+    fun shouldAutoSpeakEvent(kind: String): Boolean =
+        QuietNarrationRules.shouldSpeak(_speakFilterMode.value.id, kind)
+
+    fun shouldRelayLiveEvent(kind: String): Boolean =
+        QuietNarrationRules.shouldRelayToLiveModel(_speakFilterMode.value.id, kind)
+
+    /** Announces task start once in Quiet Smart Narration mode (zero overlap during live calls). */
+    fun announceTaskStarted(taskKey: String, title: String) {
+        if (taskKey.isBlank() || taskKey == lastStartedTaskKey) return
+        lastStartedTaskKey = taskKey
+        val phrase = QuietNarrationRules.START_PHRASE_HI
+        _liveEvents.tryEmit(
+            LiveEvent(
+                kind = "started",
+                title = title.ifBlank { "Task" },
+                spokenText = phrase,
+                liveContextNote = "Task started: ${title.take(80)}. Speak concisely: $phrase"
+            )
+        )
+        if (!isGeminiLiveConnected && !MyraaVoiceRouter.isAgyLiveCallActive() && shouldAutoSpeakEvent("started")) {
+            appCtx?.let { ctx ->
+                scope.launch {
+                    MyraaVoiceRouter.speakSmart(ctx, phrase, wait = false)
+                }
+            }
         }
     }
 
@@ -1043,6 +1090,9 @@ object MyraaAgentMonitor {
         }
 
         val statusSummaryKey = if (curConv != null && (curActive || curBgActive || activeRunningTool != null || waitingTimerLabel != null)) {
+            if (curActive || curBgActive) {
+                announceTaskStarted("chat:${curConv.id}", curConv.title.ifBlank { "Task" })
+            }
             val activeStepHint = when {
                 editingNow.isNotEmpty() -> "edit:${editingNow.joinToString(",")}"
                 waitingTimerLabel != null -> "wait:${waitingTimerLabel.substringBefore('(').trim()}:${latestAgentNote.take(80)}"
@@ -1052,6 +1102,7 @@ object MyraaAgentMonitor {
             }
             "${curConv.id}|$activeStepHint"
         } else {
+            lastStartedTaskKey = ""
             ""
         }
         if (statusSummaryKey.isNotEmpty() && statusSummaryKey != lastObservedStatusKey) {
@@ -1213,19 +1264,24 @@ object MyraaAgentMonitor {
             remainingSteps = _snapshot.value.remainingItems
         )
         val eventKind = if (report.errorSummary != null) "failed" else "completed"
+        val finalSpoken = if (_speakFilterMode.value == SpeakFilterMode.QUIET) {
+            QuietNarrationRules.formatQuietSpokenText(eventKind, report.errorSummary.orEmpty())
+        } else {
+            spoken.trim()
+        }
         _liveEvents.tryEmit(
             LiveEvent(
                 kind = eventKind,
                 title = "${report.agent}: ${report.title}",
-                spokenText = spoken.trim(),
-                liveContextNote = liveNote
+                spokenText = finalSpoken,
+                liveContextNote = if (_speakFilterMode.value == SpeakFilterMode.QUIET) finalSpoken else liveNote
             )
         )
         // Auto-speak completion cleanly via Fola-matched free voice (never during an active live call).
         if (!isGeminiLiveConnected && !MyraaVoiceRouter.isAgyLiveCallActive() && shouldAutoSpeakEvent(eventKind)) {
             appCtx?.let { ctx ->
                 scope.launch {
-                    MyraaVoiceRouter.speakSmart(ctx, spoken.trim(), wait = false)
+                    MyraaVoiceRouter.speakSmart(ctx, finalSpoken, wait = false)
                 }
             }
         }
@@ -1246,6 +1302,7 @@ object MyraaAgentMonitor {
             put("isBackgroundWaiting", snap.isBackgroundWaiting)
             put("languageMode", _languageMode.value.id)
             put("speakFilterMode", _speakFilterMode.value.id)
+            put("saveVoiceTranscript", _saveVoiceTranscript.value)
             put("backgroundModeEnabled", _backgroundModeEnabled.value)
             put("floatingBubbleEnabled", _floatingBubbleEnabled.value)
             put("progressPercent", snap.progressPercent ?: JSONObject.NULL)
