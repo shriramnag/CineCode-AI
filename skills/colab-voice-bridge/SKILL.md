@@ -57,3 +57,8 @@ version: "1.0.0"
 
 1. **Google Colab में:** ऊपरी मेन्यू से **`Runtime → Disconnect and delete runtime`** पर क्लिक करके मुफ़्त **T4 GPU** सेशन तुरंत बंद करें (ताकि कोटा बर्बाद न हो)।
 2. **CineCode-AI ऐप में:** **`Settings → Colab Voice Bridge`** खोलकर **`ON / OFF`** स्विच को वापस **`OFF`** कर दें।
+
+---
+
+## जुड़ी हुई स्किल (स्क्रिप्ट व वॉइस डायरेक्शन)
+- हर चैनल के लिए ओरिजिनल, इंसानी लहज़े वाली और `[pause]/[pace]/[tone]/[SFX]/[BGM]` टैग्स से तैयार हिंदी स्क्रिप्ट लिखने के लिए पहले [skills/universal-script-and-voice-director/SKILL.md](../universal-script-and-voice-director/SKILL.md) पढ़ें।
