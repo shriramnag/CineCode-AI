@@ -21,6 +21,9 @@
   "max_seq_length": 1024,
   "per_device_train_batch_size": 2,
   "gradient_accumulation_steps": 4,
+  "save_steps": 50,
+  "save_total_limit": 2,
+  "auto_resume_from_hf": true,
   "lora": {
     "r": 16,
     "lora_alpha": 16,
@@ -39,7 +42,8 @@
   "output_dir": "training/output/shiv-ai-qlora-adapter",
   "save_targets": {
     "google_drive_dir": "/content/drive/MyDrive/CineCode_AI_Models/shiv-ai-qlora-adapter",
-    "huggingface_repo_id": ""
+    "huggingface_repo_id": "Shriramnag/CineCode-AI-4bit-LoRA",
+    "huggingface_private": true
   },
   "cleanup_on_finish": {
     "clear_temp_cache": true,
