@@ -2,7 +2,7 @@
 # निर्माता एवं ट्रेनर: श्री राम नाग (Shri Ram Nag)
 # उपयोग: ollama create shiv-ai -f Modelfile && ollama run shiv-ai
 
-FROM ./unsloth.Q4_K_M.gguf
+FROM ./Shiv-AI-CineCode-3B-Q4_K_M.gguf
 
 PARAMETER temperature 0.4
 PARAMETER top_p 0.9
