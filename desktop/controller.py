@@ -8,6 +8,7 @@ Uses Python standard library only (zero heavy dependencies, zero paid APIs).
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -46,6 +47,37 @@ def get_system_status() -> dict[str, Any]:
         "memory_loaded": MEMORY_FILE.exists(),
         "preferred_voice": memory.get("voice_preferences", {}).get("preferred_voice_name", "Shiv AI human realistic"),
         "human_in_the_loop_required": True,
+    }
+
+
+CJK_AND_FOREIGN_RE = re.compile(
+    r"[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff\uac00-\ud7af\u0600-\u06ff]+"
+)
+
+
+def sanitize_devanagari_output(raw_text: str) -> dict[str, Any]:
+    """
+    Lightweight post-process Devanagari filter for model outputs.
+    - Removes leftover Chinese/CJK/Japanese/Korean/Arabic characters
+    - Removes foreign loanword nuqta (keeps natural Hindi ड़/ढ़)
+    - Converts remaining digits (0-9 / ०-९) to pure Hindi words
+    """
+    removed_foreign = CJK_AND_FOREIGN_RE.findall(raw_text)
+    text = CJK_AND_FOREIGN_RE.sub("", raw_text)
+
+    try:
+        from dataset_builder import replace_digits_with_hindi_words, strip_nuqta
+
+        text = replace_digits_with_hindi_words(strip_nuqta(text))
+    except Exception:
+        text = re.sub(r"\s+", " ", text).strip()
+
+    text = re.sub(r"\s+([।,.?!])", r"\1", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return {
+        "cleaned_text": text,
+        "removed_foreign_count": sum(len(x) for x in removed_foreign),
+        "remaining_digits": len(re.findall(r"[0-9०-९]", text)),
     }
 
 
@@ -103,6 +135,10 @@ class DesktopControllerHandler(BaseHTTPRequestHandler):
                 max_chunk_chars=int(body.get("max_chunk_chars", 380)),
             )
             self._send_json(result)
+        elif self.path == "/api/sanitize":
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+            self._send_json(sanitize_devanagari_output(body.get("text", "")))
         else:
             self._send_json({"error": "Not Found"}, status=404)
 
