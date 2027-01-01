@@ -7,15 +7,15 @@
   ],
   "is_critical": false,
   "beta": {
-    "version_code": 341229,
-    "version_name": "2.0.9-beta.42",
+    "version_code": 341230,
+    "version_name": "2.0.9-beta.43",
     "changelog": [
+      "merge: autonomous multi-agent v1 (KikiVoice 2000-char -> Colab fallback, 4-role pipeline, GoalRunner, project_memory.json) into feature/myraa-integration",
       "merge: battery/heat fix, stuck Background cleanup, adaptive 6s/30s polling, bounded WakeLock & Single-Active Chat Focus",
       "merge: Error 1005 fix, Quiet Smart Narration, Hands-Free Voice-Only Mode, one-tap ADB Connect, and universal-script-and-voice-director SKILL.md",
       "merge: MYRAA natural Antigravity voice sync (22f4e86) into feature/myraa-integration",
       "merge: clean-room SafetyFloor, on-demand redacted ScreenReader, ExecutionControlGate, and VoiceApproval rules (d7f9d74)",
-      "fix(test,team): match fallback-first assertion and prefer longest specialist keyword match",
-      "feat(ai-providers,chat,team): Settings AI Providers ON/OFF toggles, FreeAI.com main-chat fallback, Active indicator, chat XML block strip fix, and live AI brain for all 12 Team Control Room agents (v2.0.9-beta.37)"
+      "fix(test,team): match fallback-first assertion and prefer longest specialist keyword match"
     ]
   }
 }
