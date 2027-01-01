@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.42 (beta) · 2027-01-01
+
+1. merge: battery/heat fix, stuck Background cleanup, adaptive 6s/30s polling, bounded WakeLock & Single-Active Chat Focus
+2. merge: Error 1005 fix, Quiet Smart Narration, Hands-Free Voice-Only Mode, one-tap ADB Connect, and universal-script-and-voice-director SKILL.md
+3. merge: MYRAA natural Antigravity voice sync (22f4e86) into feature/myraa-integration
+4. merge: clean-room SafetyFloor, on-demand redacted ScreenReader, ExecutionControlGate, and VoiceApproval rules (d7f9d74)
+5. fix(test,team): match fallback-first assertion and prefer longest specialist keyword match
+6. feat(ai-providers,chat,team): Settings AI Providers ON/OFF toggles, FreeAI.com main-chat fallback, Active indicator, chat XML block strip fix, and live AI brain for all 12 Team Control Room agents (v2.0.9-beta.37)
+
 ## 2.0.9-beta.41 (beta) · 2026-12-31
 
 1. merge: Error 1005 fix, Quiet Smart Narration, Hands-Free Voice-Only Mode, one-tap ADB Connect, and universal-script-and-voice-director SKILL.md
@@ -505,7 +514,7 @@ documentation as one text file, for AI tools: [llms-full.txt](https://antigem.gi
 
 1. CineCode-AI clean build: unmodified AntiGem 2.0.5 code with CineCode-AI app name, logo, and ai.cinecod package ID
 
-## 2.0.5 · 2026-12-31
+## 2.0.5 · 2027-01-01
 
 1. CineCode-AI v2.0.5 built on AntiGem 2.0.5 core (package ai.cinecod, native Termux relocation, CineCode-AI branding and logo)
 
