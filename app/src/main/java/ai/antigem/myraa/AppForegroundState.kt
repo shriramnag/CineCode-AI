@@ -19,6 +19,40 @@ object BatterySaverRules {
     const val STATIC_IDLE_DOT_ALPHA = 0.58f
     const val STATIC_GLOW_BORDER_ALPHA = 0.72f
     const val IDLE_SERVICE_POLL_MS = 750L
+    const val ACTIVE_MONITOR_POLL_MS = 1_800L
+    const val IDLE_MONITOR_POLL_MS = 6_000L
+    const val ACTIVE_GIT_CHECK_INTERVAL_MS = 10_000L
+    const val IDLE_GIT_CHECK_INTERVAL_MS = 30_000L
+    const val STALE_BACKGROUND_IDLE_MS = 60_000L
+    const val WAKE_LOCK_TIMEOUT_MS = 10L * 60L * 1000L
+
+    /** Adaptive monitor polling interval: calmer 6s when idle to cut CPU heat & battery drain. */
+    fun monitorPollIntervalMs(isActiveWork: Boolean): Long =
+        if (isActiveWork) ACTIVE_MONITOR_POLL_MS else IDLE_MONITOR_POLL_MS
+
+    /** Adaptive `git status` subprocess interval: avoids spawning git every 3s when idle. */
+    fun gitCheckIntervalMs(isActiveWork: Boolean): Long =
+        if (isActiveWork) ACTIVE_GIT_CHECK_INTERVAL_MS else IDLE_GIT_CHECK_INTERVAL_MS
+
+    /** Hold CPU WakeLock ONLY while wake-word listening or an active voice turn requires it. */
+    fun shouldHoldWakeLock(wakeWordEnabled: Boolean, voiceActive: Boolean): Boolean =
+        wakeWordEnabled || voiceActive
+
+    /**
+     * Suppresses stuck `AGY: Background...` / `Active` status when a chat already ended with a
+     * finished assistant reply (or an orphan stale tool flag older than 60s).
+     */
+    fun isStaleBackgroundState(
+        curActive: Boolean,
+        lastMsgIsFinishedAssistantReply: Boolean,
+        lastMsgHasRunningTool: Boolean,
+        hasActiveTimerCountdown: Boolean,
+        ageMs: Long
+    ): Boolean {
+        if (curActive || hasActiveTimerCountdown) return false
+        if (lastMsgIsFinishedAssistantReply && !lastMsgHasRunningTool) return true
+        return ageMs >= STALE_BACKGROUND_IDLE_MS
+    }
 
     /** Returns `0f` (calm static subtle glow) whenever infinite sweep animations are disabled. */
     fun glowPhaseFor(

@@ -41,4 +41,56 @@ class BatterySaverRulesTest {
         assertTrue(BatterySaverRules.shouldPostNotification("MYRAA ready", "MYRAA listening"))
         assertFalse(BatterySaverRules.shouldPostNotification("MYRAA ready", ""))
     }
+
+    @Test
+    fun adaptivePollingWakeLockAndStaleBackgroundGuardPreventHeat() {
+        assertEquals(1_800L, BatterySaverRules.monitorPollIntervalMs(isActiveWork = true))
+        assertEquals(6_000L, BatterySaverRules.monitorPollIntervalMs(isActiveWork = false))
+        assertEquals(10_000L, BatterySaverRules.gitCheckIntervalMs(isActiveWork = true))
+        assertEquals(30_000L, BatterySaverRules.gitCheckIntervalMs(isActiveWork = false))
+
+        assertFalse(BatterySaverRules.shouldHoldWakeLock(wakeWordEnabled = false, voiceActive = false))
+        assertTrue(BatterySaverRules.shouldHoldWakeLock(wakeWordEnabled = true, voiceActive = false))
+        assertTrue(BatterySaverRules.shouldHoldWakeLock(wakeWordEnabled = false, voiceActive = true))
+
+        // Finished reply with no running tool immediately clears stuck "Background" active state.
+        assertTrue(
+            BatterySaverRules.isStaleBackgroundState(
+                curActive = false,
+                lastMsgIsFinishedAssistantReply = true,
+                lastMsgHasRunningTool = false,
+                hasActiveTimerCountdown = false,
+                ageMs = 1_000L
+            )
+        )
+        // Active streaming or real timer countdown must never be suppressed.
+        assertFalse(
+            BatterySaverRules.isStaleBackgroundState(
+                curActive = true,
+                lastMsgIsFinishedAssistantReply = true,
+                lastMsgHasRunningTool = false,
+                hasActiveTimerCountdown = false,
+                ageMs = 120_000L
+            )
+        )
+        assertFalse(
+            BatterySaverRules.isStaleBackgroundState(
+                curActive = false,
+                lastMsgIsFinishedAssistantReply = false,
+                lastMsgHasRunningTool = true,
+                hasActiveTimerCountdown = true,
+                ageMs = 120_000L
+            )
+        )
+        // Orphan stale RUNNING flag clears after 60s.
+        assertTrue(
+            BatterySaverRules.isStaleBackgroundState(
+                curActive = false,
+                lastMsgIsFinishedAssistantReply = false,
+                lastMsgHasRunningTool = true,
+                hasActiveTimerCountdown = false,
+                ageMs = 65_000L
+            )
+        )
+    }
 }
