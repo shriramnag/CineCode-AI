@@ -7,7 +7,9 @@ Uses Python standard library only (zero heavy dependencies, zero paid APIs).
 
 from __future__ import annotations
 
+import ast
 import json
+import os
 import re
 import shutil
 import sys
@@ -22,11 +24,14 @@ MEMORY_FILE = SKILL_DIR / "project_memory.json"
 SKILL_FILE = SKILL_DIR / "SKILL.md"
 
 # Import shared lightweight helpers
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 if str(SKILL_DIR) not in sys.path:
     sys.path.insert(0, str(SKILL_DIR))
 if str(REPO_ROOT / "training") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "training"))
 
+from shiv_ai_client import ALLOWED_TOOLS, ShivAIClient  # noqa: E402
 from voice_router import split_hindi_script  # noqa: E402
 
 
@@ -46,8 +51,118 @@ def get_system_status() -> dict[str, Any]:
         "skill_loaded": SKILL_FILE.exists(),
         "memory_loaded": MEMORY_FILE.exists(),
         "preferred_voice": memory.get("voice_preferences", {}).get("preferred_voice_name", "Shiv AI human realistic"),
+        "model_providers": ["shiv-ai"],
+        "default_model": os.environ.get("MODEL_NAME", "shiv-ai"),
+        "default_base_url": os.environ.get("BASE_URL", "http://localhost:11434/v1"),
         "human_in_the_loop_required": True,
     }
+
+
+def _resolve_safe_path(raw_path: str, workspace_root: Path) -> Path:
+    root = workspace_root.resolve()
+    target = (root / raw_path).resolve()
+    target.relative_to(root)  # Raises ValueError on path traversal outside workspace
+    return target
+
+
+def execute_shiv_tool(
+    tool_name: str,
+    arguments: dict[str, Any],
+    workspace_root: Path | None = None,
+) -> dict[str, Any]:
+    """Safely execute whitelisted tool calls from Shiv AI inside workspace_root only."""
+    if tool_name not in ALLOWED_TOOLS:
+        return {"ok": False, "tool": tool_name, "error": f"अस्वीकृत टूल: {tool_name}"}
+
+    root = (workspace_root or REPO_ROOT).resolve()
+    try:
+        if tool_name == "sanitize_devanagari_output":
+            return {"ok": True, "tool": tool_name, "result": sanitize_devanagari_output(str(arguments.get("text", "")))}
+
+        rel_path = str(arguments.get("path") or arguments.get("file_path") or arguments.get("target") or "").strip()
+        if not rel_path:
+            return {"ok": False, "tool": tool_name, "error": "फ़ाइल का पाथ (path) खाली है।"}
+        target = _resolve_safe_path(rel_path, root)
+
+        if tool_name == "read_file":
+            if not target.exists():
+                return {"ok": False, "tool": tool_name, "error": f"फ़ाइल नहीं मिली: {rel_path}"}
+            return {"ok": True, "tool": tool_name, "path": rel_path, "content": target.read_text(encoding="utf-8")}
+
+        if tool_name == "write_file":
+            content = str(arguments.get("content", ""))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+            return {"ok": True, "tool": tool_name, "path": rel_path, "bytes": target.stat().st_size}
+
+        if tool_name == "edit_file":
+            if not target.exists():
+                return {"ok": False, "tool": tool_name, "error": f"फ़ाइल नहीं मिली: {rel_path}"}
+            src = target.read_text(encoding="utf-8")
+            old_text = str(arguments.get("target", ""))
+            new_text = str(arguments.get("replacement", ""))
+            if not old_text or old_text not in src:
+                return {"ok": False, "tool": tool_name, "error": "बदलने योग्य टेक्स्ट (target) फ़ाइल में नहीं मिला।"}
+            target.write_text(src.replace(old_text, new_text, 1), encoding="utf-8")
+            return {"ok": True, "tool": tool_name, "path": rel_path, "updated": True}
+
+        if tool_name == "run_test":
+            if not target.exists():
+                return {"ok": False, "tool": tool_name, "error": f"टेस्ट फ़ाइल नहीं मिली: {rel_path}"}
+            if target.suffix == ".py":
+                ast.parse(target.read_text(encoding="utf-8"), filename=str(target))
+                return {"ok": True, "tool": tool_name, "path": rel_path, "check": "ast_parse", "passed": True}
+            if target.suffix == ".json":
+                json.loads(target.read_text(encoding="utf-8"))
+                return {"ok": True, "tool": tool_name, "path": rel_path, "check": "json_validate", "passed": True}
+            return {"ok": True, "tool": tool_name, "path": rel_path, "check": "exists", "passed": True}
+    except ValueError:
+        return {"ok": False, "tool": tool_name, "error": "सुरक्षा रोक: वर्कस्पेस के बाहर की फ़ाइल तक पहुँच की अनुमति नहीं है।"}
+    except Exception as exc:
+        return {"ok": False, "tool": tool_name, "error": str(exc)}
+
+    return {"ok": False, "tool": tool_name, "error": "अज्ञात टूल त्रुटि"}
+
+
+def handle_shiv_agent_chat(
+    prompt: str,
+    base_url: str | None = None,
+    model_name: str = "shiv-ai",
+    execute_tools: bool = False,
+    workspace_root: Path | None = None,
+    client: ShivAIClient | None = None,
+) -> dict[str, Any]:
+    """
+    Main Shiv AI agent entrypoint:
+    - Connects through shiv_ai_client.py (default model 'shiv-ai', BASE_URL http://localhost:11434/v1)
+    - Routes valid JSON tool_call / plan_steps through execute_shiv_tool (when execute_tools=True)
+    - Returns plain Hindi text directly for regular chat
+    """
+    ai = client or ShivAIClient(base_url=base_url, model_name=model_name)
+    res = ai.chat(prompt)
+    if not res.ok:
+        return {"ok": False, "model": model_name, "error": res.error}
+
+    out: dict[str, Any] = {
+        "ok": True,
+        "model": ai.model_name,
+        "base_url": ai.base_url,
+        "text": res.text,
+        "tool_call": res.tool_call,
+        "plan_steps": res.plan_steps,
+        "tool_results": [],
+    }
+    if execute_tools:
+        if res.tool_call:
+            out["tool_results"].append(
+                execute_shiv_tool(res.tool_call["tool"], res.tool_call.get("arguments", {}), workspace_root)
+            )
+        elif res.plan_steps:
+            for step in res.plan_steps:
+                out["tool_results"].append(
+                    execute_shiv_tool(step["tool"], step.get("arguments", {}), workspace_root)
+                )
+    return out
 
 
 CJK_AND_FOREIGN_RE = re.compile(
@@ -139,6 +254,17 @@ class DesktopControllerHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
             self._send_json(sanitize_devanagari_output(body.get("text", "")))
+        elif self.path == "/api/chat":
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+            self._send_json(
+                handle_shiv_agent_chat(
+                    prompt=str(body.get("prompt", "")),
+                    base_url=body.get("base_url"),
+                    model_name=str(body.get("model", "shiv-ai")),
+                    execute_tools=bool(body.get("execute_tools", False)),
+                )
+            )
         else:
             self._send_json({"error": "Not Found"}, status=404)
 

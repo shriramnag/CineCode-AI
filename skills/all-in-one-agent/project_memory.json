@@ -34,6 +34,22 @@
     "max_chunk_chars": 380,
     "ask_provider_before_generation": true
   },
+  "model_providers": {
+    "shiv-ai": {
+      "label": "Shiv AI (CineCode-AI GGUF)",
+      "client": "shiv_ai_client.py",
+      "default_base_url": "http://localhost:11434/v1",
+      "default_model_name": "shiv-ai",
+      "cost_model": "free_accountless_ollama_or_trycloudflare",
+      "allowed_tools": [
+        "read_file",
+        "write_file",
+        "edit_file",
+        "run_test",
+        "sanitize_devanagari_output"
+      ]
+    }
+  },
   "style_memory": {
     "default_language": "pure_devanagari_hindi",
     "last_successful_styles": [
