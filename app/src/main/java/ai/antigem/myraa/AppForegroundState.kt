@@ -45,6 +45,20 @@ object BatterySaverRules {
         return (nowMs - taskUpdatedAtMs) < STALE_OTHER_TASK_IDLE_MS
     }
 
+    /**
+     * Optional Auto-Stop Others toggle: when ON and the open chat is actively generating,
+     * stops other running background chat tasks once so only ONE chat consumes CPU/battery.
+     */
+    fun shouldAutoStopOtherTasks(
+        autoStopEnabled: Boolean,
+        openChatId: String,
+        openChatActivelyRunning: Boolean,
+        otherRunningTaskCount: Int
+    ): Boolean = autoStopEnabled &&
+        openChatId.isNotEmpty() &&
+        openChatActivelyRunning &&
+        otherRunningTaskCount > 0
+
     /** Adaptive monitor polling interval: calmer 6s when idle to cut CPU heat & battery drain. */
     fun monitorPollIntervalMs(isActiveWork: Boolean): Long =
         if (isActiveWork) ACTIVE_MONITOR_POLL_MS else IDLE_MONITOR_POLL_MS
