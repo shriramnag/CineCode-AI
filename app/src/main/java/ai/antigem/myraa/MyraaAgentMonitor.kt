@@ -59,6 +59,7 @@ object MyraaAgentMonitor {
     private const val PREF_SPEAK_FILTER = "speak_filter_mode"
     private const val PREF_QUIET_DEFAULT_APPLIED = "quiet_default_applied_v1"
     private const val PREF_SAVE_VOICE_TRANSCRIPT = "save_voice_transcript"
+    private const val PREF_AUTO_STOP_OTHERS = "auto_stop_other_tasks"
     private const val PREF_LANGUAGE_MODE = "language_mode"
     private const val PREF_BACKGROUND_MODE = "background_mode_enabled"
     private const val PREF_FLOATING_BUBBLE = "floating_bubble_enabled"
@@ -224,6 +225,10 @@ object MyraaAgentMonitor {
     private val _saveVoiceTranscript = MutableStateFlow(false)
     val saveVoiceTranscript: StateFlow<Boolean> = _saveVoiceTranscript.asStateFlow()
 
+    /** Auto-Stop Others toggle: stops other background chat tasks when a new open chat starts. */
+    private val _autoStopOtherTasks = MutableStateFlow(true)
+    val autoStopOtherTasks: StateFlow<Boolean> = _autoStopOtherTasks.asStateFlow()
+
     private val _autoAnnounceEnabled = MutableStateFlow(true)
     val autoAnnounceEnabled: StateFlow<Boolean> = _autoAnnounceEnabled.asStateFlow()
 
@@ -289,6 +294,11 @@ object MyraaAgentMonitor {
     @Volatile
     private var lastStartedTaskKey: String = ""
 
+    @Volatile
+    private var lastAutoStopForChatId: String = ""
+
+    private val autoStopInFlight = AtomicBoolean(false)
+
     private val timerDurationRegex = Regex("""(\d+)\s*(second|sec|seconds|s|minute|min|minutes|सेकंड|मिनट)\b""", RegexOption.IGNORE_CASE)
 
     fun ensureStarted(context: Context? = null) {
@@ -317,6 +327,7 @@ object MyraaAgentMonitor {
             _speakFilterMode.value = resolvedFilter
             _autoAnnounceEnabled.value = resolvedFilter != SpeakFilterMode.OFF
             _saveVoiceTranscript.value = sp.getBoolean(PREF_SAVE_VOICE_TRANSCRIPT, false)
+            _autoStopOtherTasks.value = sp.getBoolean(PREF_AUTO_STOP_OTHERS, true)
             _languageMode.value = LanguageMode.fromId(sp.getString(PREF_LANGUAGE_MODE, LanguageMode.PURE_HINDI.id))
             _backgroundModeEnabled.value = sp.getBoolean(PREF_BACKGROUND_MODE, false)
             _floatingBubbleEnabled.value = sp.getBoolean(PREF_FLOATING_BUBBLE, false)
@@ -379,6 +390,12 @@ object MyraaAgentMonitor {
         obtainPrefs(context).edit().putBoolean(PREF_SAVE_VOICE_TRANSCRIPT, enabled).apply()
         _saveVoiceTranscript.value = enabled
         if (!enabled) clearTranscript()
+    }
+
+    fun setAutoStopOtherTasks(context: Context, enabled: Boolean) {
+        obtainPrefs(context).edit().putBoolean(PREF_AUTO_STOP_OTHERS, enabled).apply()
+        _autoStopOtherTasks.value = enabled
+        if (!enabled) lastAutoStopForChatId = ""
     }
 
     fun cycleSpeakFilterMode(context: Context): SpeakFilterMode {
@@ -873,6 +890,41 @@ object MyraaAgentMonitor {
         }
 
         // 2. Background tasks watched by JarvisTasks (AGY, Claude Code, OpenCode, Codex)
+        val openChatId = curConv?.id.orEmpty()
+        val otherRunningCount = tasks.count {
+            (it.state == JarvisTasks.State.STARTING || it.state == JarvisTasks.State.RUNNING) &&
+                it.id != openChatId
+        }
+        if (curActive && openChatId.isNotEmpty() && lastAutoStopForChatId != openChatId &&
+            BatterySaverRules.shouldAutoStopOtherTasks(
+                autoStopEnabled = _autoStopOtherTasks.value,
+                openChatId = openChatId,
+                openChatActivelyRunning = true,
+                otherRunningTaskCount = otherRunningCount
+            )
+        ) {
+            lastAutoStopForChatId = openChatId
+            if (autoStopInFlight.compareAndSet(false, true)) {
+                scope.launch {
+                    try {
+                        val stopped = stopOtherBackgroundTasks(openChatId)
+                        if (stopped > 0) {
+                            publishLiveEvent(
+                                kind = "status",
+                                title = "फ़ोकस मोड",
+                                spokenText = "",
+                                liveContextNote = "Single-Active Chat Focus stopped $stopped background task(s)."
+                            )
+                        }
+                    } finally {
+                        autoStopInFlight.set(false)
+                    }
+                }
+            }
+        } else if (!curActive) {
+            lastAutoStopForChatId = ""
+        }
+
         for (t in tasks) {
             val label = agentLabel(t.agent)
             val prevState = lastTaskStates.put(t.id, t.state)

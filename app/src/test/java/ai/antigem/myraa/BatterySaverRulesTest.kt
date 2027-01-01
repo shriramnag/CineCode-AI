@@ -99,5 +99,12 @@ class BatterySaverRulesTest {
         // When open chat is idle, recent task (<5m) shows; stale forgotten task (>=5m) auto-hides.
         assertTrue(BatterySaverRules.shouldIncludeOtherTaskAsRunning("c1", false, "c2", 100_000L, 200_000L))
         assertFalse(BatterySaverRules.shouldIncludeOtherTaskAsRunning("c1", false, "c2", 100_000L, 500_000L))
+
+        // Auto-Stop Others fires only when toggle ON, open chat active, and another task is running.
+        assertTrue(BatterySaverRules.shouldAutoStopOtherTasks(true, "c1", true, 1))
+        assertFalse(BatterySaverRules.shouldAutoStopOtherTasks(false, "c1", true, 2))
+        assertFalse(BatterySaverRules.shouldAutoStopOtherTasks(true, "c1", false, 2))
+        assertFalse(BatterySaverRules.shouldAutoStopOtherTasks(true, "c1", true, 0))
+        assertFalse(BatterySaverRules.shouldAutoStopOtherTasks(true, "", true, 1))
     }
 }

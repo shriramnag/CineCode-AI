@@ -69,6 +69,7 @@ fun MyraaChatLiveBar(
     val scope = rememberCoroutineScope()
     val snap by MyraaAgentMonitor.snapshot.collectAsState()
     val autoAnnounce by MyraaAgentMonitor.autoAnnounceEnabled.collectAsState()
+    val autoStopOthers by MyraaAgentMonitor.autoStopOtherTasks.collectAsState()
     val isSpeaking by JarvisVoice.speaking.collectAsState()
     val activeProviderLabel by ProviderToggleManager.activeProviderLabel.collectAsState()
     val providerToggles by ProviderToggleManager.toggleStates.collectAsState()
@@ -401,6 +402,18 @@ fun MyraaChatLiveBar(
                             .clip(RoundedCornerShape(6.dp))
                             .clickable { MyraaAgentMonitor.setAutoAnnounce(context, !autoAnnounce) }
                             .padding(vertical = 2.dp)
+                    )
+                    Text(
+                        text = if (autoStopOthers) "Auto-Stop: ON" else "Auto-Stop: OFF",
+                        color = if (autoStopOthers) palette.green else palette.muted,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background((if (autoStopOthers) palette.green else palette.muted).copy(alpha = 0.12f))
+                            .border(0.8.dp, (if (autoStopOthers) palette.green else palette.muted).copy(alpha = 0.4f), RoundedCornerShape(50))
+                            .clickable { MyraaAgentMonitor.setAutoStopOtherTasks(context, !autoStopOthers) }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                     Text(
                         text = voiceBadge,
