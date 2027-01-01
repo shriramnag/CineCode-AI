@@ -47,10 +47,10 @@ import kotlin.math.roundToInt
 object BrowserMcp {
 
     const val INSTRUCTIONS = "Controls the app's built-in browser (Android WebView tabs) like a person would. Look, then act: " +
-        "open a page with browser_open_url, then get element refs (like ref_12) from browser_find (one element by description) or " +
-        "browser_read_page (the page's structure), and act on refs with browser_computer (left_click, type, key, hover, scroll_to) " +
-        "or browser_form_input (fill fields, pick options, tick boxes). Take a screenshot (browser_computer action=screenshot) when " +
-        "you need to see the page; coordinates you pass are pixels in the latest screenshot of that tab. Read articles with " +
+        "open a page with browser_open_url, then ALWAYS prefer element refs (like ref_12) from browser_find (one element by description) or " +
+        "browser_read_page (the page's structure) instead of raw [x, y] screenshot coordinates so dynamic pages, zooms and sticky headers never miss. " +
+        "Act on refs with browser_computer (left_click, type, key, hover, scroll_to) or browser_form_input (fill fields, pick options, tick boxes). " +
+        "Take a screenshot (browser_computer action=screenshot) when you need to see the page; coordinates you pass are pixels in the latest screenshot of that tab. Read articles with " +
         "browser_get_page_text. Put steps you can predict into one browser_batch call (e.g. click a field, type, press Enter, " +
         "screenshot). Check results: actions report page changes and new tabs; read the page again or take a screenshot when " +
         "unsure. Refs stay valid until the page changes. Never click file inputs: use browser_upload_file with the ref. " +
@@ -687,10 +687,15 @@ object BrowserMcp {
     private suspend fun target(context: Context, tab: BrowserTabSession, args: JSONObject, what: String): Target {
         val ref = args.optString("ref").trim()
         if (ref.isNotEmpty()) {
-            val r = agent(context, tab, "resolve", ref, true)
-            if (!r.optBoolean("ok")) throw ToolError(r.optString("error") + " No mouse event was sent.")
-            return Target(r.getDouble("x"), r.getDouble("y"), r.getDouble("vw"), r.getDouble("vh"), r.optString("desc"), r.optString("ref"),
-                r.optBoolean("fileInput"), r.optString("coveredBy"), true, r.optString("note"))
+            val initial = agent(context, tab, "resolve", ref, true)
+            if (!initial.optBoolean("ok")) {
+                throw ToolError(initial.optString("error") + " (कृपया browser_find / browser_read_page से नया ref लेकर फिर क्लिक करें — कोई क्लिक नहीं भेजा गया।)")
+            }
+            // Wait ~120ms after scrollIntoView so layout reflow/sticky headers settle, then re-resolve coordinates.
+            delay(ai.antigem.myraa.AgentMemoryAndClickRules.CLICK_SETTLE_DELAY_MS)
+            val settled = agent(context, tab, "resolve", ref, false).takeIf { it.optBoolean("ok") } ?: initial
+            return Target(settled.getDouble("x"), settled.getDouble("y"), settled.getDouble("vw"), settled.getDouble("vh"), settled.optString("desc"), settled.optString("ref"),
+                settled.optBoolean("fileInput"), settled.optString("coveredBy"), true, settled.optString("note"))
         }
         val vp = agent(context, tab, "viewport")
         val (x, y) = point(tab, args.optJSONArray("coordinate"), what, vp)
@@ -701,14 +706,14 @@ object BrowserMcp {
     /** Maps screenshot pixels to visible-area CSS px using the tab's latest screenshot. */
     private fun point(tab: BrowserTabSession, coordinate: JSONArray?, what: String, vp: JSONObject): Pair<Double, Double> {
         if (coordinate == null || coordinate.length() != 2) throw ToolError("$what needs ref, or coordinate [x, y] in pixels of the latest screenshot.")
-        val frame = frames[tab.id] ?: throw FrameError("There is no screenshot of this tab yet, so coordinates have no meaning (or pass ref from browser_find / browser_read_page instead).")
+        val frame = frames[tab.id] ?: throw FrameError("इस टैब का अभी स्क्रीनशॉट नहीं है — पहले browser_find / browser_read_page से ref लेकर क्लिक करें (कोऑर्डिनेट की जगह ref सबसे सटीक है)।")
         val x = coordinate.optDouble(0); val y = coordinate.optDouble(1)
         if (x.isNaN() || y.isNaN() || x < 0 || y < 0 || x > frame.shotW + 2 || y > frame.shotH + 2) {
-            throw FrameError("Coordinate (${num(x)}, ${num(y)}) is outside the latest screenshot (${frame.shotW}x${frame.shotH}): use pixels of the full-size screenshot.")
+            throw FrameError("Coordinate (${num(x)}, ${num(y)}) स्क्रीनशॉट (${frame.shotW}x${frame.shotH}) से बाहर है — बेहतर होगा browser_find से ref लेकर क्लिक करें।")
         }
         val w = vp.optDouble("w"); val h = vp.optDouble("h")
         if (abs(w - frame.cssW) > frame.cssW * 0.03 || abs(h - frame.cssH) > frame.cssH * 0.03) {
-            throw FrameError("The visible page area changed since the last screenshot (zoom, rotation or view mode), so its coordinates no longer fit.")
+            throw FrameError("पिछले स्क्रीनशॉट के बाद पेज हिल/ज़ूम/रोटेट हो गया है — ताज़ा ref (browser_find) या नया स्क्रीनशॉट लें।")
         }
         return x * frame.cssW / frame.shotW to y * frame.cssH / frame.shotH
     }
