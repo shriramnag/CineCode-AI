@@ -7,6 +7,15 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## 2.0.9-beta.43 (beta) · 2027-01-01
+
+1. merge: autonomous multi-agent v1 (KikiVoice 2000-char -> Colab fallback, 4-role pipeline, GoalRunner, project_memory.json) into feature/myraa-integration
+2. merge: battery/heat fix, stuck Background cleanup, adaptive 6s/30s polling, bounded WakeLock & Single-Active Chat Focus
+3. merge: Error 1005 fix, Quiet Smart Narration, Hands-Free Voice-Only Mode, one-tap ADB Connect, and universal-script-and-voice-director SKILL.md
+4. merge: MYRAA natural Antigravity voice sync (22f4e86) into feature/myraa-integration
+5. merge: clean-room SafetyFloor, on-demand redacted ScreenReader, ExecutionControlGate, and VoiceApproval rules (d7f9d74)
+6. fix(test,team): match fallback-first assertion and prefer longest specialist keyword match
+
 ## 2.0.9-beta.42 (beta) · 2027-01-01
 
 1. merge: battery/heat fix, stuck Background cleanup, adaptive 6s/30s polling, bounded WakeLock & Single-Active Chat Focus
