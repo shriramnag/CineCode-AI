@@ -24,6 +24,8 @@ MEMORY_FILE = SKILL_DIR / "project_memory.json"
 SKILL_FILE = SKILL_DIR / "SKILL.md"
 
 # Import shared lightweight helpers
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 if str(SKILL_DIR) not in sys.path:
@@ -31,7 +33,13 @@ if str(SKILL_DIR) not in sys.path:
 if str(REPO_ROOT / "training") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "training"))
 
-from shiv_ai_client import ALLOWED_TOOLS, ShivAIClient  # noqa: E402
+from shiv_ai_client import ALLOWED_TOOLS, DEFAULT_SYSTEM_PROMPT, ShivAIClient, parse_tool_call  # noqa: E402
+from mcp_bridge import (  # noqa: E402
+    format_mcp_tools_for_prompt,
+    list_registered_mcp_tools,
+    resolve_mcp_tool,
+    route_mcp_tool_call,
+)
 from voice_router import split_hindi_script  # noqa: E402
 
 
@@ -131,37 +139,63 @@ def handle_shiv_agent_chat(
     execute_tools: bool = False,
     workspace_root: Path | None = None,
     client: ShivAIClient | None = None,
+    include_mcp_tools: bool = True,
+    mcp_root: Path | None = None,
+    mcp_dispatcher: Any = None,
 ) -> dict[str, Any]:
     """
-    Main Shiv AI agent entrypoint:
+    Main Shiv AI agent entrypoint with optional MCP tool bridge:
     - Connects through shiv_ai_client.py (default model 'shiv-ai', BASE_URL http://localhost:11434/v1)
-    - Routes valid JSON tool_call / plan_steps through execute_shiv_tool (when execute_tools=True)
+    - Includes registered MCP tools in system prompt when available (gracefully degrades if offline)
+    - Routes local built-in tools to execute_shiv_tool() (with path-traversal protection intact)
+    - Routes registered MCP tools to route_mcp_tool_call(); blocks unknown/unauthorized tool names
     - Returns plain Hindi text directly for regular chat
     """
+    mcp_tools = list_registered_mcp_tools(mcp_root=mcp_root) if include_mcp_tools else []
+    extra_names = {t["full_name"] for t in mcp_tools} | {t["name"] for t in mcp_tools}
+
+    sys_prompt = DEFAULT_SYSTEM_PROMPT
+    mcp_prompt_block = format_mcp_tools_for_prompt(mcp_tools)
+    if mcp_prompt_block:
+        sys_prompt = f"{sys_prompt}\n\n{mcp_prompt_block}"
+
     ai = client or ShivAIClient(base_url=base_url, model_name=model_name)
-    res = ai.chat(prompt)
+    try:
+        res = ai.chat(prompt, system_prompt=sys_prompt)
+    except TypeError:
+        # Backward compatibility for simple mock clients accepting only chat(prompt)
+        res = ai.chat(prompt)
+
     if not res.ok:
         return {"ok": False, "model": model_name, "error": res.error}
+
+    # Re-parse with authorized MCP tool names included (keeps plain Hindi chat untouched)
+    tc, ps = parse_tool_call(res.text, extra_allowed_tools=extra_names)
 
     out: dict[str, Any] = {
         "ok": True,
         "model": ai.model_name,
         "base_url": ai.base_url,
         "text": res.text,
-        "tool_call": res.tool_call,
-        "plan_steps": res.plan_steps,
+        "mcp_tools_loaded": len(mcp_tools),
+        "tool_call": tc,
+        "plan_steps": ps,
         "tool_results": [],
     }
+
+    def _dispatch_one(name: str, args: dict[str, Any]) -> dict[str, Any]:
+        if name in ALLOWED_TOOLS:
+            return execute_shiv_tool(name, args, workspace_root)
+        if resolve_mcp_tool(name, mcp_tools) is not None:
+            return route_mcp_tool_call(name, args, mcp_tools, mcp_dispatcher=mcp_dispatcher)
+        return {"ok": False, "tool": name, "error": f"सुरक्षा रोक: अज्ञात या अनधिकृत टूल '{name}' अस्वीकार किया गया।"}
+
     if execute_tools:
-        if res.tool_call:
-            out["tool_results"].append(
-                execute_shiv_tool(res.tool_call["tool"], res.tool_call.get("arguments", {}), workspace_root)
-            )
-        elif res.plan_steps:
-            for step in res.plan_steps:
-                out["tool_results"].append(
-                    execute_shiv_tool(step["tool"], step.get("arguments", {}), workspace_root)
-                )
+        if tc:
+            out["tool_results"].append(_dispatch_one(tc["tool"], tc.get("arguments", {})))
+        elif ps:
+            for step in ps:
+                out["tool_results"].append(_dispatch_one(step["tool"], step.get("arguments", {})))
     return out
 
 

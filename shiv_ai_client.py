@@ -37,13 +37,18 @@ class ShivAIResponse:
     plan_steps: Optional[List[Dict[str, Any]]] = None
 
 
-def parse_tool_call(raw_text: str) -> tuple[Optional[Dict[str, Any]], Optional[List[Dict[str, Any]]]]:
+def parse_tool_call(
+    raw_text: str,
+    extra_allowed_tools: Optional[set[str]] = None,
+) -> tuple[Optional[Dict[str, Any]], Optional[List[Dict[str, Any]]]]:
     """
     Safely extract a valid JSON tool-call or multi-step plan from model output.
     Returns (single_tool_call, plan_steps). Never raises on plain Hindi chat.
     """
     if not raw_text:
         return None, None
+
+    allowed = ALLOWED_TOOLS | (extra_allowed_tools or set())
 
     match = re.search(r"\{[\s\S]*\}", raw_text)
     if not match:
@@ -62,7 +67,7 @@ def parse_tool_call(raw_text: str) -> tuple[Optional[Dict[str, Any]], Optional[L
         valid_steps = [
             step for step in obj["steps"]
             if isinstance(step, dict)
-            and step.get("tool") in ALLOWED_TOOLS
+            and step.get("tool") in allowed
             and isinstance(step.get("arguments", {}), dict)
         ]
         if valid_steps:
@@ -70,7 +75,7 @@ def parse_tool_call(raw_text: str) -> tuple[Optional[Dict[str, Any]], Optional[L
 
     # Single tool-call format: {"tool": "write_file", "arguments": {...}}
     tool_name = obj.get("tool")
-    if isinstance(tool_name, str) and tool_name in ALLOWED_TOOLS and isinstance(obj.get("arguments", {}), dict):
+    if isinstance(tool_name, str) and tool_name in allowed and isinstance(obj.get("arguments", {}), dict):
         return {"tool": tool_name, "arguments": obj.get("arguments", {})}, None
 
     return None, None
