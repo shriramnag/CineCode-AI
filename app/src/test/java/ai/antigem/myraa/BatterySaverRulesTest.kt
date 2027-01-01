@@ -92,5 +92,12 @@ class BatterySaverRulesTest {
                 ageMs = 65_000L
             )
         )
+
+        // Single-Active Chat Focus: when open chat is running, skip other chats' background entries.
+        assertTrue(BatterySaverRules.shouldIncludeOtherTaskAsRunning("c1", true, "c1", 0L, 10_000L))
+        assertFalse(BatterySaverRules.shouldIncludeOtherTaskAsRunning("c1", true, "c2", 9_000L, 10_000L))
+        // When open chat is idle, recent task (<5m) shows; stale forgotten task (>=5m) auto-hides.
+        assertTrue(BatterySaverRules.shouldIncludeOtherTaskAsRunning("c1", false, "c2", 100_000L, 200_000L))
+        assertFalse(BatterySaverRules.shouldIncludeOtherTaskAsRunning("c1", false, "c2", 100_000L, 500_000L))
     }
 }

@@ -24,7 +24,26 @@ object BatterySaverRules {
     const val ACTIVE_GIT_CHECK_INTERVAL_MS = 10_000L
     const val IDLE_GIT_CHECK_INTERVAL_MS = 30_000L
     const val STALE_BACKGROUND_IDLE_MS = 60_000L
+    const val STALE_OTHER_TASK_IDLE_MS = 5L * 60L * 1000L
     const val WAKE_LOCK_TIMEOUT_MS = 10L * 60L * 1000L
+
+    /**
+     * Single-Active Chat Focus guard:
+     * - When the open chat is actively generating, hide/skip background entries from other chats
+     *   so only ONE chat drives live monitoring and UI updates (reduces heat & battery drain).
+     * - When the open chat is idle, automatically ignore forgotten tasks stale for >= 5 minutes.
+     */
+    fun shouldIncludeOtherTaskAsRunning(
+        openChatId: String,
+        openChatActivelyRunning: Boolean,
+        taskId: String,
+        taskUpdatedAtMs: Long,
+        nowMs: Long
+    ): Boolean {
+        if (openChatId.isNotEmpty() && openChatId == taskId) return true
+        if (openChatActivelyRunning) return false
+        return (nowMs - taskUpdatedAtMs) < STALE_OTHER_TASK_IDLE_MS
+    }
 
     /** Adaptive monitor polling interval: calmer 6s when idle to cut CPU heat & battery drain. */
     fun monitorPollIntervalMs(isActiveWork: Boolean): Long =

@@ -879,18 +879,27 @@ object MyraaAgentMonitor {
             when (t.state) {
                 JarvisTasks.State.STARTING,
                 JarvisTasks.State.RUNNING -> {
-                    if (running.none { it.id == t.id }) {
-                        running.add(
-                            RunningItem(
-                                id = t.id,
-                                agent = label,
-                                title = t.title.ifBlank { t.goal.take(48) },
-                                detail = t.note.ifBlank { t.goal.take(100) },
-                                isTask = true
+                    val includeAsActive = BatterySaverRules.shouldIncludeOtherTaskAsRunning(
+                        openChatId = curConv?.id.orEmpty(),
+                        openChatActivelyRunning = curActive,
+                        taskId = t.id,
+                        taskUpdatedAtMs = t.updatedAt,
+                        nowMs = now
+                    )
+                    if (includeAsActive) {
+                        if (running.none { it.id == t.id }) {
+                            running.add(
+                                RunningItem(
+                                    id = t.id,
+                                    agent = label,
+                                    title = t.title.ifBlank { t.goal.take(48) },
+                                    detail = t.note.ifBlank { t.goal.take(100) },
+                                    isTask = true
+                                )
                             )
-                        )
+                        }
+                        remaining.add("${t.title.ifBlank { t.goal.take(45) }} (${t.state.label})")
                     }
-                    remaining.add("${t.title.ifBlank { t.goal.take(45) }} (${t.state.label})")
                 }
                 JarvisTasks.State.NEEDS_APPROVAL -> {
                     val pendingAgy = JarvisTasks.agyPendingOf(t.id).firstOrNull()
@@ -1682,6 +1691,24 @@ object MyraaAgentMonitor {
         }.getOrElse { e ->
             JSONObject().put("ok", false).put("error", e.message ?: "Failed to send message.")
         }
+    }
+
+    /** Stops every running background task except [keepChatId] when the user focuses on one chat. */
+    suspend fun stopOtherBackgroundTasks(keepChatId: String?): Int {
+        val keep = keepChatId?.trim().orEmpty()
+        val others = JarvisTasks.tasks.value.filter {
+            (it.state == JarvisTasks.State.STARTING || it.state == JarvisTasks.State.RUNNING) &&
+                it.id != keep
+        }
+        var stopped = 0
+        for (t in others) {
+            runCatching {
+                JarvisTasks.stop(t.id, quiet = true)
+                stopped++
+            }
+        }
+        if (stopped > 0) refreshNow()
+        return stopped
     }
 
     suspend fun stopTask(taskId: String?): JSONObject {

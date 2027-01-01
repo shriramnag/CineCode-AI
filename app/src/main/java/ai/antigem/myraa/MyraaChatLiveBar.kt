@@ -239,6 +239,27 @@ fun MyraaChatLiveBar(
                 )
             }
 
+            if (snap.running.size > 1) {
+                Text(
+                    text = "अन्य बंद",
+                    color = palette.amber,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(palette.amber.copy(alpha = 0.14f))
+                        .border(0.8.dp, palette.amber.copy(alpha = 0.45f), RoundedCornerShape(50))
+                        .clickable {
+                            scope.launch {
+                                MyraaAgentMonitor.stopOtherBackgroundTasks(snap.currentChatId)
+                            }
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+
             Icon(
                 imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                 contentDescription = "Details",
