@@ -37,7 +37,7 @@ object OpenRouterToolClient {
     private const val TAG = "OpenRouterToolClient"
     private const val MODELS_URL = "https://openrouter.ai/api/v1/models"
     private const val CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
-    private const val MAX_TOOL_ROUNDS = 10
+    private const val MAX_TOOL_ROUNDS = ai.antigem.myraa.AgentMemoryAndClickRules.MAX_TOOL_ROUNDS
     private const val MODEL_COOLDOWN_MS = 90_000L
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
@@ -140,14 +140,25 @@ object OpenRouterToolClient {
         val mcpByFunc = mcpBindings.associateBy { it.functionName }
         val toolsArray = buildAllToolsSchema(mcpBindings)
 
+        val baseSys = "You are CineCode-AI running via $providerLabel Free Tool-Calling (${if (isBackupFallback) "Automatic Backup Router" else "Direct Mode"}). " +
+            "All active workspace tools and ${mcpBindings.size} unified MCP tools are connected and ready. " +
+            "Use `remember_note` whenever the user asks you to remember a preference/rule/fact, and `recall_notes` whenever checking saved context. " +
+            "Use `save_skill` / `update_skill` (auto-creates `.bak` backup) to store new rules under `skills/<name>/SKILL.md`, and `load_skill` to read only the needed skill on demand. " +
+            "When using browser tools, ALWAYS prefer element `ref` from `browser_find` / `browser_read_page` over raw `[x, y]` coordinates. " +
+            "You can read the foreground screen on-demand with `android_read_screen_safe` (passwords/OTP are redacted, zero live streaming) " +
+            "and send voice cloning scripts to Google Colab via `colab_generate_voice` when enabled in Settings → Colab Voice Bridge (never run heavy voice models on the phone). " +
+            "Respond helpfully, execute real tool calls when editing/inspecting files or running checks, and never ask the user to repeat previous context."
+        val savedMem = runCatching {
+            ai.antigem.myraa.MyraaMemoryStore.init(context)
+            ai.antigem.myraa.MyraaMemoryStore.buildLightweightPromptContext(context, userPrompt)
+        }.getOrDefault("")
+        val sysPrompt = ai.antigem.myraa.AgentMemoryAndClickRules.buildMemorySystemBlock(baseSys, savedMem)
+
         val messagesJson = UnifiedMessageAdapter.toOpenRouterMessagesJson(
             history = history,
             workspacePath = workspacePath,
-            systemInstructions = "You are CineCode-AI running via $providerLabel Free Tool-Calling (${if (isBackupFallback) "Automatic Backup Router" else "Direct Mode"}). " +
-                "All active workspace tools and ${mcpBindings.size} unified MCP tools are connected and ready. " +
-                "You can read the foreground screen on-demand with `android_read_screen_safe` (passwords/OTP are redacted, zero live streaming) " +
-                "and send voice cloning scripts to Google Colab via `colab_generate_voice` when enabled in Settings → Colab Voice Bridge (never run heavy voice models on the phone). " +
-                "Respond helpfully, execute real tool calls when editing/inspecting files or running checks, and never ask the user to repeat previous context."
+            systemInstructions = sysPrompt,
+            maxChars = ai.antigem.myraa.AgentMemoryAndClickRules.DEFAULT_MAX_HISTORY_CHARS
         )
         // Ensure latest user prompt is the final user message if not already in history
         val lastUserInHistory = history.lastOrNull { it.role == MessageRole.USER }?.content?.trim()
@@ -183,6 +194,9 @@ object OpenRouterToolClient {
 
         val candidates = explicitCandidateModels?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() }
             ?: candidateModelIds(preferredModelId)
+        var lastToolSig = ""
+        var duplicateStreak = 0
+        val recentToolFailures = HashMap<String, String>()
         for (round in 0 until MAX_TOOL_ROUNDS) {
             var roundChoice: JSONObject? = null
             var roundErr = ""
@@ -275,7 +289,29 @@ object OpenRouterToolClient {
                 )
                 onProgress(workingMsg)
 
-                val toolOutput = executeSingleTool(context, workspacePath, fnName, fnArgs, mcpByFunc)
+                val callSig = ai.antigem.myraa.AgentMemoryAndClickRules.formatToolSignature(fnName, fnArgs)
+                val prevSig = lastToolSig
+                duplicateStreak = ai.antigem.myraa.AgentMemoryAndClickRules.nextDuplicateStreak(prevSig, callSig, duplicateStreak)
+                lastToolSig = callSig
+                val toolOutput = if (ai.antigem.myraa.AgentMemoryAndClickRules.shouldBreakToolLoop(prevSig, callSig, duplicateStreak)) {
+                    "ERROR: Repeated identical tool call '$fnName' $duplicateStreak times — stopped to prevent an infinite loop. Read fresh state or pick a different ref/action."
+                } else {
+                    executeSingleTool(context, workspacePath, fnName, fnArgs, mcpByFunc)
+                }
+                // Automatic lessons_learned: capture recovery note when a previously failing tool succeeds.
+                if (toolOutput.startsWith("ERROR:")) {
+                    recentToolFailures[fnName] = toolOutput.removePrefix("ERROR:").trim().take(120)
+                } else {
+                    val prevErr = recentToolFailures.remove(fnName)
+                    if (!prevErr.isNullOrBlank()) {
+                        ai.antigem.myraa.SkillSelfUpdateManager.recordLesson(
+                            context = context,
+                            toolName = fnName,
+                            failedReason = prevErr,
+                            recoveryHint = formatToolSummary(fnName, fnArgs)
+                        )
+                    }
+                }
                 val updatedTc = pendingTc.copy(
                     status = if (toolOutput.startsWith("ERROR:")) "FAILED" else "SUCCESS",
                     output = toolOutput.take(3200),
@@ -389,6 +425,48 @@ object OpenRouterToolClient {
                 rawScript = args.optString("script"),
                 requestedTitle = args.optString("title"),
                 speed = args.optDouble("speed", 1.0)
+            )
+            "remember_note" -> runCatching {
+                ai.antigem.myraa.MyraaMemoryStore.init(context)
+                ai.antigem.myraa.MyraaMemoryStore.handleToolActionJson(
+                    context = context,
+                    action = "remember",
+                    category = args.optString("category", ai.antigem.myraa.MyraaMemoryStore.CAT_FACT),
+                    key = args.optString("key"),
+                    content = args.optString("content"),
+                    importance = args.optInt("importance", 4).coerceIn(1, 5)
+                ).toString()
+            }.getOrElse { "ERROR: ${it.message}" }
+            "recall_notes" -> runCatching {
+                ai.antigem.myraa.MyraaMemoryStore.init(context)
+                ai.antigem.myraa.MyraaMemoryStore.handleToolActionJson(
+                    context = context,
+                    action = "recall",
+                    query = args.optString("query"),
+                    limit = args.optInt("limit", 8).coerceIn(1, 20)
+                ).toString()
+            }.getOrElse { "ERROR: ${it.message}" }
+            "save_skill" -> ai.antigem.myraa.SkillSelfUpdateManager.saveSkill(
+                baseDir = baseDir,
+                rawName = args.optString("name"),
+                rawContent = args.optString("content"),
+                description = args.optString("description")
+            )
+            "update_skill" -> ai.antigem.myraa.SkillSelfUpdateManager.updateSkill(
+                baseDir = baseDir,
+                rawName = args.optString("name"),
+                rawContent = args.optString("content"),
+                description = args.optString("description")
+            )
+            "load_skill" -> ai.antigem.myraa.SkillSelfUpdateManager.loadSkill(
+                baseDir = baseDir,
+                rawName = args.optString("name")
+            )
+            "record_lesson" -> ai.antigem.myraa.SkillSelfUpdateManager.recordLesson(
+                context = context,
+                toolName = args.optString("tool_name", "general"),
+                failedReason = args.optString("failed_reason"),
+                recoveryHint = args.optString("solution")
             )
             else -> "ERROR: Unknown tool '$name'"
         }
@@ -553,6 +631,40 @@ object OpenRouterToolClient {
             "script" to prop("string", "Script text to synthesize in natural Hindi voice"),
             "title" to prop("string", "Optional output filename/title (defaults to script heading or configured voice profile)"),
             "speed" to prop("number", "Optional speaking speed 0.5-1.5 (default 1.0)"))
+        tool("remember_note",
+            "Save a persistent user preference, rule, or project fact into local MyraaMemoryStore so Antigravity, OpenRouter, FreeAI, and MYRAA remember it across chats.",
+            listOf("key", "content"),
+            "key" to prop("string", "Short unique key (e.g. 'video_format')"),
+            "content" to prop("string", "Concise fact or preference to remember"),
+            "category" to prop("string", "Optional category: PREFERENCE, PROJECT_RULE, FACT, or CONTENT"),
+            "importance" to prop("integer", "Priority 1-5 (default 4)"))
+        tool("recall_notes",
+            "Search saved persistent user preferences, rules, and facts from local MyraaMemoryStore.",
+            emptyList(),
+            "query" to prop("string", "Optional search query (leave blank for top important memories)"),
+            "limit" to prop("integer", "Maximum items to return (default 8, max 20)"))
+        tool("save_skill",
+            "Create a new skill file at skills/<name>/SKILL.md from rules taught in chat (refuses overwrite; use update_skill for existing skills).",
+            listOf("name", "content"),
+            "name" to prop("string", "Short skill name/slug (e.g. 'my-hindi-style')"),
+            "content" to prop("string", "Markdown rules for this skill"),
+            "description" to prop("string", "Optional one-line summary"))
+        tool("update_skill",
+            "Update an existing skills/<name>/SKILL.md after automatically saving a SKILL.md.bak rollback backup copy.",
+            listOf("name", "content"),
+            "name" to prop("string", "Existing skill name/slug"),
+            "content" to prop("string", "Updated markdown rules"),
+            "description" to prop("string", "Optional one-line summary"))
+        tool("load_skill",
+            "Lazy-load ONLY the needed skills/<name>/SKILL.md on demand (or pass blank name to list available skills) to save RAM and context tokens.",
+            emptyList(),
+            "name" to prop("string", "Skill name to load, or blank to list skills"))
+        tool("record_lesson",
+            "Save a concise lessons_learned note in MyraaMemoryStore after resolving a tool or browser click error.",
+            listOf("tool_name", "failed_reason", "solution"),
+            "tool_name" to prop("string", "Tool or area name (e.g. browser_computer)"),
+            "failed_reason" to prop("string", "What failed"),
+            "solution" to prop("string", "How it was fixed"))
 
         val mcpDecls = UnifiedMcpPluginLayer.toOpenAiToolDeclarations(mcpBindings)
         for (i in 0 until mcpDecls.length()) {
@@ -579,6 +691,10 @@ object OpenRouterToolClient {
             "run_bash" -> obj.optString("command", name)
             "android_read_screen_safe" -> "read screen (safe)"
             "colab_generate_voice" -> obj.optString("title").ifBlank { "Colab voice" }
+            "remember_note" -> obj.optString("key", "remember")
+            "recall_notes" -> obj.optString("query").ifBlank { "recall notes" }
+            "save_skill", "update_skill", "load_skill" -> obj.optString("name", name)
+            "record_lesson" -> obj.optString("tool_name", "lesson")
             else -> "$name(${argsJson.take(60)})"
         }
     }

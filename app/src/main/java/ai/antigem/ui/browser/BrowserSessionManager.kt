@@ -42,6 +42,7 @@ import ai.antigem.ui.browser.mcp.BrowserAgentLock
 import ai.antigem.ui.browser.mcp.BrowserCdp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -2302,7 +2303,8 @@ class BrowserSessionManager private constructor() {
     }
 
     /**
-     * Clicks an element by CSS selector or by (X, Y) coordinates.
+     * Clicks an element by CSS selector (with open Shadow DOM traversal, interactive `closest()`,
+     * ~120ms layout settle delay after scroll, and PointerEvent + MouseEvent sequence) or by (X, Y).
      */
     suspend fun clickElement(
         tabId: String? = null,
@@ -2312,20 +2314,62 @@ class BrowserSessionManager private constructor() {
     ): Result<Boolean> {
         val script = if (!selector.isNullOrBlank()) {
             val escaped = JSONObject.quote(selector)
+            // First scroll element into view and let sticky headers / reflow settle for ~120ms.
+            val scrollScript = """
+            (function() {
+                function queryDeep(root, sel, depth) {
+                    if (!root || depth > 5) return null;
+                    try { const direct = root.querySelector(sel); if (direct) return direct; } catch (_) {}
+                    const nodes = root.querySelectorAll ? root.querySelectorAll('*') : [];
+                    for (let i = 0; i < nodes.length && i < 600; i++) {
+                        if (nodes[i].shadowRoot) {
+                            const hit = queryDeep(nodes[i].shadowRoot, sel, depth + 1);
+                            if (hit) return hit;
+                        }
+                    }
+                    return null;
+                }
+                const el = queryDeep(document, $escaped, 0);
+                if (!el) return { found: false };
+                el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' });
+                return { found: true };
+            })();
+            """.trimIndent()
+            evaluateJs(tabId, scrollScript)
+            delay(ai.antigem.myraa.AgentMemoryAndClickRules.CLICK_SETTLE_DELAY_MS)
             """
             (function() {
                 try {
-                    const el = document.querySelector($escaped);
-                    if (!el) return { success: false, error: "Element not found for selector: " + $escaped };
-                    el.scrollIntoView({ behavior: 'instant', block: 'center' });
-                    el.focus && el.focus();
-                    ['mousedown', 'mouseup', 'click'].forEach(evtType => {
-                        el.dispatchEvent(new MouseEvent(evtType, { bubbles: true, cancelable: true, view: window }));
-                    });
-                    if (el.tagName.toLowerCase() === 'a' && el.href) {
-                        el.click();
+                    function queryDeep(root, sel, depth) {
+                        if (!root || depth > 5) return null;
+                        try { const direct = root.querySelector(sel); if (direct) return direct; } catch (_) {}
+                        const nodes = root.querySelectorAll ? root.querySelectorAll('*') : [];
+                        for (let i = 0; i < nodes.length && i < 600; i++) {
+                            if (nodes[i].shadowRoot) {
+                                const hit = queryDeep(nodes[i].shadowRoot, sel, depth + 1);
+                                if (hit) return hit;
+                            }
+                        }
+                        return null;
                     }
-                    return { success: true };
+                    let el = queryDeep(document, $escaped, 0);
+                    if (!el) return { success: false, error: "Element not found (incl. open shadow DOM) for selector: " + $escaped };
+                    const target = (el.closest && el.closest('button, a[href], [role="button"], [role="link"], [role="tab"], input, textarea, select, [onclick]')) || el;
+                    const rect = target.getBoundingClientRect();
+                    const cx = rect.left + rect.width / 2;
+                    const cy = rect.top + rect.height / 2;
+                    target.focus && target.focus();
+                    if (typeof PointerEvent === 'function') {
+                        target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy, pointerType: 'touch', isPrimary: true }));
+                        target.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy, pointerType: 'touch', isPrimary: true }));
+                    }
+                    ['mousedown', 'mouseup', 'click'].forEach(evtType => {
+                        target.dispatchEvent(new MouseEvent(evtType, { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy }));
+                    });
+                    if (target.tagName && target.tagName.toLowerCase() === 'a' && target.href && typeof target.click === 'function') {
+                        target.click();
+                    }
+                    return { success: true, clickedTag: target.tagName };
                 } catch(e) {
                     return { success: false, error: e.toString() };
                 }
@@ -2335,13 +2379,29 @@ class BrowserSessionManager private constructor() {
             """
             (function() {
                 try {
-                    const el = document.elementFromPoint($x, $y);
-                    if (!el) return { success: false, error: "No element at point ($x, $y)" };
-                    el.focus && el.focus();
+                    function deepElementFromPoint(px, py) {
+                        let el = document.elementFromPoint(px, py);
+                        let depth = 0;
+                        while (el && el.shadowRoot && el.shadowRoot.elementFromPoint && depth < 5) {
+                            const inner = el.shadowRoot.elementFromPoint(px, py);
+                            if (!inner || inner === el) break;
+                            el = inner;
+                            depth++;
+                        }
+                        return el;
+                    }
+                    const rawEl = deepElementFromPoint($x, $y);
+                    if (!rawEl) return { success: false, error: "No element at point ($x, $y)" };
+                    const target = (rawEl.closest && rawEl.closest('button, a[href], [role="button"], [role="link"], [role="tab"], input, textarea, select, [onclick]')) || rawEl;
+                    target.focus && target.focus();
+                    if (typeof PointerEvent === 'function') {
+                        target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, view: window, clientX: $x, clientY: $y, pointerType: 'touch', isPrimary: true }));
+                        target.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, view: window, clientX: $x, clientY: $y, pointerType: 'touch', isPrimary: true }));
+                    }
                     ['mousedown', 'mouseup', 'click'].forEach(evtType => {
-                        el.dispatchEvent(new MouseEvent(evtType, { bubbles: true, cancelable: true, view: window, clientX: $x, clientY: $y }));
+                        target.dispatchEvent(new MouseEvent(evtType, { bubbles: true, cancelable: true, view: window, clientX: $x, clientY: $y }));
                     });
-                    return { success: true, clickedTag: el.tagName };
+                    return { success: true, clickedTag: target.tagName };
                 } catch(e) {
                     return { success: false, error: e.toString() };
                 }
@@ -2378,12 +2438,46 @@ class BrowserSessionManager private constructor() {
         val escapedSel = JSONObject.quote(selector)
         val escapedVal = JSONObject.quote(text)
 
+        val scrollAndType = """
+            (function() {
+                function queryDeep(root, sel, depth) {
+                    if (!root || depth > 5) return null;
+                    try { const direct = root.querySelector(sel); if (direct) return direct; } catch (_) {}
+                    const nodes = root.querySelectorAll ? root.querySelectorAll('*') : [];
+                    for (let i = 0; i < nodes.length && i < 600; i++) {
+                        if (nodes[i].shadowRoot) {
+                            const hit = queryDeep(nodes[i].shadowRoot, sel, depth + 1);
+                            if (hit) return hit;
+                        }
+                    }
+                    return null;
+                }
+                const el = queryDeep(document, $escapedSel, 0);
+                if (!el) return { found: false };
+                el.scrollIntoView({ behavior: 'instant', block: 'center' });
+                return { found: true };
+            })();
+        """.trimIndent()
+        evaluateJs(tabId, scrollAndType)
+        delay(ai.antigem.myraa.AgentMemoryAndClickRules.CLICK_SETTLE_DELAY_MS)
+
         val script = """
             (function() {
                 try {
-                    const el = document.querySelector($escapedSel);
-                    if (!el) return { success: false, error: "Input element not found: " + $escapedSel };
-                    el.scrollIntoView({ behavior: 'instant', block: 'center' });
+                    function queryDeep(root, sel, depth) {
+                        if (!root || depth > 5) return null;
+                        try { const direct = root.querySelector(sel); if (direct) return direct; } catch (_) {}
+                        const nodes = root.querySelectorAll ? root.querySelectorAll('*') : [];
+                        for (let i = 0; i < nodes.length && i < 600; i++) {
+                            if (nodes[i].shadowRoot) {
+                                const hit = queryDeep(nodes[i].shadowRoot, sel, depth + 1);
+                                if (hit) return hit;
+                            }
+                        }
+                        return null;
+                    }
+                    const el = queryDeep(document, $escapedSel, 0);
+                    if (!el) return { success: false, error: "Input element not found (incl. open shadow DOM): " + $escapedSel };
                     el.focus();
                     if ($clearFirst) {
                         el.value = '';

@@ -1056,7 +1056,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val memory = kotlinx.coroutines.withTimeoutOrNull(ai.antigem.data.memory.AgentMemory.waitMs() + 500) {
                 ai.antigem.data.memory.AgentMemory.contextFor(conv.agent, conv.workspaceUri, content)
             }
-            finishMemoryWait(wait, memory)
+            val myraaMem = runCatching {
+                ai.antigem.myraa.MyraaMemoryStore.init(getApplication())
+                ai.antigem.myraa.MyraaMemoryStore.buildLightweightPromptContext(getApplication(), content)
+            }.getOrNull()
+            val combinedMemory = ai.antigem.myraa.AgentMemoryAndClickRules.mergeSharedMemoryBlocks(memory, myraaMem)
+            finishMemoryWait(wait, combinedMemory)
         }
         return true
     }
