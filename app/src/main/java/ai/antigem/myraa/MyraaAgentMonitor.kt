@@ -344,9 +344,11 @@ object MyraaAgentMonitor {
         scope.launch {
             while (isActive) {
                 AppForegroundState.awaitForeground()
-                runCatching { maybeRefreshGitChanges() }
+                val prevBusy = _snapshot.value.running.isNotEmpty() || _snapshot.value.editingNow.isNotEmpty()
+                runCatching { maybeRefreshGitChanges(prevBusy) }
                 runCatching { refreshNow() }
-                delay(1200)
+                val nextBusy = _snapshot.value.running.isNotEmpty() || _snapshot.value.editingNow.isNotEmpty()
+                delay(BatterySaverRules.monitorPollIntervalMs(nextBusy))
             }
         }
         scope.launch {
@@ -535,9 +537,9 @@ object MyraaAgentMonitor {
         return if (dir.isDirectory && File(dir, ".git").exists()) dir else null
     }
 
-    private fun maybeRefreshGitChanges() {
+    private fun maybeRefreshGitChanges(isActiveWork: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (now - lastGitCheckMs < 3000L) return
+        if (now - lastGitCheckMs < BatterySaverRules.gitCheckIntervalMs(isActiveWork)) return
         val dir = resolveWorkspaceDir() ?: run {
             cachedGitFiles = emptyList()
             return
@@ -746,7 +748,29 @@ object MyraaAgentMonitor {
         errors.addAll(chatErrors)
 
         val latestAssistantWithText = recentMsgs.lastOrNull { it.role == MessageRole.ASSISTANT && it.content.isNotBlank() }
+        val latestAssistantAny = recentMsgs.lastOrNull { it.role == MessageRole.ASSISTANT }
         val latestAgentNote = latestAssistantWithText?.content?.let(::cleanAgentSnippet).orEmpty()
+        val lastMsgIsFinishedAssistantReply = latestAssistantAny != null &&
+            !latestAssistantAny.isStreaming &&
+            latestAssistantAny.content.isNotBlank() &&
+            recentMsgs.lastOrNull()?.role == MessageRole.ASSISTANT
+        val lastMsgHasRunningTool = latestAssistantAny?.toolCalls?.any {
+            it.status.equals("RUNNING", ignoreCase = true)
+        } == true
+
+        // Clear stale earlier "RUNNING" tool markers once a newer finished assistant reply arrived
+        // or the chat has been idle for >60s (fixes stuck `MYRAA · AGY: Background... | Active`).
+        if (!curActive && activeRunningTool != null) {
+            val toolAgeMs = if (activeRunningToolMsgTime > 0L) (now - activeRunningToolMsgTime).coerceAtLeast(0L) else 0L
+            val tcLower = activeRunningTool.name.lowercase()
+            val isExplicitSchedule = tcLower.contains("schedule") || tcLower.contains("timer")
+            if ((lastMsgIsFinishedAssistantReply && !lastMsgHasRunningTool && !isExplicitSchedule) ||
+                (!isExplicitSchedule && toolAgeMs >= BatterySaverRules.STALE_BACKGROUND_IDLE_MS)
+            ) {
+                activeRunningTool = null
+                activeRunningToolMsgTime = 0L
+            }
+        }
 
         // Detect active wait / schedule timer (e.g. `schedule` 90s countdown or background command)
         val runningIsTimer = activeRunningTool?.let { tc ->
@@ -766,7 +790,6 @@ object MyraaAgentMonitor {
             lastToolCall?.output?.let(::extractTimerDurationSeconds),
             latestAssistantWithText?.content?.let(::extractTimerDurationSeconds)
         ).firstOrNull()
-        val isBackgroundWaiting = !curActive && (curBgActive || activeRunningTool != null)
         val timerRefTime = when {
             activeRunningToolMsgTime > 0L -> activeRunningToolMsgTime
             lastToolWasSchedule && lastToolCallMsgTime > 0L -> lastToolCallMsgTime
@@ -774,27 +797,39 @@ object MyraaAgentMonitor {
             else -> now
         }
         val elapsedTimerSecs = ((now - timerRefTime) / 1000L).coerceAtLeast(0L)
+        val convAgeMs = curConv?.updatedAt?.let { (now - it).coerceAtLeast(0L) } ?: elapsedTimerSecs * 1000L
         val noteMentionsWait = latestAgentNote.contains("timer", ignoreCase = true) ||
             latestAgentNote.contains("schedule", ignoreCase = true) ||
             latestAgentNote.contains("wait", ignoreCase = true) ||
             latestAgentNote.contains("baad", ignoreCase = true)
+        val hasActiveTimerCountdown = (runningIsTimer && (parsedTimerSecs == null || elapsedTimerSecs <= parsedTimerSecs + 30L)) ||
+            ((curBgActive || curActive) && parsedTimerSecs != null && (noteMentionsWait || lastToolWasSchedule) && elapsedTimerSecs <= parsedTimerSecs + 30L)
+        val bgIsStale = BatterySaverRules.isStaleBackgroundState(
+            curActive = curActive,
+            lastMsgIsFinishedAssistantReply = lastMsgIsFinishedAssistantReply,
+            lastMsgHasRunningTool = lastMsgHasRunningTool,
+            hasActiveTimerCountdown = hasActiveTimerCountdown,
+            ageMs = convAgeMs
+        )
+        val effectiveBgActive = curBgActive && !bgIsStale
+        val isBackgroundWaiting = !curActive && (effectiveBgActive || activeRunningTool != null)
         val waitingTimerLabel: String? = when {
             runningIsTimer && parsedTimerSecs != null -> {
                 val left = (parsedTimerSecs - elapsedTimerSecs).coerceAtLeast(0L)
                 if (left > 0L) "Timer ${parsedTimerSecs}s (${left}s left)" else "Timer ${parsedTimerSecs}s finishing..."
             }
             runningIsTimer -> "Waiting on schedule (${elapsedTimerSecs}s)"
-            (curBgActive || curActive) && parsedTimerSecs != null && (noteMentionsWait || lastToolWasSchedule) && elapsedTimerSecs <= parsedTimerSecs + 60L -> {
+            (effectiveBgActive || curActive) && parsedTimerSecs != null && (noteMentionsWait || lastToolWasSchedule) && elapsedTimerSecs <= parsedTimerSecs + 30L -> {
                 val left = (parsedTimerSecs - elapsedTimerSecs).coerceAtLeast(0L)
                 if (left > 0L) "Timer ${parsedTimerSecs}s (${left}s left)" else "Background task verifying..."
             }
             activeRunningTool != null && !curActive -> "Background: ${activeRunningTool.name} (${elapsedTimerSecs}s)"
-            curBgActive -> "Background wait (${elapsedTimerSecs}s)"
+            effectiveBgActive -> "Background wait (${elapsedTimerSecs}s)"
             else -> null
         }
 
-        // 1. Foreground chat currently open in ChatScreen (active OR running background timer/tool)
-        if (curConv != null && (curActive || curBgActive || activeRunningTool != null || waitingTimerLabel != null)) {
+        // 1. Foreground chat currently open in ChatScreen (active OR genuine background timer/tool)
+        if (curConv != null && (curActive || effectiveBgActive || activeRunningTool != null || waitingTimerLabel != null)) {
             val lastAssistant = msgs.lastOrNull { it.role == MessageRole.ASSISTANT }
             val detail = when {
                 editingNow.isNotEmpty() -> "Editing ${editingNow.joinToString(", ")}"
@@ -844,18 +879,27 @@ object MyraaAgentMonitor {
             when (t.state) {
                 JarvisTasks.State.STARTING,
                 JarvisTasks.State.RUNNING -> {
-                    if (running.none { it.id == t.id }) {
-                        running.add(
-                            RunningItem(
-                                id = t.id,
-                                agent = label,
-                                title = t.title.ifBlank { t.goal.take(48) },
-                                detail = t.note.ifBlank { t.goal.take(100) },
-                                isTask = true
+                    val includeAsActive = BatterySaverRules.shouldIncludeOtherTaskAsRunning(
+                        openChatId = curConv?.id.orEmpty(),
+                        openChatActivelyRunning = curActive,
+                        taskId = t.id,
+                        taskUpdatedAtMs = t.updatedAt,
+                        nowMs = now
+                    )
+                    if (includeAsActive) {
+                        if (running.none { it.id == t.id }) {
+                            running.add(
+                                RunningItem(
+                                    id = t.id,
+                                    agent = label,
+                                    title = t.title.ifBlank { t.goal.take(48) },
+                                    detail = t.note.ifBlank { t.goal.take(100) },
+                                    isTask = true
+                                )
                             )
-                        )
+                        }
+                        remaining.add("${t.title.ifBlank { t.goal.take(45) }} (${t.state.label})")
                     }
-                    remaining.add("${t.title.ifBlank { t.goal.take(45) }} (${t.state.label})")
                 }
                 JarvisTasks.State.NEEDS_APPROVAL -> {
                     val pendingAgy = JarvisTasks.agyPendingOf(t.id).firstOrNull()
@@ -1089,8 +1133,8 @@ object MyraaAgentMonitor {
             }
         }
 
-        val statusSummaryKey = if (curConv != null && (curActive || curBgActive || activeRunningTool != null || waitingTimerLabel != null)) {
-            if (curActive || curBgActive) {
+        val statusSummaryKey = if (curConv != null && (curActive || effectiveBgActive || activeRunningTool != null || waitingTimerLabel != null)) {
+            if (curActive || effectiveBgActive) {
                 announceTaskStarted("chat:${curConv.id}", curConv.title.ifBlank { "Task" })
             }
             val activeStepHint = when {
@@ -1132,7 +1176,8 @@ object MyraaAgentMonitor {
             ?: curConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/')?.substringAfterLast('/').orEmpty()
         val cachedBrain = ProjectBrain.cachedHintFor(activeWorkspacePath())
 
-        val snap = Snapshot(
+        val prev = _snapshot.value
+        val candidate = Snapshot(
             running = running,
             attention = attention,
             completed = completed.take(8),
@@ -1156,10 +1201,15 @@ object MyraaAgentMonitor {
             remainingItems = remaining.distinct().take(6),
             lastCompletion = lastCompletionReport,
             bannerDismissed = _bannerDismissed.value,
-            updatedAt = now
+            updatedAt = prev.updatedAt
         )
-        _snapshot.value = snap
-        return snap
+        // Only emit when real state changed (prevents nonstop Compose recompositions & heat when idle).
+        if (candidate != prev) {
+            val emitted = candidate.copy(updatedAt = now)
+            _snapshot.value = emitted
+            return emitted
+        }
+        return prev
     }
 
     private fun collectCurrentMainFiles(chatFiles: Map<String, FileChangeItem>): List<String> {
@@ -1641,6 +1691,24 @@ object MyraaAgentMonitor {
         }.getOrElse { e ->
             JSONObject().put("ok", false).put("error", e.message ?: "Failed to send message.")
         }
+    }
+
+    /** Stops every running background task except [keepChatId] when the user focuses on one chat. */
+    suspend fun stopOtherBackgroundTasks(keepChatId: String?): Int {
+        val keep = keepChatId?.trim().orEmpty()
+        val others = JarvisTasks.tasks.value.filter {
+            (it.state == JarvisTasks.State.STARTING || it.state == JarvisTasks.State.RUNNING) &&
+                it.id != keep
+        }
+        var stopped = 0
+        for (t in others) {
+            runCatching {
+                JarvisTasks.stop(t.id, quiet = true)
+                stopped++
+            }
+        }
+        if (stopped > 0) refreshNow()
+        return stopped
     }
 
     suspend fun stopTask(taskId: String?): JSONObject {

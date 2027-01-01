@@ -102,9 +102,9 @@ class MyraaBackgroundService : Service() {
             return START_NOT_STICKY
         }
 
-        acquireWakeLock()
         JarvisVoice.init(applicationContext)
         MyraaAgentMonitor.ensureStarted(applicationContext)
+        syncWakeLock()
 
         if (monitorJob == null) {
             monitorJob = scope.launch {
@@ -174,6 +174,7 @@ class MyraaBackgroundService : Service() {
         } else if (!shouldWake && wakeRunning) {
             stopWakeListener()
         }
+        syncWakeLock()
 
         if (wakeHit && System.currentTimeMillis() - wakeLastChangedAt >= 1200L) {
             val captured = wakeHeardText
@@ -267,13 +268,29 @@ class MyraaBackgroundService : Service() {
         }
     }
 
+    private fun syncWakeLock() {
+        val needed = BatterySaverRules.shouldHoldWakeLock(
+            wakeWordEnabled = MyraaAgentMonitor.backgroundModeEnabled.value,
+            voiceActive = _voiceState.value != VoiceState.IDLE
+        )
+        if (needed) acquireWakeLock() else releaseWakeLock()
+    }
+
     private fun acquireWakeLock() {
         if (wakeLock?.isHeld == true) return
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "cinecode:myraa_bg").apply {
             setReferenceCounted(false)
-            acquire(6 * 60 * 60 * 1000L)
+            // Bounded 10-min WakeLock instead of 6 hours; released immediately once idle.
+            acquire(BatterySaverRules.WAKE_LOCK_TIMEOUT_MS)
         }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        }
+        wakeLock = null
     }
 
     private fun ensureChannel() {
